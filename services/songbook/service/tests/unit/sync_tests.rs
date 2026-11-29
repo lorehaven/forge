@@ -676,3 +676,103 @@ async fn an_artists_genres_keep_only_its_own_albums_and_drop_the_others_at_the_n
             .is_err()
     );
 }
+
+/// An artist whose album has the name of a single released before it.
+const SAME_NAME: [(&str, &str); 10] = [
+    (
+        "search/artist",
+        r#"{"data": [{"id": 1, "name": "Nas", "nb_fan": 5}]}"#,
+    ),
+    (
+        "artist/1/albums",
+        r#"{"data": [
+            {"id": 20, "title": "Underdog", "record_type": "single", "release_date": "2019-11-29"},
+            {"id": 21, "title": "Underdog", "record_type": "album", "release_date": "2019-12-20"},
+            {"id": 22, "title": "Underdog (Clean)", "record_type": "single", "release_date": "2019-12-21"}]}"#,
+    ),
+    (
+        "album/20",
+        r#"{"id": 20, "title": "Underdog", "release_date": "2019-11-29", "record_type": "single", "genres": {"data": []}}"#,
+    ),
+    (
+        "album/20/tracks",
+        r#"{"data": [{"id": 201, "title": "Underdog", "artist": {"id": 1, "name": "Nas"}}]}"#,
+    ),
+    (
+        "album/21",
+        r#"{"id": 21, "title": "Underdog", "release_date": "2019-12-20", "record_type": "album", "genres": {"data": []}}"#,
+    ),
+    (
+        "album/21/tracks",
+        r#"{"data": [{"id": 211, "title": "Underdog", "artist": {"id": 1, "name": "Nas"}},
+                      {"id": 212, "title": "Only On The Album", "artist": {"id": 1, "name": "Nas"}}]}"#,
+    ),
+    (
+        "track/201",
+        r#"{"id": 201, "title": "Underdog", "contributors": [{"id": 1, "name": "Nas"}]}"#,
+    ),
+    (
+        "track/211",
+        r#"{"id": 211, "title": "Underdog", "contributors": [{"id": 1, "name": "Nas"}]}"#,
+    ),
+    (
+        "track/212",
+        r#"{"id": 212, "title": "Only On The Album", "contributors": [{"id": 1, "name": "Nas"}]}"#,
+    ),
+    ("artist/1/related", r#"{"data": []}"#),
+];
+
+const SONGS: &str = "SELECT id, title FROM songs ORDER BY title";
+const ALBUMS: &str = "SELECT deezer_id, type FROM albums ORDER BY deezer_id";
+
+#[quench_test::test]
+async fn a_single_does_not_take_the_place_of_the_album_with_its_name() {
+    if !have_database() {
+        return;
+    }
+    let dir = Scratch::new();
+    let app = app_with(&dir, &SAME_NAME).await;
+    app.index
+        .run(async |db| {
+            follow::add_follow(db, "Nas", "", "").await?.unwrap();
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let rows = async |app: &App, sql: &'static str| {
+        app.index
+            .run(async |db| {
+                Ok(db
+                    .query(sql, &[])
+                    .await?
+                    .rows
+                    .iter()
+                    .map(|r| {
+                        (
+                            songbook_service::index::int_at(r, 0),
+                            songbook_service::index::str_at(r, 1),
+                        )
+                    })
+                    .collect::<Vec<_>>())
+            })
+            .await
+            .unwrap()
+    };
+    let (error, log) = sync(&app, false).await;
+    assert_eq!(error, None, "{log}");
+    let albums_only = rows(&app, SONGS).await;
+    assert_eq!(albums_only.len(), 2);
+
+    let (error, log) = sync(&app, true).await;
+    assert_eq!(error, None, "{log}");
+    assert_eq!(
+        rows(&app, ALBUMS).await,
+        vec![(20, "single".to_string()), (21, "album".to_string())],
+        "both stay; the second single of the name is another edition: {log}"
+    );
+    assert_eq!(
+        rows(&app, SONGS).await,
+        albums_only,
+        "the album's songs are still there, with the ids they had"
+    );
+}

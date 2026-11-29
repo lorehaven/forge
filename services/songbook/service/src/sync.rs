@@ -184,11 +184,15 @@ pub async fn run_with(
         let mut seen = HashSet::new();
         let mut albums = Vec::new();
         for al in app.deezer.artist_albums(hit.id).await? {
-            let wanted = al.record_type == "album"
-                || al.record_type == "ep"
-                || (singles && al.record_type == "single");
+            let single = al.record_type == "single";
+            let wanted = al.record_type == "album" || al.record_type == "ep" || (singles && single);
             let key = album_key(&al.title);
-            if !wanted || banned.contains(&(norm(&f.name), key.clone())) || !seen.insert(key) {
+            // Releases of one name are editions of each other, but a single is not an edition of the album it leads: it
+            // often comes out first, and the album must not give way to it.
+            if !wanted
+                || banned.contains(&(norm(&f.name), key.clone()))
+                || !seen.insert((single, key))
+            {
                 continue;
             }
             albums.push(al);
