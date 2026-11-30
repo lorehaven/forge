@@ -117,17 +117,21 @@ One job at a time, in the background, with its log kept in memory (the last 4 MB
 * **tags** rebuilds category and genre tags without fetching.
 * **similar** asks Deezer for the related artists of the followed ones and ranks them by how many of yours point at them, then
   fetches each one's 5 best songs (`artist/{id}/top`, scored like the library's) and keeps them with the suggestion.
-* **youtube** searches YouTube (`yt-dlp --flat-playlist ytsearch20:...`, metadata only) for each song without a link or file, and
-  keeps the best result when its score is 4 or more: the artist's "Topic" channel, VEVO or an artist-named channel, a matching
-  title and a duration within a few seconds win; live, cover, remix, karaoke and similar lose. A song with no good match is
+* **youtube** searches YouTube (`yt-dlp --flat-playlist ytsearch20:...`, metadata only) for each song without a link or file. A
+  video is accepted only when its title holds the song's title **and** its title or channel names one of the song's artists, and its
+  score is 4 or more: the artist's "Topic" channel, VEVO or an artist-named channel, a matching title and a duration within a few
+  seconds win; live, cover, remix, karaoke and similar lose. Titles are compared as whole words without case, accents or
+  punctuation; brackets, `feat. X` and remaster tags are left out, but a `Live`, `Remix`, `Instrumental`, `Acoustic`, `Demo`, ... in
+  them has to be in the video's title too. When nothing is accepted, YouTube Music's song search is asked and up to 3 of its
+  results with a fitting title are looked at (one more request for the search and one for each). A song with no good match is
   marked `miss` (`retry_missing` looks again). Also writes `meta/youtube_misses.csv`.
 * **download** fetches each linked song that has no file into the audio folder (audio only, `-f bestaudio/best`).
 * **convert** turns every media file in the audio folder into mp3 (VBR quality 0) in place and removes the source; a leftover
   source whose mp3 exists is removed too when both last the same within 2 s. A download with no audio stream is reported and left.
 * **fix-links** (`POST /jobs {name: "fix-links", dry_run, artist, limit}`) repairs links that do not match their song. It is not a step of
   the pipeline or the nightly run; the Pipeline page has its own card with a *Preview* and a *Fix links* button. A song whose automatic
-  link (not one set by hand) points at a video whose title does not contain the song's title (case and punctuation ignored, `(feat. X)`
-  and remaster tags dropped) is a suspect. The preview lists them. Fixing moves each suspect's audio file to `<audio>/.mismatch-old/`
+  link (not one set by hand) points at a video whose title does not hold the song's title (the rule of **youtube** above) is a
+  suspect. The preview lists them. Fixing moves each suspect's audio file to `<audio>/.mismatch-old/`
   (nothing is deleted), clears its link, then runs find links, download and convert. Find links looks at every song without a link,
   not only the cleared ones. A suspect for which no new match is found keeps no file; its old one is in `.mismatch-old/`.
 * **purge** deletes the audio files of blacklisted albums. Blacklisting only takes an album out of the index, so its files stay and

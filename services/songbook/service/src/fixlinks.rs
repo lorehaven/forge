@@ -1,7 +1,7 @@
 //! fix links: find songs whose YouTube link does not match the song, and give them a new link and a new file.
 //!
-//! A link found by the search (not one set by hand) is suspect when the song's title, without `(feat. X)` and remaster
-//! tags, is not in the title of the linked video (compared without case or punctuation). A suspect song's audio
+//! A link found by the search (not one set by hand) is suspect when the title of the linked video does not hold the
+//! song's title, by the rule find links accepts videos with (see `titles`). A suspect song's audio
 //! file is moved to `.mismatch-old` in the audio folder (nothing is deleted), its link is cleared, and then find links,
 //! download and convert run for it. This is not a step of the pipeline: it is started on its own, and a preview
 //! (`dry_run`) lists the suspects and changes nothing.
@@ -12,9 +12,9 @@
 use crate::app::App;
 use crate::index::{self, Db, Result, int, int_at, opt_str_at, str_at};
 use crate::jobs::Log;
+pub use crate::titles::matches;
 use crate::{convert, download, files, youtube};
 use songbook_core::JobStart;
-use songbook_core::naming::{clean_title, norm};
 use std::path::Path;
 
 /// Where the audio files of the songs being fixed are put aside, inside the audio folder.
@@ -29,16 +29,6 @@ pub struct Suspect {
     pub filename: String,
     pub yt_title: String,
     pub yt_channel: String,
-}
-
-/// Does the video's title contain the song's title? A song with no usable title is never in doubt.
-#[must_use]
-pub fn matches(title: &str, video_title: &str) -> bool {
-    if title.trim().is_empty() {
-        return true;
-    }
-    let wanted = norm(&clean_title(title));
-    wanted.is_empty() || norm(video_title).contains(&wanted)
 }
 
 /// The songs with an automatic link whose video title does not contain the song's title; `artist` limits it to the songs of

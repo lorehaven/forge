@@ -1,7 +1,8 @@
 use crate::support::*;
 use songbook_service::index::songs::upsert_song;
+use songbook_service::titles::{matches, names_artist};
 use songbook_service::youtube::{
-    age_restricted, best_of, has_word, score_video, songs_to_look_up, throttled,
+    age_restricted, best_of, has_word, music_picks, score_video, songs_to_look_up, throttled,
 };
 
 #[quench_test::test]
@@ -43,7 +44,7 @@ fn the_artists_topic_channel_with_the_right_length_beats_an_unofficial_upload() 
 
     let (best, accepted) = best_of(
         &[fan, topic],
-        "Nate Dogg",
+        &names(&["Nate Dogg"]),
         "Never Leave Me Alone",
         Some(250),
     )
@@ -60,13 +61,13 @@ fn the_artists_topic_channel_with_the_right_length_beats_an_unofficial_upload() 
     // nothing good enough: the best is returned but not accepted
     let (_, accepted) = best_of(
         &[parse(r#"{"id": "c", "title": "Other", "channel": "x"}"#)],
-        "Nate Dogg",
+        &names(&["Nate Dogg"]),
         "Never Leave Me Alone",
         None,
     )
     .unwrap();
     assert!(!accepted);
-    assert!(best_of(&[], "a", "b", None).is_none());
+    assert!(best_of(&[], &names(&["a"]), "b", None).is_none());
 }
 
 #[quench_test::test]
@@ -132,4 +133,119 @@ async fn songs_to_look_up_skip_links_manual_links_and_misses_unless_asked() {
         })
         .await
         .unwrap();
+}
+
+fn names(artists: &[&str]) -> Vec<String> {
+    artists.iter().map(ToString::to_string).collect()
+}
+
+fn video(id: &str, title: &str, channel: &str, duration: i64) -> quench_serde::Value {
+    parse(&format!(
+        r#"{{"id": "{id}", "title": "{title}", "channel": "{channel}", "duration": {duration}}}"#
+    ))
+}
+
+#[quench_test::test]
+fn a_video_title_holds_the_song_title_whatever_its_spelling() {
+    for (title, seen) in [
+        (
+            "N.Y. State of Mind",
+            "Nas - NY State Of Mind (Official Audio)",
+        ),
+        ("Pięć", "PIEC [prod. X]"),
+        ("Not Like Me (Album Version Explicit)", "Not Like Me"),
+        ("Intro (Trebol Clan es Trebol Clan)", "Trebol Clan - Intro"),
+        ("Mother & Child - 2011 Remaster", "Mother and Child"),
+        ("Song feat. Somebody", "Artist - Song"),
+        ("Stay (Eminem Remix)", "Stay Rmx"),
+        ("Abayarde (En Vivo)", "Abayarde (Live)"),
+        ("A$AP Forever", "ASAP Forever"),
+        ("Part 2", "Pt. 2"),
+        ("(Intro)", "Intro"),
+        ("Cypher - Live Version", "Cypher (Live)"),
+    ] {
+        assert!(matches(title, seen), "{title} / {seen}");
+    }
+    for (title, seen) in [
+        ("Uprising", "Some Other Song"),
+        ("One", "Someone Like You"),
+        ("Stay (Remix)", "Artist - Stay"),
+        ("Stay (Live at Wembley)", "Artist - Stay (Official Video)"),
+        ("Stay - Instrumental", "Stay"),
+        ("The Way", "The Other Way"),
+    ] {
+        assert!(!matches(title, seen), "{title} / {seen}");
+    }
+}
+
+#[quench_test::test]
+fn an_artist_is_named_by_the_video_title_or_the_channel() {
+    assert!(names_artist("Nas", "Nas - Memory Lane", "some uploads"));
+    assert!(names_artist("Nas", "Memory Lane", "NasVEVO"));
+    assert!(names_artist("Nas", "Memory Lane", "Nas - Topic"));
+    assert!(!names_artist("Nas", "Nasty Girl", "Nasty Records"));
+    assert!(names_artist(
+        "The Notorious B.I.G.",
+        "Juicy",
+        "Notorious BIG"
+    ));
+    assert!(names_artist("Słoń", "Slon - Czern", "x"));
+    assert!(names_artist("Snoop Dogg", "Gin", "SnoopDoggTV"));
+    assert!(!names_artist("Snoop Dogg", "Gin", "Some Fan"));
+}
+
+#[quench_test::test]
+fn a_video_without_the_song_title_or_an_artist_is_never_taken() {
+    let artists = names(&["Nas", "AZ"]);
+    // The artist's own channel and the right length, but another song: refused.
+    let other = video("a", "Halftime", "Nas - Topic", 240);
+    let (_, accepted) = best_of(
+        std::slice::from_ref(&other),
+        &artists,
+        "Memory Lane",
+        Some(240),
+    )
+    .unwrap();
+    assert!(!accepted);
+    // The right title and length by somebody else: refused.
+    let stranger = video("b", "Memory Lane", "Other Band - Topic", 240);
+    let (_, accepted) = best_of(
+        std::slice::from_ref(&stranger),
+        &artists,
+        "Memory Lane",
+        Some(240),
+    )
+    .unwrap();
+    assert!(!accepted);
+    // A guest's channel will do, and it goes before better-scored videos that do not fit.
+    let guest = video("c", "Memory Lane", "AZ - Topic", 240);
+    let (best, accepted) = best_of(
+        &[other, stranger, guest],
+        &artists,
+        "Memory Lane",
+        Some(240),
+    )
+    .unwrap();
+    assert!(accepted);
+    assert_eq!(best.url, "https://www.youtube.com/watch?v=c");
+}
+
+#[quench_test::test]
+fn youtube_music_results_are_looked_at_when_their_title_fits_and_they_are_new() {
+    let results: Vec<_> = [
+        ("a", "Memory Lane"),
+        ("b", "Halftime"),
+        ("c", "Memory Lane (Sittin' in da Park)"),
+        ("d", "Memory Lane"),
+        ("e", "Memory Lane"),
+        ("f", "Memory Lane"),
+    ]
+    .iter()
+    .map(|(id, title)| parse(&format!(r#"{{"id": "{id}", "title": "{title}"}}"#)))
+    .collect();
+    let known = [parse(r#"{"id": "a"}"#)];
+    assert_eq!(
+        music_picks(&results, "Memory Lane", &known),
+        vec!["c", "d", "e"]
+    );
 }

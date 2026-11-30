@@ -41,5 +41,6 @@ pub mod routers;
 pub mod schedule;
 pub mod similar;
 pub mod sync;
+pub mod titles;
 pub mod youtube;
 pub mod ytdlp;

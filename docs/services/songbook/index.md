@@ -13,7 +13,7 @@ Songbook is the music library of the estate: a personal replacement for a stream
 | `songbook-core` | `services/songbook/core` | 0.1.0 | Wire model, song identity (`key`), file names. No I/O. |
 | `songbook-app` | `services/songbook/app` | 0.1.0 | Screens and the `Request`/`Msg` protocol (`quench-ui`). Translations are `service/i18n/*.ftl`. |
 | `songbook-web` | `services/songbook/web` | 0.1.0 | `wasm32` module: `fetch` transport, `Request` to URL mapping, `Msg` from the answer. |
-| `songbook` | `services/songbook/service` | 0.2.0 | The server: index, jobs, API, SSO and page routes. Binary `songbook-service`. |
+| `songbook` | `services/songbook/service` | 0.2.7 | The server: index, jobs, API, SSO and page routes. Binary `songbook-service`. |
 
 ## Facts
 
@@ -84,7 +84,7 @@ All under `/api/v1/admin`, JSON, behind Gatehouse sign-in (`Auth`: bearer token 
 | `POST /artists/remove` | `{name}` | `{}` |
 | `POST /artists/category` | `{name, category}` | `{retagged}` |
 | `POST /categories/add` | `{name}` | `{added: [name]}` (empty when it exists) |
-| `POST /jobs` | `{name: sync / tags / similar / youtube / download / convert, singles, artist, limit, top, per_artist, category, retry_missing}` | `{started}` (`false`: a job is running) |
+| `POST /jobs` | `{name: sync / tags / similar / youtube / download / convert / fix-links, singles, artist, limit, top, per_artist, category, retry_missing, dry_run}` | `{started}` (`false`: a job is running) |
 | `GET /job?from=N` | | `{name, running, error, log, offset}`: the log from byte `N`; poll with the last `offset` |
 
 `link`, `albums/blacklist` and `artists/category` answer `409` while a job runs. Errors are `{"error": "..."}`.
@@ -99,13 +99,23 @@ One job at a time, in the background, with its log kept in memory (the last 4 MB
   is reused as is). `singles` also fetches singles.
 * **tags** rebuilds category and genre tags without fetching.
 * **similar** asks Deezer for the related artists of the followed ones and ranks them by how many of yours point at them.
-* **youtube** searches YouTube (`yt-dlp --flat-playlist ytsearch20:...`, metadata only) for each song without a link or file, and
-  keeps the best result when its score is 4 or more: the artist's "Topic" channel, VEVO or an artist-named channel, a matching
-  title and a duration within a few seconds win; live, cover, remix, karaoke and similar lose. A song with no good match is
+* **youtube** searches YouTube (`yt-dlp --flat-playlist ytsearch20:...`, metadata only) for each song without a link or file. A
+  video is accepted only when its title holds the song's title **and** its title or channel names one of the song's artists, and its
+  score is 4 or more: the artist's "Topic" channel, VEVO or an artist-named channel, a matching title and a duration within a few
+  seconds win; live, cover, remix, karaoke and similar lose. Titles are compared as whole words without case, accents or
+  punctuation; brackets, `feat. X` and remaster tags are left out, but a `Live`, `Remix`, `Instrumental`, `Acoustic`, `Demo`, ... in
+  them has to be in the video's title too. When nothing is accepted, YouTube Music's song search is asked and up to 3 of its
+  results with a fitting title are looked at (one more request for the search and one for each). A song with no good match is
   marked `miss` (`retry_missing` looks again). Also writes `meta/youtube_misses.csv`.
 * **download** fetches each linked song that has no file into the audio folder (audio only, `-f bestaudio/best`).
 * **convert** turns every media file in the audio folder into mp3 (VBR quality 0) in place and removes the source; a leftover
   source whose mp3 exists is removed too when both last the same within 2 s. A download with no audio stream is reported and left.
+* **fix-links** (`POST /jobs {name: "fix-links", dry_run, artist, limit}`) repairs links that do not match their song. It is not a step of
+  the pipeline or the nightly run; the Pipeline page has its own card with a *Preview* and a *Fix links* button. A song whose automatic
+  link (not one set by hand) points at a video whose title does not hold the song's title (the rule of **youtube** above) is a
+  suspect. The preview lists them. Fixing moves each suspect's audio file to `<audio>/.mismatch-old/`
+  (nothing is deleted), clears its link, then runs find links, download and convert. Find links looks at every song without a link,
+  not only the cleared ones. A suspect for which no new match is found keeps no file; its old one is in `.mismatch-old/`.
 
 ## Configuration
 

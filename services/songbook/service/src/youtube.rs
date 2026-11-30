@@ -1,12 +1,16 @@
 //! get-urls: find a YouTube video for each song (yt-dlp search, metadata only) and store it in the index (`songs.yt_*`).
-//! Also the pieces download shares: running yt-dlp, and its cookies.
+//! A video is accepted only when its title holds the song's title and it names one of the song's artists (see `titles`);
+//! when YouTube's search has none, YouTube Music's song search is asked. Also the pieces download shares: running
+//! yt-dlp, and its cookies.
 
 use crate::app::App;
 use crate::config::Config;
 use crate::files;
 use crate::index::{Db, browse, int, int_at, opt_int_at, str_at, text};
 use crate::jobs::Log;
+use crate::titles;
 use quench_serde::{Map, Value, json};
+use songbook_core::api::encode;
 use songbook_core::naming::norm;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -73,6 +77,7 @@ pub fn throttled(text: &str) -> bool {
     text.contains("HTTP Error 403")
         || text.contains("HTTP Error 429")
         || text.to_lowercase().contains("too many requests")
+        || text.to_lowercase().contains("rate-limited")
 }
 
 /// The cookies yt-dlp should use: a cookies file (checked once against a public video, since expired cookies make every
@@ -184,7 +189,7 @@ pub fn score_video(v: &Value, artist: &str, title: &str, duration: Option<i64>) 
         text_of("channel")
     };
     let video_title = text_of("title");
-    let (nch, nart, ntitle) = (norm(&channel), norm(artist), norm(title));
+    let (nch, nart) = (norm(&channel), norm(artist));
     let verified = v
         .get("channel_is_verified")
         .and_then(Value::as_bool)
@@ -202,7 +207,7 @@ pub fn score_video(v: &Value, artist: &str, title: &str, duration: Option<i64>) 
     } else if official {
         score += 3.0;
     }
-    if !ntitle.is_empty() && norm(&video_title).contains(&ntitle) {
+    if !titles::words(title).is_empty() && titles::matches(title, &video_title) {
         score += 2.0;
     }
     if video_title.to_lowercase().contains("official") {
@@ -258,38 +263,48 @@ impl Candidate {
     }
 }
 
-/// The best of the entries of a search, and whether it is good enough (score of 4 or more).
+/// The channel an entry is from.
+fn channel_of(entry: &Value) -> String {
+    ["channel", "uploader"]
+        .iter()
+        .filter_map(|k| entry.get(k).and_then(Value::as_str))
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn field<'a>(entry: &'a Value, key: &str) -> &'a str {
+    entry.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+/// The best of the entries of a search for a song by `artists` (the main one first), and whether it can be taken: its
+/// title holds the song's, it names one of the artists, and it scores 4 or more. An entry that fits the title and artist
+/// goes before any that does not, whatever their scores; the latter is returned only to say what was refused.
 #[must_use]
 pub fn best_of(
     entries: &[Value],
-    artist: &str,
+    artists: &[String],
     title: &str,
     duration: Option<i64>,
 ) -> Option<(Candidate, bool)> {
-    let (score, official, entry) = entries
+    let main = artists.first().map_or("", String::as_str);
+    let (fits, score, official, entry) = entries
         .iter()
         .filter(|e| e.get("id").and_then(Value::as_str).is_some())
         .map(|e| {
-            let (s, o) = score_video(e, artist, title, duration);
-            (s, o, e)
+            let (score, official) = score_video(e, main, title, duration);
+            let (video, channel) = (field(e, "title"), channel_of(e));
+            let fits = titles::matches(title, video)
+                && artists
+                    .iter()
+                    .any(|a| titles::names_artist(a, video, &channel));
+            (fits, score, official, e)
         })
-        .max_by(|a, b| a.0.total_cmp(&b.0))?;
-    let text_of = |k: &str| {
-        entry
-            .get(k)
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
-    };
-    let channel = if text_of("channel").is_empty() {
-        text_of("uploader")
-    } else {
-        text_of("channel")
-    };
+        .max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))?;
     let candidate = Candidate {
-        url: format!("https://www.youtube.com/watch?v={}", text_of("id")),
-        channel,
-        title: text_of("title"),
+        url: format!("https://www.youtube.com/watch?v={}", field(entry, "id")),
+        channel: channel_of(entry),
+        title: field(entry, "title").to_string(),
         duration: entry.get("duration").and_then(Value::as_f64),
         official,
         score,
@@ -299,7 +314,52 @@ pub fn best_of(
             .filter(|v| *v >= 0.0)
             .map(|v| v as i64),
     };
-    Some((candidate, score >= 4.0))
+    Some((candidate, fits && score >= 4.0))
+}
+
+/// How many songs of a YouTube Music search are looked at.
+const MUSIC_LOOKS: usize = 3;
+
+/// The ids worth asking about in the answer to a YouTube Music search (which gives titles only): those whose title holds
+/// the song's and that the search before it did not already return.
+#[must_use]
+pub fn music_picks(results: &[Value], title: &str, known: &[Value]) -> Vec<String> {
+    results
+        .iter()
+        .filter(|e| titles::matches(title, field(e, "title")))
+        .map(|e| field(e, "id"))
+        .filter(|id| !id.is_empty() && !known.iter().any(|k| field(k, "id") == *id))
+        .take(MUSIC_LOOKS)
+        .map(str::to_string)
+        .collect()
+}
+
+fn entries_of(stdout: &str) -> Result<Vec<Value>, String> {
+    if stdout.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let parsed = json::parse(stdout).map_err(|e| e.to_string())?;
+    Ok(parsed
+        .get("entries")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter(|e| e.is_object()).cloned().collect())
+        .unwrap_or_default())
+}
+
+/// Why yt-dlp gave no answer.
+#[derive(Debug)]
+enum Failure {
+    /// YouTube is still refusing after the back-offs: nothing can be said about the song now.
+    Throttled(String),
+    Other(String),
+}
+
+impl Failure {
+    fn text(self) -> String {
+        match self {
+            Self::Throttled(t) | Self::Other(t) => t,
+        }
+    }
 }
 
 /// Searches YouTube; all searches share one back-off when YouTube throttles.
@@ -321,18 +381,77 @@ impl Search {
     pub async fn find(
         &self,
         auth: &[String],
-        artist: &str,
+        artists: &[String],
         title: &str,
         duration: Option<i64>,
         log: &Log,
     ) -> Result<Option<(Candidate, bool)>, String> {
-        const RETRIES: u32 = 6;
+        let artist = artists.first().map_or("", String::as_str);
         let query = format!("ytsearch20:{artist} {title}");
+        let stdout = self
+            .fetch(
+                auth,
+                &["--flat-playlist", "--no-warnings", "-J", &query],
+                log,
+            )
+            .await
+            .map_err(Failure::text)?;
+        let mut entries = entries_of(&stdout)?;
+        let found = best_of(&entries, artists, title, duration);
+        if found.as_ref().is_some_and(|(_, ok)| *ok) {
+            return Ok(found);
+        }
+
+        // YouTube Music lists the labels' own uploads, which the search above often misses.
+        let query = format!("{artist} {}", titles::main_title(title));
+        let url = format!(
+            "https://music.youtube.com/search?q={}#songs",
+            encode(&query)
+        );
+        let args = [
+            "--flat-playlist",
+            "--playlist-end",
+            "6",
+            "--no-warnings",
+            "-J",
+            &url,
+        ];
+        let results = match self.fetch(auth, &args, log).await {
+            Ok(out) => entries_of(&out)?,
+            Err(e @ Failure::Throttled(_)) => return Err(e.text()),
+            Err(Failure::Other(e)) => {
+                log.line(format!("  YouTube Music search failed for {title}: {e}"));
+                return Ok(found);
+            }
+        };
+        for id in music_picks(&results, title, &entries) {
+            let url = format!("https://www.youtube.com/watch?v={id}");
+            let args = [
+                "--skip-download",
+                "--ignore-no-formats-error",
+                "--no-warnings",
+                "-J",
+                &url,
+            ];
+            match self.fetch(auth, &args, log).await {
+                Ok(out) => entries.push(json::parse(&out).map_err(|e| e.to_string())?),
+                Err(e @ Failure::Throttled(_)) => return Err(e.text()),
+                Err(Failure::Other(_)) => continue, // this video cannot be looked at; the next one may be
+            }
+            if best_of(&entries, artists, title, duration).is_some_and(|(_, ok)| ok) {
+                break;
+            }
+        }
+        Ok(best_of(&entries, artists, title, duration))
+    }
+
+    /// One run of yt-dlp for metadata, waiting out YouTube's throttling; returns what it printed.
+    async fn fetch(&self, auth: &[String], extra: &[&str], log: &Log) -> Result<String, Failure> {
+        const RETRIES: u32 = 6;
         let mut args: Vec<String> = auth.to_vec();
-        args.extend(["--flat-playlist", "--no-warnings", "-J"].map(String::from));
-        args.push(query);
-        let mut stdout = String::new();
-        for attempt in 0..RETRIES {
+        args.extend(extra.iter().map(|a| (*a).to_string()));
+        let mut attempt = 0;
+        loop {
             let wait = self
                 .pause_until
                 .lock()
@@ -341,10 +460,11 @@ impl Search {
             if !wait.is_zero() {
                 tokio::time::sleep(wait).await;
             }
-            let out = run_tool("yt-dlp", &args, Duration::from_secs(90)).await?;
+            let out = run_tool("yt-dlp", &args, Duration::from_secs(90))
+                .await
+                .map_err(Failure::Other)?;
             if out.ok {
-                stdout = out.stdout;
-                break;
+                return Ok(out.stdout);
             }
             let all = if out.stderr.trim().is_empty() {
                 out.stdout.clone()
@@ -360,14 +480,17 @@ impl Search {
                 .take(200)
                 .collect::<String>();
             if age_restricted(&all) {
-                return Err(if auth.is_empty() {
+                return Err(Failure::Other(if auth.is_empty() {
                     "YouTube age/authentication restriction. Configure cookies (COOKIES_FILE or COOKIES_BROWSER); the account must be able to view the video.".into()
                 } else {
                     "YouTube age/authentication restriction. The configured cookies did not authorize access; refresh the cookies.".into()
-                });
+                }));
             }
-            if !throttled(&all) || attempt == RETRIES - 1 {
-                return Err(format!("yt-dlp failed: {last}"));
+            if !throttled(&all) {
+                return Err(Failure::Other(format!("yt-dlp failed: {last}")));
+            }
+            if attempt == RETRIES - 1 {
+                return Err(Failure::Throttled(format!("yt-dlp failed: {last}")));
             }
             let jitter = f64::from(
                 std::time::SystemTime::now()
@@ -387,18 +510,8 @@ impl Search {
                 attempt + 1,
                 RETRIES - 1
             ));
+            attempt += 1;
         }
-        let parsed = if stdout.trim().is_empty() {
-            Value::Null
-        } else {
-            json::parse(&stdout).map_err(|e| e.to_string())?
-        };
-        let entries: Vec<Value> = parsed
-            .get("entries")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter(|e| e.is_object()).cloned().collect())
-            .unwrap_or_default();
-        Ok(best_of(&entries, artist, title, duration))
     }
 }
 
@@ -409,7 +522,8 @@ pub struct Wanted {
     pub title: String,
     pub filename: String,
     pub duration: Option<i64>,
-    pub artist: String,
+    /// Everyone credited on it, the main artist first.
+    pub artists: Vec<String>,
 }
 
 /// Songs with no link yet (or, with `retry_missing`, none found last time) and no file in `on_disk`. `artist` limits it to
@@ -420,9 +534,9 @@ pub async fn songs_to_look_up(
     retry_missing: bool,
 ) -> crate::index::Result<Vec<Wanted>> {
     let rows = db.query(
-        "SELECT s.id, s.title, s.filename, s.duration, s.yt_status, a.name FROM songs s \
-         JOIN song_artist sa ON sa.song_id = s.id AND sa.position = 0 JOIN artists a ON a.id = sa.artist_id \
-         WHERE s.yt_manual = 0 ORDER BY s.id",
+        "SELECT s.id, s.title, s.filename, s.duration, s.yt_status FROM songs s \
+         WHERE s.yt_manual = 0 AND EXISTS (SELECT 1 FROM song_artist sa WHERE sa.song_id = s.id AND sa.position = 0) \
+         ORDER BY s.id",
         &[],
     ).await?;
     let mine = if artist.is_empty() {
@@ -430,22 +544,21 @@ pub async fn songs_to_look_up(
     } else {
         Some(browse::songs_of(db, artist).await?)
     };
-    Ok(rows
-        .rows
-        .iter()
-        .filter(|r| {
-            let status = crate::index::opt_str_at(r, 4);
-            status.is_none() || (retry_missing && status.as_deref() == Some("miss"))
-        })
-        .filter(|r| mine.as_ref().is_none_or(|set| set.contains(&int_at(r, 0))))
-        .map(|r| Wanted {
+    let mut wanted = Vec::new();
+    for r in rows.rows.iter().filter(|r| {
+        let status = crate::index::opt_str_at(r, 4);
+        (status.is_none() || (retry_missing && status.as_deref() == Some("miss")))
+            && mine.as_ref().is_none_or(|set| set.contains(&int_at(r, 0)))
+    }) {
+        wanted.push(Wanted {
             id: int_at(r, 0),
             title: str_at(r, 1),
             filename: str_at(r, 2),
             duration: opt_int_at(r, 3),
-            artist: str_at(r, 5),
-        })
-        .collect())
+            artists: crate::index::songs::artists_of(db, int_at(r, 0)).await?,
+        });
+    }
+    Ok(wanted)
 }
 
 pub async fn run(
@@ -511,7 +624,7 @@ pub async fn run(
                 let _slot = slots.acquire().await;
                 let args = auth.args(&log).await;
                 let found = search
-                    .find(&args, &w.artist, &w.title, w.duration, &log)
+                    .find(&args, &w.artists, &w.title, w.duration, &log)
                     .await;
                 (w, found)
             })
@@ -551,7 +664,7 @@ pub async fn run(
             log.line(format!(
                 "  {}/{total}  last: {} - {} -> {label}",
                 done + 1,
-                w.artist,
+                w.artists.first().map_or("", String::as_str),
                 w.title
             ));
         }
