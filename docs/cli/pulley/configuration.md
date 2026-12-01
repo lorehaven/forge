@@ -39,9 +39,21 @@ marker = "projects"               # optional: a path in `src` that must exist (n
 | `skip` | array of string | `[]` | rsync `--exclude` patterns. |
 | `no-confirm` | bool | `false` | Do not ask before syncing (REPL and `run`; the daemon never asks). |
 | `interval` | integer | none | Seconds between runs under `pulley daemon`; without it the job is invisible to the daemon. |
+| `chmod` | string | none | Permissions for what lands in `dest`, passed to rsync as `--chmod` (see [Destination permissions](#destination-permissions)). |
 | `marker` | string | none | Optional: a path **relative to `src`** that must exist for the job to run (an existing file or directory; nothing has to be created). Normally not needed, see [Sources that are sometimes absent](#sources-that-are-sometimes-absent). |
 
 The top level must contain `jobs` (a file without `[[jobs]]` fails to parse). Unknown keys are ignored. The sample is `forge/cli/pulley/example.pulley.toml`.
+
+## Destination permissions
+
+rsync gives each file and directory at the destination the permissions of its source. A Windows source may arrive as owner only (`drwx------`), which also cancels what an ACL on the destination grants other accounts. `chmod` changes the permissions on the way:
+
+```toml
+chmod = "Dg+rwx,Fg+rw"            # directories and files stay writable by the group, and so by ACL entries
+```
+
+* A change of permissions alone is not counted as a change: if nothing else differs, pulley does not sync. A new or changed `chmod` reaches what is already there with the next sync that has something to do.
+* rsync can set permissions and times only on what the account it logs in as owns, so that account should own `dest`.
 
 ## Windows paths
 
@@ -68,7 +80,7 @@ Transfers to or from a remote host use `ssh -o ConnectTimeout=10 -o ServerAliveI
 
 ## Run state
 
-For `pulley status`, the daemon keeps two files per job under `~/.config/pulley/state/`: `<id>.live.json` while a run is in progress (phase `scanning` or `syncing`, process id, start times, bytes so far, percent and rate, rewritten about every 3 seconds and removed when the run ends) and `<id>.runs.jsonl`, one JSON line per finished run (start and end, seconds spent scanning and copying, what the dry run found, files and bytes the copy transferred, the outcome `Synced`, `NoChanges` or `Failed`, and the error), the last 100 kept. The copy is run with `--stats --info=progress2 --no-human-readable` to measure it. Writing these is best effort, like the job log. Ids are made safe as file names.
+For `pulley status`, the daemon keeps two files per job under `~/.config/pulley/state/`: `<id>.live.json` while a run is in progress (phase `scanning` or `syncing`, process id, start times, bytes so far, percent and rate, and the bytes the dry run found to copy (`planned`), rewritten about every 3 seconds and removed when the run ends) and `<id>.runs.jsonl`, one JSON line per finished run (start and end, seconds spent scanning and copying, what the dry run found, files and bytes the copy transferred, the outcome `Synced`, `NoChanges` or `Failed`, and the error), the last 100 kept. The copy is measured from rsync's `--info=progress2` and `--stats`. Writing these is best effort, like the job log. Ids are made safe as file names.
 
 ## Job logs
 

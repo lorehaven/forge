@@ -15,6 +15,8 @@ mod job_log_tests;
 mod paths_tests;
 #[path = "unit/repl_tests.rs"]
 mod repl_tests;
+#[path = "unit/report_tests.rs"]
+mod report_tests;
 #[path = "unit/rsync_tests.rs"]
 mod rsync_tests;
 #[path = "unit/service_tests.rs"]

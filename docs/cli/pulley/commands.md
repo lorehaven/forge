@@ -61,17 +61,22 @@ At least one id is required (parse error otherwise). `all` (as the first id) sel
 Jobs to be run: documents, projects
 
 Starting job: `Backup documents folder`
-Executing dry-run
-CREATE a.txt
-MODIFY b.txt
-DELETE  old.txt
-Backup documents folder: 3 total changes
-Continue? (y/n):
+Scanning for changes (dry run)
+  scan took 2m05s: 474262 new, 3 changed, 1 to delete; 1.2 TB to copy
+Continue? (y/n): y
+Syncing
+  run 5m12s | left 2h13m | 4% | new 12345/474262 mod 1/3 del 1/1 | 42.1 MB/s
 ```
 
-*Unverified:* sample from the source (`rsync.rs`, `repl.rs`).
+A finished sync replaces the last line with `finished in <time>: <n> new, <n> changed, <n> deleted; copied <size> at <speed>`.
 
-For each job: a dry run (see [Sync behaviour](#sync-behaviour)); if there are changes, then unless the job has `no-confirm = true` it asks `Continue? (y/n): ` and proceeds only on `y`/`Y` (anything else prints `Skipped`); `no-confirm = true` proceeds directly; no changes prints `**Nothing to do**`. Before each job the source is checked (see [Sources that are sometimes absent](configuration.md#sources-that-are-sometimes-absent)): a job whose source is not there prints `skipped: job <id>: source not available (<why>)` and nothing is synced or deleted for it; the other jobs still run, and at the end the command fails (exit 1) naming the skipped jobs. Finally `Done job: <desc>`. An rsync failure aborts the whole run with `Error: rsync exited with <status>: <stderr>` (exit 1), skipping later jobs. `run` reads confirmations from standard input, so a job without `no-confirm` blocks in a non-interactive script.
+No file is listed. While rsync works, **one line** is rewritten every second: during the dry run, the time running and what has been found; during the sync, the time running, the **time left**, how far it is, the files done out of what the dry run found (`new`, `mod` for changed, `del` only for a job with `delete = true`) and the current speed. The line is at most 79 columns: counts too long for it are shortened (`474k`, `4.0M`) and the speed is the first thing left out. Where standard output is not a terminal, a line is written every 30 s instead. Nothing is drawn until rsync has connected, so a password prompt of `ssh` is not overwritten. rsync's complaints, and its warnings (`cannot delete ...`, `skipping ...`, `IO error ...`), are printed as they come.
+
+The time left is judged from bytes: what the dry run found to copy, against the average speed so far. It reads `?` for the first 5 s, and it is an estimate: many small files go slower per byte than a few large ones.
+
+*Unverified on Windows:* the sample figures are illustrative.
+
+For each job: a dry run (see [Sync behaviour](#sync-behaviour)); if there are changes, then unless the job has `no-confirm = true` it asks `Continue? (y/n): ` and proceeds only on `y`/`Y` (anything else prints `Skipped`); `no-confirm = true` proceeds directly; no changes prints `**Nothing to do**`. Before each job the source is checked (see [Sources that are sometimes absent](configuration.md#sources-that-are-sometimes-absent)): a job whose source is not there prints `skipped: job <id>: source not available (<why>)` and nothing is synced or deleted for it; the other jobs still run, and at the end the command fails (exit 1) naming the skipped jobs. Finally `Done job: <desc>`. An rsync failure aborts the whole run with `Error: rsync exited with <status> (what it complained of is above)` (exit 1), after saying how far the sync got (`stopped after ...`), and skips later jobs. `run` reads confirmations from standard input, so a job without `no-confirm` blocks in a non-interactive script.
 
 ## status
 
@@ -89,7 +94,7 @@ lorien  Backup lorien
   typical copy speed 13.8 MB/s over the last 10 copies (slowest 10.0 MB/s, fastest 60.0 MB/s)
 ```
 
-Per job: the run in progress (its phase, how long, bytes copied so far with the average and the current rate), the last run (when, scan time, copy time, bytes, speed, what the dry run found, or why it failed), the typical copy speed over the last ten copies, and when the next run is due (`next run: in 30m00s`, or `due now`; a job without `interval` has none). A run whose process is gone prints `interrupted: pulley stopped while copying`. Reading the two times is how a slow job is told apart: a long scan is a tree with many files, a slow copy is the link or the disks.
+Per job: the run in progress (its phase, how long, bytes copied so far with the average and the current rate, how much of what the dry run found that is, and about how long is left), the last run (when, scan time, copy time, bytes, speed, what the dry run found, or why it failed), the typical copy speed over the last ten copies, and when the next run is due (`next run: in 30m00s`, or `due now`; a job without `interval` has none). A run whose process is gone prints `interrupted: pulley stopped while copying`. Reading the two times is how a slow job is told apart: a long scan is a tree with many files, a slow copy is the link or the disks.
 
 `--json` prints the same as a JSON array (`id`, `desc`, `interval`, `state` of `running`, `interrupted` or `idle`, `live`, and the last runs oldest first) with nothing else on standard output, for another tool to read. Only `pulley daemon` records runs; a job run by hand with `pulley run` shows no history.
 
@@ -105,7 +110,7 @@ Foreground loop. Requires `rsync`. Only jobs with `interval` are watched; with n
 
 **Each pass** (every 1 s, per worker) finds the jobs that are due (never run, or `interval` seconds since the last start). For each it first checks the source (see [Sources that are sometimes absent](configuration.md#sources-that-are-sometimes-absent)). If the source is not there the job is **not run**; a single `daemon job <id>: source not available (<why>)` line is printed and logged, the source is looked at again about a minute later, and when it is back `daemon job <id>: source is available again` is printed and the job runs at once. A source that is there is synced: dry run; if there are changes, **sync without asking** (`no-confirm` is irrelevant in the daemon).
 
-**Quiet output.** The daemon prints and logs counts, never a line per file, and shows no progress: copying millions of files writes a handful of lines, so a journal does not drop the lines that matter. Per job and run: `daemon running job <id>`, then, if something changed, `daemon job <id>: 6000 new, 12 changed, 3 deleted; synced in 4m12s`. The job's log has the same (see [Configuration](configuration.md#job-logs)). To see every file, run the job with `pulley run <id>`.
+**Quiet output.** The daemon prints and logs counts, never a line per file, and shows no progress: copying millions of files writes a handful of lines, so a journal does not drop the lines that matter. Per job and run: `daemon running job <id>`, then, if something changed, `daemon job <id>: 6000 new, 12 changed, 3 deleted; synced in 4m12s`. The job's log has the same (see [Configuration](configuration.md#job-logs)).
 
 **A host that goes away mid-sync.** If a sync fails and the source cannot be reached right after, it is treated as a source that is not there, not as a failed job: it is reported once, stays due, and resumes within a minute of the host coming back, not after its whole `interval`. A sync that fails with the source still there prints `daemon job <id> failed: <error>`, counts as an attempt (tried again at its `interval`), and the loop continues.
 
@@ -153,9 +158,9 @@ Both the dry run and the update run `rsync` with the job's **source directory as
 
 | Step | rsync arguments |
 |---|---|
-| Dry run | `-avz --dry-run --itemize-changes --delete` plus one `--exclude=<skip>` per `skip` entry (`-az` in the daemon, whose lines are counted as they arrive and never kept) |
-| Update | `-avzu --progress` plus `--delete` only if the job sets `delete = true`, plus the excludes (`-azu` without `--progress` in the daemon) |
+| Dry run | `-azuv --itemize-changes --stats --no-human-readable --outbuf=L --dry-run --delete`, plus `--chmod` if the job sets it and one `--exclude=<skip>` per `skip` entry. Its lines are counted as they arrive and never kept |
+| Update | The same without `--dry-run`, with `--info=progress2`, and with `--delete` only if the job sets `delete = true` |
 
-The dry run **always** includes `--delete`, so it reports deletions even for a job with `delete = false` that will not perform them. The report counts lines starting `*deleting` (printed `DELETE  <path>`), creations (`>f+++++++++`, `<f+++++++++`, `cd+...`: `CREATE <path>`) and file modifications (`>f...`: `MODIFY <path>`); directory-only lines are not shown. The update's output is shown on stderr. `-u` skips files newer on the destination.
+The dry run **always** includes `--delete`, so it reports deletions even for a job with `delete = false` that will not perform them (the summary says they are kept). It counts lines starting `*deleting`, new files (`>f+++++++++`, `<f+++++++++`) and changed files (`>f...`, `<f...`: `<` is a file sent to the other side); directories and changes of permissions or times alone are not counted. `-u` skips files newer on the destination, in the dry run as in the update.
 
 For a local source the working directory is set to `src`; a remote source (`user@host:/path`, `host:/path`, `rsync://host/module`) has no directory to enter, so none is set. Transfers that involve a remote host get an `ssh` with timeouts and keepalives (see [Configuration](configuration.md#sources-that-are-sometimes-absent)).

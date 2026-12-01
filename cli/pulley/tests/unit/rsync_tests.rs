@@ -1,7 +1,7 @@
 use pulley::config::Job;
 use pulley::rsync::{
-    Change, Changes, Output, classify_line, dry_run, is_remote, run_command, run_command_async,
-    run_streaming, scan, update, update_quietly,
+    Change, Changes, Said, Tally, classify_line, is_remote, parse_progress, run_command,
+    run_streaming, run_watched, scan, update_quietly,
 };
 use std::process::Command;
 
@@ -16,6 +16,7 @@ fn job(src: &std::path::Path, dest: &std::path::Path) -> Job {
         no_confirm: true,
         interval: None,
         marker: None,
+        chmod: None,
     }
 }
 
@@ -73,7 +74,7 @@ fn classify_line_ignores_unrelated_output() {
     assert_eq!(classify_line("total size is 1,234"), None);
 }
 
-// `run_command`/`run_command_async` are generic over any `Command`, so
+// `run_command` is generic over any `Command`, so
 // they can be exercised with harmless short-lived real processes
 // instead of `rsync` itself.
 
@@ -96,46 +97,33 @@ fn run_command_errors_with_stderr_on_a_nonzero_exit() {
 }
 
 #[quench_test::test]
-fn run_command_async_succeeds_on_a_zero_exit() {
-    let mut cmd = Command::new("true");
-    run_command_async(&mut cmd).unwrap();
-}
-
-#[quench_test::test]
-fn run_command_async_errors_on_a_nonzero_exit() {
-    let mut cmd = Command::new("false");
-    let err = run_command_async(&mut cmd).unwrap_err();
-    assert!(err.to_string().contains("exited with"), "{err}");
-}
-
-#[quench_test::test]
-fn dry_run_reports_true_when_new_files_would_be_created() {
+fn a_scan_finds_changes_when_new_files_would_be_created() {
     let src = quench_core::tmp::TempDir::new().unwrap();
     let dest = quench_core::tmp::TempDir::new().unwrap();
     std::fs::write(src.path().join("a.txt"), "hello").unwrap();
 
-    let changed = dry_run(&job(src.path(), dest.path())).unwrap();
+    let changed = scan(&job(src.path(), dest.path())).unwrap().changes.total() > 0;
     assert!(changed);
     // A dry run must never actually write anything.
     assert!(!dest.path().join("a.txt").exists());
 }
 
 #[quench_test::test]
-fn dry_run_reports_false_when_source_and_dest_already_match() {
+fn a_scan_finds_nothing_when_source_and_dest_already_match() {
     let src = quench_core::tmp::TempDir::new().unwrap();
     let dest = quench_core::tmp::TempDir::new().unwrap();
 
-    let changed = dry_run(&job(src.path(), dest.path())).unwrap();
+    let changed = scan(&job(src.path(), dest.path())).unwrap().changes.total() > 0;
     assert!(!changed);
 }
 
 #[quench_test::test]
-fn dry_run_reports_deletions_when_dest_has_extra_files_and_delete_is_set() {
+fn a_scan_finds_deletions_when_dest_has_extra_files_and_delete_is_set() {
     let src = quench_core::tmp::TempDir::new().unwrap();
     let dest = quench_core::tmp::TempDir::new().unwrap();
     std::fs::write(dest.path().join("stale.txt"), "old").unwrap();
 
-    let changed = dry_run(&job(src.path(), dest.path())).unwrap();
+    let changed = scan(&job(src.path(), dest.path())).unwrap().changes.total() > 0;
     assert!(changed);
     // Dry run only reports; it never actually deletes.
     assert!(dest.path().join("stale.txt").exists());
@@ -147,7 +135,7 @@ fn update_actually_copies_files_from_source_to_dest() {
     let dest = quench_core::tmp::TempDir::new().unwrap();
     std::fs::write(src.path().join("a.txt"), "hello").unwrap();
 
-    update(&job(src.path(), dest.path())).unwrap();
+    update_quietly(&job(src.path(), dest.path())).unwrap();
 
     assert_eq!(
         std::fs::read_to_string(dest.path().join("a.txt")).unwrap(),
@@ -163,7 +151,7 @@ fn update_with_delete_removes_files_gone_from_source() {
 
     let mut config = job(src.path(), dest.path());
     config.delete = true;
-    update(&config).unwrap();
+    update_quietly(&config).unwrap();
 
     assert!(!dest.path().join("stale.txt").exists());
 }
@@ -177,7 +165,7 @@ fn update_with_skip_excludes_the_named_entry() {
 
     let mut config = job(src.path(), dest.path());
     config.skip = vec!["skip.txt".to_string()];
-    update(&config).unwrap();
+    update_quietly(&config).unwrap();
 
     assert!(dest.path().join("keep.txt").exists());
     assert!(!dest.path().join("skip.txt").exists());
@@ -232,17 +220,22 @@ fn a_scan_counts_new_changed_and_deleted_files_by_kind() {
     std::fs::create_dir(src.path().join("sub")).unwrap();
     std::fs::write(src.path().join("sub/inside.txt"), "x").unwrap();
     let job = job(src.path(), dest.path());
-    update(&job).expect("the first sync");
+    update_quietly(&job).expect("the first sync");
 
     std::fs::write(src.path().join("new.txt"), "new").unwrap();
     std::fs::write(src.path().join("sub/another.txt"), "more").unwrap();
     std::fs::write(src.path().join("changed.txt"), "a longer text").unwrap();
     std::fs::remove_file(src.path().join("gone.txt")).unwrap();
 
-    let found = scan(&job, Output::Summary).expect("scan");
+    let found = scan(&job).expect("scan");
 
+    // The bytes of the files to copy: what the time left is judged by.
     assert_eq!(
-        found,
+        found.bytes,
+        "new".len() as u64 + "more".len() as u64 + "a longer text".len() as u64
+    );
+    assert_eq!(
+        found.changes,
         Changes {
             created: 2,
             modified: 1,
@@ -255,18 +248,16 @@ fn a_scan_counts_new_changed_and_deleted_files_by_kind() {
 }
 
 #[quench_test::test]
-fn a_scan_of_a_tree_in_sync_finds_nothing_and_shown_or_not_finds_the_same() {
+fn a_scan_of_a_tree_in_sync_finds_nothing() {
     let src = quench_core::tmp::TempDir::new().unwrap();
     let dest = quench_core::tmp::TempDir::new().unwrap();
     std::fs::write(src.path().join("a.txt"), "a").unwrap();
     let job = job(src.path(), dest.path());
 
-    let before = scan(&job, Output::Summary).unwrap();
-    assert_eq!(before, scan(&job, Output::Files).unwrap());
-    assert_eq!(before.created, 1);
+    assert_eq!(scan(&job).unwrap().changes.created, 1);
 
     update_quietly(&job).expect("sync");
-    assert_eq!(scan(&job, Output::Summary).unwrap(), Changes::default());
+    assert_eq!(scan(&job).unwrap().changes, Changes::default());
 }
 
 #[quench_test::test]
@@ -327,4 +318,105 @@ fn streaming_keeps_only_the_last_of_the_complaints_for_the_error() {
         error.contains("err31 |") && !error.contains("err30 |"),
         "{error}"
     );
+}
+
+#[cfg(unix)]
+#[quench_test::test]
+fn a_jobs_chmod_decides_the_permissions_at_the_destination() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let src = quench_core::tmp::TempDir::new().unwrap();
+    let dest = quench_core::tmp::TempDir::new().unwrap();
+    let dir = src.path().join("private");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("a.txt"), "hello").unwrap();
+    // Owner only, as a Windows source may arrive.
+    for path in [dir.clone(), dir.join("a.txt")] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let mut job = job(src.path(), dest.path());
+    job.chmod = Some("Dg+rwx,Fg+rw".to_string());
+
+    update_quietly(&job).unwrap();
+
+    let mode = |path: &str| {
+        std::fs::metadata(dest.path().join(path))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777
+    };
+    assert_eq!(mode("private"), 0o770);
+    assert_eq!(mode("private/a.txt"), 0o760);
+}
+
+#[quench_test::test]
+fn a_changed_file_sent_to_the_other_side_is_a_change() {
+    assert_eq!(
+        classify_line("<f.st...... report.txt"),
+        Some(Change::Modify(Some("report.txt".to_string())))
+    );
+}
+
+#[quench_test::test]
+fn progress_is_read_with_or_without_the_unit_after_the_bytes() {
+    for line in [
+        "4489216  56% 4130164B/s    0:00:00",
+        "4489216B  56% 4130164B/s    0:00:00",
+    ] {
+        let progress = parse_progress(line).unwrap();
+        assert_eq!((progress.bytes, progress.rate), (4_489_216, 4_130_164));
+    }
+}
+
+#[quench_test::test]
+fn a_tally_counts_changes_and_keeps_the_latest_progress() {
+    let mut tally = Tally::default();
+    for line in [
+        "sending incremental file list",
+        "*deleting   gone",
+        "<f+++++++++ new",
+        "32768B   0%       0B/s    0:00:00",
+        "<f.s....... changed",
+        "5000012B  62% 4181181B/s    0:00:01 (xfr#2, to-chk=4/8)",
+        ".f...p..... only-permissions",
+        "Number of deleted files: 1 (reg: 1)",
+        "Total transferred file size: 5000016 bytes",
+    ] {
+        tally.take(line);
+    }
+    assert_eq!(
+        tally.changes,
+        Changes {
+            created: 1,
+            modified: 1,
+            deleted: 1
+        }
+    );
+    assert_eq!(tally.progress.unwrap().bytes, 5_000_012);
+    assert_eq!(tally.stats.bytes, 5_000_016);
+}
+
+#[cfg(unix)]
+#[quench_test::test]
+fn a_watched_command_is_heard_while_it_runs_and_ticks_while_it_is_silent() {
+    let mut lines = Vec::new();
+    let mut complaints = Vec::new();
+    let mut ticks = 0;
+    let ended = run_watched(
+        Command::new("sh").args(["-c", "echo one; echo oops >&2; sleep 0.3; echo two; exit 3"]),
+        std::time::Duration::from_millis(50),
+        |said| match said {
+            Said::Line(line) => lines.push(line.to_string()),
+            Said::Complaint(line) => complaints.push(line.to_string()),
+            Said::Tick => ticks += 1,
+        },
+    )
+    .unwrap();
+
+    assert_eq!(lines, ["one", "two"]);
+    assert_eq!(complaints, ["oops"]);
+    assert_eq!(ended.tail, ["oops"]);
+    assert_eq!(ended.status.code(), Some(3));
+    assert!(ticks >= 2, "{ticks}");
 }

@@ -1,8 +1,10 @@
 use crate::config::Job;
 use crate::paths;
-use std::io::{BufRead, BufReader, Read};
-use std::process::{Command, Stdio};
-use std::thread::JoinHandle;
+use std::collections::VecDeque;
+use std::io::{BufReader, Read};
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::mpsc::{RecvTimeoutError, sync_channel};
+use std::time::{Duration, Instant};
 
 /// Whether rsync reads `path` as a remote location (`user@host:/dir`, `host:dir`, `rsync://host/module`) rather
 /// than a local directory: a `:` before the first `/`, as rsync itself decides.
@@ -56,14 +58,11 @@ fn use_remote_shell(cmd: &mut Command, job: &Job) {
     }
 }
 
-/// How much a person wants to see of a sync.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Output {
-    /// Every file, as it is found and as it is copied, with progress: for someone at a terminal.
-    Files,
-    /// Nothing per file, only the counts: for a daemon whose output goes to a journal. A first sync of a big drive is
-    /// millions of files, and a journal that gets a line for each one drops the lines that matter.
-    Summary,
+/// Gives rsync the job's `chmod`, if it has one.
+fn use_chmod(cmd: &mut Command, job: &Job) {
+    if let Some(chmod) = &job.chmod {
+        cmd.arg(format!("--chmod={chmod}"));
+    }
 }
 
 /// What a dry run found, by kind.
@@ -100,16 +99,39 @@ impl Changes {
     }
 }
 
-/// The dry run: what a sync of `job` would change.
-///
-/// The lines rsync prints are read as they arrive and counted, never kept, so a tree of millions of files costs no memory.
-/// With [`Output::Files`] each change is also shown.
-pub fn scan(job: &Job, output: Output) -> Result<Changes, Box<dyn std::error::Error>> {
-    let files = output == Output::Files;
-    if files {
-        println!("Executing dry-run");
-    }
+/// What a sync of a job would do: the changes, and how many bytes of files it would copy.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Plan {
+    pub changes: Changes,
+    pub bytes: u64,
+}
 
+/// What rsync's lines have said so far: the changes it has come to, how far the copy is, and its closing statistics.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Tally {
+    pub changes: Changes,
+    pub progress: Option<Progress>,
+    pub stats: Stats,
+}
+
+impl Tally {
+    /// Reads one line. Nothing of it is kept, so a tree of millions of files costs no memory.
+    pub fn take(&mut self, line: &str) {
+        if let Some(progress) = parse_progress(line) {
+            self.progress = Some(progress);
+            return;
+        }
+        match classify_line(line) {
+            Some(Change::Delete(_)) => self.changes.deleted += 1,
+            Some(Change::Create(_)) => self.changes.created += 1,
+            Some(Change::Modify(_)) => self.changes.modified += 1,
+            None => parse_stat(line, &mut self.stats),
+        }
+    }
+}
+
+/// The arguments both the dry run and the sync have: they must agree on what there is to do.
+fn base_command(job: &Job) -> Command {
     let mut cmd = Command::new("rsync");
     // Pinned rather than inherited: src and dest are already absolute-or-as-given
     // in every argument below, so this is not for resolving them - it is so
@@ -118,51 +140,57 @@ pub fn scan(job: &Job, output: Output) -> Result<Changes, Box<dyn std::error::Er
     // never race on it, since each pins to its own source.
     pin_working_dir(&mut cmd, &job.src);
     use_remote_shell(&mut cmd, job);
-    cmd.arg(if files { "-avz" } else { "-az" })
-        .arg("--dry-run")
-        .arg("--itemize-changes")
-        .arg("--delete");
-
+    // `-v` makes rsync say that it has connected; `--outbuf=L` makes it say each thing when it happens.
+    cmd.args([
+        "-azuv",
+        "--itemize-changes",
+        "--stats",
+        "--no-human-readable",
+        "--outbuf=L",
+    ]);
+    use_chmod(&mut cmd, job);
     for skip in &job.skip {
         cmd.arg(format!("--exclude={skip}"));
     }
-
-    cmd.arg(format!("{}/", paths::for_rsync(&job.src)));
-    cmd.arg(format!("{}/", paths::for_rsync(&job.dest)));
-
-    let mut changes = Changes::default();
-    run_streaming(&mut cmd, |line| match classify_line(line) {
-        Some(Change::Delete(path)) => {
-            if files {
-                println!("DELETE  {path}");
-            }
-            changes.deleted += 1;
-        }
-        Some(Change::Create(path)) => {
-            if let (true, Some(path)) = (files, path) {
-                println!("CREATE {path}");
-            }
-            changes.created += 1;
-        }
-        Some(Change::Modify(path)) => {
-            if let (true, Some(path)) = (files, path) {
-                println!("MODIFY {path}");
-            }
-            changes.modified += 1;
-        }
-        None => {}
-    })?;
-
-    if files {
-        println!("{}: {} total changes", job.desc, changes.total());
-    }
-
-    Ok(changes)
+    cmd
 }
 
-/// Whether a sync of `job` would change anything, shown file by file (the REPL and `pulley run`).
-pub fn dry_run(job: &Job) -> Result<bool, Box<dyn std::error::Error>> {
-    Ok(scan(job, Output::Files)?.total() > 0)
+fn paths_of(mut cmd: Command, job: &Job) -> Command {
+    cmd.arg(format!("{}/", paths::for_rsync(&job.src)));
+    cmd.arg(format!("{}/", paths::for_rsync(&job.dest)));
+    cmd
+}
+
+/// The dry run of `job`. It always asks about deletions, whether the job makes them or not.
+#[must_use]
+pub fn scan_command(job: &Job) -> Command {
+    let mut cmd = base_command(job);
+    cmd.args(["--dry-run", "--delete"]);
+    paths_of(cmd, job)
+}
+
+/// The sync of `job`, saying how far it is.
+#[must_use]
+pub fn update_command(job: &Job) -> Command {
+    let mut cmd = base_command(job);
+    cmd.arg("--info=progress2");
+    if job.delete {
+        cmd.arg("--delete");
+    }
+    paths_of(cmd, job)
+}
+
+/// The dry run: what a sync of `job` would change. Nothing is printed.
+///
+/// # Errors
+/// As [`run_streaming`].
+pub fn scan(job: &Job) -> Result<Plan, Box<dyn std::error::Error>> {
+    let mut tally = Tally::default();
+    run_streaming(&mut scan_command(job), |line| tally.take(line))?;
+    Ok(Plan {
+        changes: tally.changes,
+        bytes: tally.stats.bytes,
+    })
 }
 
 /// One `--itemize-changes` line's meaning, or `None` for a line dry-run
@@ -188,7 +216,8 @@ pub fn classify_line(line: &str) -> Option<Change> {
             line.split_once(' ').map(|(_, p)| p.to_string()),
         ));
     }
-    if line.starts_with(">f") {
+    // `>` is a file received, `<` one sent to the other side.
+    if line.starts_with(">f") || line.starts_with("<f") {
         return Some(Change::Modify(
             line.split_once(' ').map(|(_, p)| p.to_string()),
         ));
@@ -196,41 +225,12 @@ pub fn classify_line(line: &str) -> Option<Change> {
     None
 }
 
-/// The sync itself, shown file by file with progress (the REPL and `pulley run`).
-pub fn update(job: &Job) -> Result<(), Box<dyn std::error::Error>> {
-    println!("Executing update");
-    run_command_async(&mut update_command(job, Output::Files))
-}
-
-/// The sync itself without a line per file or any progress: what a daemon runs. Fails with the tail of rsync's own complaints.
+/// The sync itself, saying nothing. Fails with the tail of rsync's own complaints.
+///
+/// # Errors
+/// As [`run_streaming`].
 pub fn update_quietly(job: &Job) -> Result<(), Box<dyn std::error::Error>> {
-    run_streaming(&mut update_command(job, Output::Summary), |_| {})
-}
-
-fn update_command(job: &Job, output: Output) -> Command {
-    let mut cmd = Command::new("rsync");
-    // See the matching comment in `scan`.
-    pin_working_dir(&mut cmd, &job.src);
-    use_remote_shell(&mut cmd, job);
-    cmd.arg(match output {
-        Output::Files => "-avzu",
-        Output::Summary => "-azu",
-    });
-    if output == Output::Files {
-        cmd.arg("--progress");
-    }
-
-    if job.delete {
-        cmd.arg("--delete");
-    }
-
-    for skip in &job.skip {
-        cmd.arg(format!("--exclude={skip}"));
-    }
-
-    cmd.arg(format!("{}/", paths::for_rsync(&job.src)));
-    cmd.arg(format!("{}/", paths::for_rsync(&job.dest)));
-    cmd
+    run_streaming(&mut update_command(job), |_| {})
 }
 
 /// Gives each record of `reader` - the text between `\n`s and `\r`s, which are not empty - to `on_record`.
@@ -255,17 +255,42 @@ fn for_each_record(reader: impl Read, mut on_record: impl FnMut(&str)) {
 /// How many of rsync's last lines of complaint an error keeps.
 const STDERR_TAIL: usize = 20;
 
-/// Runs `command`, giving each line it prints to `on_line` as it arrives.
+/// What a running command has to say, and the passing of time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Said<'a> {
+    /// A line of its output, trimmed. Directory lines (which end in `/`) are left out.
+    Line(&'a str),
+    /// A line of its standard error.
+    Complaint(&'a str),
+    /// A tick has passed, whether it said anything or not.
+    Tick,
+}
+
+/// How a watched command ended.
+#[derive(Debug)]
+pub struct Ended {
+    pub status: ExitStatus,
+    /// The last lines of its complaints.
+    pub tail: Vec<String>,
+}
+
+enum Heard {
+    Line(String),
+    Complaint(String),
+}
+
+/// Runs `command`, giving `on` each thing it says as it says it, and a [`Said::Tick`] every `tick`.
 ///
-/// Lines are trimmed and directory lines (which end in `/`) are left out. Nothing is kept: not the lines, and of rsync's
-/// complaints only the last few, for the error.
+/// Nothing is kept: not the lines, and of the complaints only the last few. A command that is read slowly waits, so its
+/// output does not pile up.
 ///
 /// # Errors
-/// If rsync cannot be started, or exits with a failure: `rsync exited with <status>: <what it complained of>`.
-pub fn run_streaming(
+/// If it cannot be started or waited for. One that fails is not an error here: see [`Ended::status`].
+pub fn run_watched(
     command: &mut Command,
-    mut on_line: impl FnMut(&str),
-) -> Result<(), Box<dyn std::error::Error>> {
+    tick: Duration,
+    mut on: impl FnMut(Said<'_>),
+) -> std::io::Result<Ended> {
     let mut process = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -274,32 +299,75 @@ pub fn run_streaming(
     let stdout = process.stdout.take().unwrap();
     let stderr = process.stderr.take().unwrap();
 
-    let stderr_handle = std::thread::spawn(move || {
-        let mut tail: std::collections::VecDeque<String> = std::collections::VecDeque::new();
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            if tail.len() == STDERR_TAIL {
-                tail.pop_front();
-            }
-            tail.push_back(line);
-        }
-        tail
-    });
+    let (sender, heard) = sync_channel(1024);
+    let complaints = sender.clone();
+    let readers = [
+        // Split at `\r` as well as `\n`: rsync's progress rewrites one line in place.
+        std::thread::spawn(move || {
+            for_each_record(stdout, |line| {
+                let line = line.trim();
+                if !line.ends_with('/') {
+                    let _ = sender.send(Heard::Line(line.to_string()));
+                }
+            });
+        }),
+        std::thread::spawn(move || {
+            for_each_record(stderr, |line| {
+                let _ = complaints.send(Heard::Complaint(line.to_string()));
+            });
+        }),
+    ];
 
-    // Split at `\r` as well as `\n`: rsync's progress rewrites one line in place.
-    for_each_record(stdout, |line| {
-        let line = line.trim();
-        if !line.ends_with('/') {
-            on_line(line);
+    let mut tail = VecDeque::new();
+    let mut ticked = Instant::now();
+    loop {
+        match heard.recv_timeout(tick.saturating_sub(ticked.elapsed())) {
+            Ok(Heard::Line(line)) => on(Said::Line(&line)),
+            Ok(Heard::Complaint(line)) => {
+                on(Said::Complaint(&line));
+                if tail.len() == STDERR_TAIL {
+                    tail.pop_front();
+                }
+                tail.push_back(line);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
         }
-    });
+        if ticked.elapsed() >= tick {
+            on(Said::Tick);
+            ticked = Instant::now();
+        }
+    }
 
     let status = process.wait()?;
-    let tail = stderr_handle.join().unwrap();
+    for reader in readers {
+        reader.join().unwrap();
+    }
+    Ok(Ended {
+        status,
+        tail: tail.into(),
+    })
+}
 
-    if !status.success() {
+/// Runs `command`, giving each line it prints to `on_line` as it arrives (see [`Said::Line`]).
+///
+/// # Errors
+/// If rsync cannot be started, or exits with a failure: `rsync exited with <status>: <what it complained of>`.
+pub fn run_streaming(
+    command: &mut Command,
+    mut on_line: impl FnMut(&str),
+) -> Result<(), Box<dyn std::error::Error>> {
+    let ended = run_watched(command, Duration::from_secs(3600), |said| {
+        if let Said::Line(line) = said {
+            on_line(line);
+        }
+    })?;
+
+    if !ended.status.success() {
         return Err(format!(
-            "rsync exited with {status}: {}",
-            tail.into_iter().collect::<Vec<_>>().join(" | ")
+            "rsync exited with {}: {}",
+            ended.status,
+            ended.tail.join(" | ")
         )
         .into());
     }
@@ -311,61 +379,6 @@ pub fn run_command(command: &mut Command) -> Result<Vec<String>, Box<dyn std::er
     let mut lines = Vec::new();
     run_streaming(command, |line| lines.push(line.to_string()))?;
     Ok(lines)
-}
-
-pub fn run_command_async(command: &mut Command) -> Result<(), Box<dyn std::error::Error>> {
-    fn thread_spawn(
-        child: impl Read + Send + 'static,
-        sender: std::sync::mpsc::Sender<String>,
-    ) -> JoinHandle<()> {
-        std::thread::spawn(move || {
-            let reader_err = BufReader::new(child);
-            for line in reader_err.lines().map_while(Result::ok) {
-                if sender.send(line).is_err() {
-                    break;
-                }
-            }
-        })
-    }
-
-    let mut process = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-
-    let stdout = process.stdout.take().unwrap();
-    let stderr = process.stderr.take().unwrap();
-
-    let (stdout_tx, stdout_rx) = std::sync::mpsc::channel();
-    let (stderr_tx, stderr_rx) = std::sync::mpsc::channel();
-
-    let stdout_handle = thread_spawn(stdout, stdout_tx);
-    let stderr_handle = thread_spawn(stderr, stderr_tx);
-
-    let stdout_thread = std::thread::spawn(move || {
-        for line in stdout_rx {
-            eprintln!("{line}");
-        }
-    });
-
-    let stderr_thread = std::thread::spawn(move || {
-        for line in stderr_rx {
-            eprintln!("{line}");
-        }
-    });
-
-    let status = process.wait()?;
-
-    stdout_handle.join().unwrap();
-    stderr_handle.join().unwrap();
-    stdout_thread.join().unwrap();
-    stderr_thread.join().unwrap();
-
-    if !status.success() {
-        return Err(format!("rsync exited with {status}").into());
-    }
-
-    Ok(())
 }
 
 // ---------------------------------------------------------------- measuring a sync
@@ -390,7 +403,13 @@ pub struct Stats {
 #[must_use]
 pub fn parse_progress(line: &str) -> Option<Progress> {
     let mut words = line.split_whitespace();
-    let bytes = words.next()?.replace(',', "").parse::<u64>().ok()?;
+    // Newer rsyncs write the unit even without `--human-readable`: `32768B`.
+    let bytes = words.next()?.replace(',', "");
+    let bytes = bytes
+        .strip_suffix('B')
+        .unwrap_or(&bytes)
+        .parse::<u64>()
+        .ok()?;
     let percent = words.next()?.strip_suffix('%')?.parse::<u8>().ok()?;
     let rate = parse_rate(words.next()?)?;
     Some(Progress {
@@ -443,7 +462,7 @@ pub fn parse_stat(line: &str, stats: &mut Stats) {
     }
 }
 
-/// The sync a daemon runs, measured: no line per file, but `on_progress` as the copy goes and the totals at the end.
+/// The sync a daemon runs, measured: nothing printed, but `on_progress` as the copy goes and the totals at the end.
 ///
 /// # Errors
 /// As [`update_quietly`].
@@ -451,15 +470,13 @@ pub fn update_measured(
     job: &Job,
     mut on_progress: impl FnMut(&Progress),
 ) -> Result<Stats, Box<dyn std::error::Error>> {
-    let mut command = update_command(job, Output::Summary);
-    command.args(["--no-human-readable", "--stats", "--info=progress2"]);
-    let mut stats = Stats::default();
-    run_streaming(&mut command, |line| {
+    let mut tally = Tally::default();
+    run_streaming(&mut update_command(job), |line| {
         if let Some(progress) = parse_progress(line) {
             on_progress(&progress);
         } else {
-            parse_stat(line, &mut stats);
+            tally.take(line);
         }
     })?;
-    Ok(stats)
+    Ok(tally.stats)
 }

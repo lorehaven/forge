@@ -34,6 +34,9 @@ pub struct Live {
     pub bytes: u64,
     pub percent: u8,
     pub rate: u64,
+    /// Bytes the dry run found to copy; 0 while it is not over (and in a record of an earlier pulley).
+    #[serde(default)]
+    pub planned: u64,
 }
 
 /// How a run ended.
@@ -238,6 +241,11 @@ impl Recording {
         if let Some(store) = &self.store {
             store.write_live(&self.id, &self.live);
         }
+    }
+
+    /// How many bytes the copy has to do, for the time it still needs. Written with the next record.
+    pub const fn expect(&mut self, bytes: u64) {
+        self.live.planned = bytes;
     }
 
     /// The dry run is over: what it found, and the copy begins.

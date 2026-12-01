@@ -1,7 +1,7 @@
 use crate::config::{Config, Job};
 use crate::job_log;
 use crate::paths;
-use crate::rsync::{self, Output};
+use crate::rsync;
 use crate::source::{self, Availability};
 use crate::state::{Outcome, Recording};
 use forge_tui::console::{Tone, print_status};
@@ -287,14 +287,16 @@ pub fn run_job(job: &Job) -> Result<(), Box<dyn std::error::Error>> {
     job_log::append(&job.id, "running job");
     let mut recording = Recording::begin(&job.id);
 
-    let changes = match rsync::scan(job, Output::Summary) {
-        Ok(changes) => changes,
+    let plan = match rsync::scan(job) {
+        Ok(plan) => plan,
         Err(e) => {
             job_log::append(&job.id, &format!("dry-run failed: {e}"));
             recording.finish(Outcome::Failed, 0, 0, &e.to_string());
             return Err(e);
         }
     };
+    let changes = plan.changes;
+    recording.expect(plan.bytes);
     recording.scanned(
         changes.created as u64,
         changes.modified as u64,

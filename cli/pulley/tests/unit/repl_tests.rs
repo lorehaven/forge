@@ -13,6 +13,7 @@ fn job(id: &str) -> Job {
         no_confirm: false,
         interval: None,
         marker: None,
+        chmod: None,
     }
 }
 
@@ -27,6 +28,7 @@ fn job_with_dirs(id: &str, src: &std::path::Path, dest: &std::path::Path) -> Job
         no_confirm: true,
         interval: None,
         marker: None,
+        chmod: None,
     }
 }
 

@@ -49,3 +49,13 @@ dest = "/srv/backup/lorien/projects"
 delete = true
 no-confirm = true
 interval = 900
+
+# A destination that a second account also writes to (through an ACL on the server): keep group write, whatever the source
+# has.
+[[jobs]]
+id = "shared"
+desc = "Upload to a folder two accounts edit"
+src = "/home/user/shared"
+dest = "uploader@server.com:/srv/shared"
+delete = true
+chmod = "Dg+rwx,Fg+rw"

@@ -23,6 +23,7 @@ fn job(id: &str, interval: Option<u64>) -> Job {
         no_confirm: true,
         interval,
         marker: None,
+        chmod: None,
     }
 }
 
@@ -237,6 +238,7 @@ fn a_running_copy_shows_its_progress_and_speed() {
             bytes: 94 * 1024 * 1024 * 1024,
             percent: 62,
             rate: 18 * 1024 * 1024,
+            planned: 0,
         },
     );
     let statuses = collect(&config(vec![job("lorien", Some(3600))]), &store, &[]);
@@ -371,4 +373,29 @@ fn the_json_carries_the_state_and_the_recent_runs() {
     assert_eq!(parsed[0]["id"], "a");
     assert_eq!(parsed[0]["state"], "idle");
     assert_eq!(parsed[0]["runs"][0]["bytes"], 4096);
+}
+
+#[quench_test::test]
+fn a_running_copy_whose_size_is_known_says_how_far_it_is_and_how_long_it_needs() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::at(dir.path().to_path_buf());
+    let at = now();
+    store.write_live(
+        "lorien",
+        &Live {
+            phase: "syncing".into(),
+            pid: std::process::id(),
+            started: at - 700,
+            phase_started: at - 600,
+            updated: at,
+            bytes: 1024 * 1024 * 1024,
+            percent: 5,
+            rate: 1024 * 1024,
+            planned: 4 * 1024 * 1024 * 1024,
+        },
+    );
+    let statuses = collect(&config(vec![job("lorien", Some(3600))]), &store, &[]);
+    let text = render(&statuses, at);
+    assert!(text.contains("25% of 4.0 GB"), "{text}");
+    assert!(text.contains("about 30m00s left"), "{text}");
 }

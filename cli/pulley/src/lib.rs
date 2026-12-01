@@ -4,6 +4,7 @@ pub mod daemon;
 pub mod job_log;
 pub mod paths;
 pub mod repl;
+pub mod report;
 pub mod rsync;
 pub mod service;
 pub mod source;

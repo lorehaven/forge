@@ -22,6 +22,7 @@ fn run_returns_immediately_when_no_job_has_an_interval() {
             no_confirm: true,
             interval: None,
             marker: None,
+            chmod: None,
         }],
     };
     run(&config).expect("run");
@@ -76,6 +77,7 @@ fn job_with_dirs(id: &str, src: &std::path::Path, dest: &std::path::Path) -> Job
         no_confirm: true,
         interval: Some(1),
         marker: None,
+        chmod: None,
     }
 }
 
@@ -223,6 +225,7 @@ fn idle_job() -> Job {
         no_confirm: true,
         interval: Some(1800),
         marker: Some("projects".to_string()),
+        chmod: None,
     }
 }
 
@@ -466,6 +469,7 @@ fn job_to(id: &str, dest: &str) -> (Job, Duration) {
             no_confirm: true,
             interval: Some(60),
             marker: None,
+            chmod: None,
         },
         Duration::from_secs(60),
     )

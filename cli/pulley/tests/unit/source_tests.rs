@@ -18,6 +18,7 @@ fn job(src: &str, marker: Option<&str>) -> Job {
         no_confirm: true,
         interval: Some(60),
         marker: marker.map(str::to_string),
+        chmod: None,
     }
 }
 

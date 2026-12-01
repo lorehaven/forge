@@ -3,6 +3,7 @@
 
 use crate::config::Config;
 use crate::daemon::format_duration;
+use crate::report;
 use crate::state::{Live, Outcome, Run, Store, alive, now};
 use quench_core::time::Time;
 use quench_serde::Serialize;
@@ -162,13 +163,26 @@ fn running(live: &Live, now: i64) -> Vec<String> {
     if live.phase == "syncing" {
         let elapsed = (now - live.phase_started).max(1);
         let average = live.bytes / u64::try_from(elapsed).unwrap_or(1);
+        let how_far = if live.planned > 0 {
+            format!(
+                "{}% of {}",
+                report::percent(live.bytes, live.planned),
+                bytes(live.planned)
+            )
+        } else {
+            format!("{}% of what rsync has found yet", live.percent)
+        };
         lines.push(format!(
-            "copied {} so far: {} on average, {} right now, {}% of what rsync has found yet",
+            "copied {} so far: {} on average, {} right now, {how_far}",
             bytes(live.bytes),
             rate(average),
-            rate(live.rate),
-            live.percent
+            rate(live.rate)
         ));
+        // As of the last record, which is when its bytes were counted.
+        let took = u64::try_from(live.updated - live.phase_started).unwrap_or(0);
+        if let Some(left) = report::time_left(live.bytes, live.planned, Duration::from_secs(took)) {
+            lines.push(format!("about {} left", format_duration(left)));
+        }
     }
     lines
 }

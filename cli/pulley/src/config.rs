@@ -36,6 +36,10 @@ pub struct Job {
     /// one, a job that deletes still needs a source that exists and is not empty; see [`crate::source`].
     #[serde(default)]
     pub marker: Option<String>,
+    /// Permissions for what lands in `dest`, as rsync's `--chmod` takes them (`Dg+rwx,Fg+rw`), in place of the ones the
+    /// source has.
+    #[serde(default)]
+    pub chmod: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

@@ -1,5 +1,5 @@
 use crate::config::{Config, Job};
-use crate::rsync;
+use crate::report;
 use crate::source;
 use forge_tui::console::{Tone, print_box_banner, print_status};
 use quench_cli::prelude::{ReplControl, repl_prompt, repl_run};
@@ -96,6 +96,9 @@ impl Repl {
             if !job.skip.is_empty() {
                 println!("    skip: {}", job.skip.join(", "));
             }
+            if let Some(chmod) = &job.chmod {
+                println!("    chmod: {chmod}");
+            }
             if let Some(marker) = &job.marker {
                 println!("    marker: {marker}");
             }
@@ -148,16 +151,17 @@ impl Repl {
                 skipped.push(job.id.clone());
                 continue;
             }
-            if rsync::dry_run(&job)? {
+            let plan = report::scan(&job)?;
+            if plan.changes.total() > 0 {
                 if job.no_confirm {
-                    rsync::update(&job)?;
+                    report::sync(&job, &plan)?;
                 } else {
                     print!("Continue? (y/n): ");
                     io::stdout().flush()?;
                     let mut input = String::new();
                     io::stdin().read_line(&mut input)?;
                     if input.trim().eq_ignore_ascii_case("y") {
-                        rsync::update(&job)?;
+                        report::sync(&job, &plan)?;
                     } else {
                         println!("Skipped");
                     }

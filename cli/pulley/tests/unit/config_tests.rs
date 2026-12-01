@@ -17,6 +17,7 @@ fn job(id: &str) -> Job {
         no_confirm: false,
         interval: None,
         marker: None,
+        chmod: None,
     }
 }
 
