@@ -348,6 +348,10 @@ pub struct Assistant {
     /// 100000 when no server is configured.
     #[serde(default)]
     pub budget_chars: usize,
+    /// How many looking steps (list, read, search) in a row it may take before it has to act: after them a look is
+    /// answered with the order to change something or to hand the job to `build`. 0: no limit.
+    #[serde(default = "default_assistant_explore")]
+    pub explore_steps: usize,
 }
 
 impl Default for Assistant {
@@ -356,10 +360,14 @@ impl Default for Assistant {
             max_steps: default_assistant_steps(),
             result_chars: default_assistant_result(),
             budget_chars: 0,
+            explore_steps: default_assistant_explore(),
         }
     }
 }
 
+const fn default_assistant_explore() -> usize {
+    16
+}
 const fn default_assistant_steps() -> usize {
     48
 }
@@ -413,7 +421,11 @@ impl Config {
             limits.budget_chars = self
                 .servers
                 .values()
-                .map(|s| usize::try_from(s.context).unwrap_or(usize::MAX).saturating_mul(2))
+                .map(|s| {
+                    usize::try_from(s.context)
+                        .unwrap_or(usize::MAX)
+                        .saturating_mul(2)
+                })
                 .min()
                 .filter(|chars| *chars > 0)
                 .unwrap_or(FALLBACK_BUDGET_CHARS);

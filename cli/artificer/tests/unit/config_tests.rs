@@ -60,7 +60,11 @@ fn the_assistant_has_limits_of_its_own_and_the_budget_follows_the_servers_contex
     let c: Config = quench_serde::toml::from_str(MINIMAL).unwrap();
     let limits = c.assistant_limits();
     assert_eq!((limits.max_steps, limits.result_chars), (48, 24_000));
-    assert_eq!(limits.budget_chars, 100_000, "no server, no context to follow");
+    assert_eq!(limits.explore_steps, 16);
+    assert_eq!(
+        limits.budget_chars, 100_000,
+        "no server, no context to follow"
+    );
     // two characters for every token of the smallest context
     let servers = format!(
         "{MINIMAL}\n[servers.a]\ngguf = \"a.gguf\"\nport = 1\ncontext = 131072\n[servers.b]\ngguf = \"b.gguf\"\nport = 2\ncontext = 32768\n"

@@ -47,6 +47,9 @@ result_chars = 24000
 # What a request may hold in characters before the oldest tool results are dropped from it. 0: two characters for every
 # token of the model server's context (the [servers.*] entries below), 100000 when there is none.
 budget_chars = 0
+# Looking steps (list, read, search) in a row before it has to act: change something, or hand the job to the build
+# pipeline. 0: no limit.
+explore_steps = 16
 
 # Model servers for `artificer models up|down|status`, if artificer should start them. Not needed when a server is
 # already running at the urls above.

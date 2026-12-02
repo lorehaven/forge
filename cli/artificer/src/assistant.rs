@@ -664,6 +664,7 @@ pub async fn answer(
     messages.push(Message::user(message));
     let mut steps = Vec::new();
     let mut bad = 0;
+    let mut looked = 0;
     for step in 0..env.limits.max_steps {
         trim(&mut messages, env.limits.budget_chars);
         let raw = brain.next(&messages).await?;
@@ -724,18 +725,32 @@ pub async fn answer(
         let what = describe(&action);
         line(out, format!("· {what}"));
         steps.push(what);
-        let result = match tool {
-            "list" => tool_list(&env.root, &action.s2_path),
-            "read" => tool_read(&env.root, &action.s2_path, &action.s3_query, env.limits.result_chars),
-            "search" => tool_search(&env.root, &action.s2_path, &action.s3_query),
-            "write" => tool_write(env, &action.s2_path, &action.s9_content),
-            "edit" => tool_edit(env, &action.s2_path, &action.s7_old, &action.s8_new),
-            "run" => tool_run(env, &action.s4_command, out).await,
-            "remember" => tool_remember(env, &action.s5_scope, &action.s9_content, out).await,
-            other => format!(
-                "there is no tool '{other}'; use one of: {}",
-                TOOLS.join(", ")
-            ),
+        let looking = matches!(tool, "list" | "read" | "search");
+        let limit = env.limits.explore_steps;
+        let result = if looking && limit > 0 && looked >= limit {
+            format!(
+                "You have looked at {looked} things in a row without changing anything: that is enough. Act now: call `build` with the complete task (s2_path empty) if it spans several files or needs new tests, or `edit` / `write` to change a file."
+            )
+        } else {
+            looked = if looking { looked + 1 } else { 0 };
+            match tool {
+                "list" => tool_list(&env.root, &action.s2_path),
+                "read" => tool_read(
+                    &env.root,
+                    &action.s2_path,
+                    &action.s3_query,
+                    env.limits.result_chars,
+                ),
+                "search" => tool_search(&env.root, &action.s2_path, &action.s3_query),
+                "write" => tool_write(env, &action.s2_path, &action.s9_content),
+                "edit" => tool_edit(env, &action.s2_path, &action.s7_old, &action.s8_new),
+                "run" => tool_run(env, &action.s4_command, out).await,
+                "remember" => tool_remember(env, &action.s5_scope, &action.s9_content, out).await,
+                other => format!(
+                    "there is no tool '{other}'; use one of: {}",
+                    TOOLS.join(", ")
+                ),
+            }
         };
         if matches!(tool, "write" | "edit" | "run" | "remember") {
             line(

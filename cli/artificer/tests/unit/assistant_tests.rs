@@ -58,7 +58,10 @@ fn env(dir: &Path) -> Env {
         project: None,
         busy: false,
         context: String::new(),
-        limits: Assistant { budget_chars: 280_000, ..Assistant::default() },
+        limits: Assistant {
+            budget_chars: 280_000,
+            ..Assistant::default()
+        },
     }
 }
 
@@ -495,4 +498,49 @@ async fn commands_run_confined_where_the_sandbox_works() {
     assert!(!Path::new("/etc/artificer-test").exists());
     drop(tx);
     answerer.await.unwrap();
+}
+
+#[quench_test::test]
+async fn too_much_looking_in_a_row_is_answered_with_the_order_to_act() {
+    let dir = quench_core::tmp::TempDir::new().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "x\n").unwrap();
+    let mut e = env(dir.path());
+    e.limits.explore_steps = 3;
+    // three looks, a fourth that is refused, a change that resets the count, a look that is allowed again
+    let brain = Script::new(vec![
+        step("read", &[("s2_path", "a.txt")]),
+        step("list", &[]),
+        step("search", &[("s3_query", "x")]),
+        step("read", &[("s2_path", "a.txt")]),
+        step("write", &[("s2_path", "b.txt"), ("s9_content", "y\n")]),
+        step("read", &[("s2_path", "b.txt")]),
+        step("reply", &[("s9_content", "done")]),
+    ]);
+    let (done, _) = ask_with(&brain, &e, "go", vec![]).await;
+    assert_eq!(done.outcome, Outcome::Reply("done".into()));
+    let seen = brain.1.lock().unwrap().last().unwrap().clone();
+    let said: Vec<&str> = seen.iter().map(|m| m.content.as_str()).collect();
+    assert_eq!(
+        said.iter()
+            .filter(|m| m.contains("that is enough. Act now"))
+            .count(),
+        1,
+        "only the fourth look is refused: {said:?}"
+    );
+    assert!(
+        said.iter().any(|m| m.starts_with("Result of read:\n1\ty")),
+        "the look after the write works"
+    );
+    // 0 means no limit
+    e.limits.explore_steps = 0;
+    let brain = Script::new(vec![
+        step("list", &[]),
+        step("list", &[]),
+        step("list", &[]),
+        step("list", &[]),
+        step("reply", &[("s9_content", "ok")]),
+    ]);
+    ask_with(&brain, &e, "go", vec![]).await;
+    let seen = brain.1.lock().unwrap().last().unwrap().clone();
+    assert!(!seen.iter().any(|m| m.content.contains("Act now")));
 }
