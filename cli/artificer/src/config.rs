@@ -333,6 +333,43 @@ fn default_cache() -> String {
     "q8_0".to_string()
 }
 
+/// What the chat assistant may spend on one message (`[assistant]`).
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Assistant {
+    /// Steps (tool calls) one message may take before the assistant has to answer with what it has.
+    #[serde(default = "default_assistant_steps")]
+    pub max_steps: usize,
+    /// What one tool result may add to the conversation, in characters; a longer file is read in parts.
+    #[serde(default = "default_assistant_result")]
+    pub result_chars: usize,
+    /// What the messages of one request may hold together, in characters, before the oldest tool results are dropped from
+    /// it. 0: two characters for every token of the model server's context (`[servers.*] context`, the smallest), and
+    /// 100000 when no server is configured.
+    #[serde(default)]
+    pub budget_chars: usize,
+}
+
+impl Default for Assistant {
+    fn default() -> Self {
+        Self {
+            max_steps: default_assistant_steps(),
+            result_chars: default_assistant_result(),
+            budget_chars: 0,
+        }
+    }
+}
+
+const fn default_assistant_steps() -> usize {
+    48
+}
+const fn default_assistant_result() -> usize {
+    24_000
+}
+
+/// What a request may hold when `[assistant] budget_chars` is 0 and no server says how much context there is.
+const FALLBACK_BUDGET_CHARS: usize = 100_000;
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -348,9 +385,42 @@ pub struct Config {
     pub limits: Limits,
     #[serde(default)]
     pub pipeline: Pipeline,
+    #[serde(default)]
+    pub assistant: Assistant,
+}
+
+/// The configuration written on the first run, when no file is found anywhere.
+pub const DEFAULT_CONFIG: &str = include_str!("../artificer.default.toml");
+
+/// Write [`DEFAULT_CONFIG`] to `dir/artificer.toml` unless that file exists. Returns the path when it was written.
+pub fn create_default_in(dir: &Path) -> Result<Option<std::path::PathBuf>> {
+    let path = dir.join("artificer.toml");
+    if path.exists() {
+        return Ok(None);
+    }
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    std::fs::write(&path, DEFAULT_CONFIG).with_context(|| format!("writing {}", path.display()))?;
+    Ok(Some(path))
 }
 
 impl Config {
+    /// The assistant's limits with the request budget worked out: the configured one, else two characters for every token of
+    /// the smallest context among the servers, else a fixed fallback.
+    #[must_use]
+    pub fn assistant_limits(&self) -> Assistant {
+        let mut limits = self.assistant.clone();
+        if limits.budget_chars == 0 {
+            limits.budget_chars = self
+                .servers
+                .values()
+                .map(|s| usize::try_from(s.context).unwrap_or(usize::MAX).saturating_mul(2))
+                .min()
+                .filter(|chars| *chars > 0)
+                .unwrap_or(FALLBACK_BUDGET_CHARS);
+        }
+        limits
+    }
+
     pub fn load(path: &Path) -> Result<Self> {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;

@@ -506,6 +506,7 @@ impl Chat {
             project: self.project.clone(),
             busy: self.running,
             context: self.context(),
+            limits: self.cfg.assistant_limits(),
         };
         // the last part of the conversation, in turns that alternate, starting with the person
         let mut convo: Vec<Message> = Vec::new();

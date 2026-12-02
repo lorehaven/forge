@@ -5,7 +5,7 @@ grand_parent: Command-line tools
 nav_order: 2
 ---
 
-Everything is in one TOML file, `artificer.toml`, read from the working directory (or `--config FILE`) by every command. Every table rejects keys it does not know, so a misspelt key is an error (`unknown field ...`), not a silent default. Source: `src/config.rs`. Verified: the shipped file parses (unit test `the_shipped_config_parses`), defaults are as listed (unit test `a_minimal_config_gets_the_defaults`) and unknown keys fail (`unknown_keys_are_errors...`).
+Everything is in one TOML file, `artificer.toml`, read by every command from `--config FILE`, else `$ARTIFICER_CONFIG`, else the working directory, else `~/.config/artificer/artificer.toml`. **When none of them exists, the first run writes the last one with the default settings** (the commented file `artificer.default.toml` of the crate: a model server at `http://127.0.0.1:8101/v1`, `cargo check` and `cargo test` as the gate, the sandbox on `auto`) and says so on standard error; a file that is there is never written over. Every table rejects keys it does not know, so a misspelt key is an error (`unknown field ...`), not a silent default. Source: `src/config.rs`. Verified: the shipped file parses (unit test `the_shipped_config_parses`), defaults are as listed (unit test `a_minimal_config_gets_the_defaults`) and unknown keys fail (`unknown_keys_are_errors...`).
 
 A minimal file needs `[models.planner]`, `[models.worker]` and `[gate]`:
 
@@ -99,6 +99,16 @@ Switches for the stages in [Pipeline](pipeline.md). All default to the values be
 | `max_steps` | integer | `8` | Steps per plan. Also bounds the plan's JSON schema. |
 | `max_step_lines` | integer | `120` | A step whose `size_estimate` exceeds this is sent back to be split; after three tries the plan is built as it is. |
 | `context_bytes` | integer | `40000` (shipped: `80000`) | File text shown to the worker per attempt; files beyond it are listed as omitted. |
+
+## [assistant]
+
+What the [chat](chat.md#a-conversation) assistant may spend on one message.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `max_steps` | integer | `48` | Tool calls before it has to answer with what it has. |
+| `result_chars` | integer | `24000` | What one tool result may add to the conversation, in characters; a longer file is read in parts. |
+| `budget_chars` | integer | `0` | What the messages of one request may hold together before the oldest tool results are dropped from it. `0`: two characters for every token of the smallest `[servers.*] context`, and `100000` when no server is configured. (With `90000` fixed, the assistant lost what it had read and read it again until its steps ran out: see [the first real run](chat.md#the-first-real-run).) |
 
 ## [servers.NAME]
 

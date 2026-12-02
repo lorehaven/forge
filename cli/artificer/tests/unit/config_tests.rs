@@ -54,3 +54,44 @@ fn the_shipped_configs_parse() {
     let duo = Config::load(&root.join("artificer-duo.toml")).unwrap();
     assert!(duo.servers.contains_key("planner") && duo.servers.contains_key("worker"));
 }
+
+#[quench_test::test]
+fn the_assistant_has_limits_of_its_own_and_the_budget_follows_the_servers_context() {
+    let c: Config = quench_serde::toml::from_str(MINIMAL).unwrap();
+    let limits = c.assistant_limits();
+    assert_eq!((limits.max_steps, limits.result_chars), (48, 24_000));
+    assert_eq!(limits.budget_chars, 100_000, "no server, no context to follow");
+    // two characters for every token of the smallest context
+    let servers = format!(
+        "{MINIMAL}\n[servers.a]\ngguf = \"a.gguf\"\nport = 1\ncontext = 131072\n[servers.b]\ngguf = \"b.gguf\"\nport = 2\ncontext = 32768\n"
+    );
+    let c: Config = quench_serde::toml::from_str(&servers).unwrap();
+    assert_eq!(c.assistant_limits().budget_chars, 65_536);
+    // what the file says wins, field by field
+    let own = format!("{servers}\n[assistant]\nmax_steps = 10\nbudget_chars = 5000\n");
+    let c: Config = quench_serde::toml::from_str(&own).unwrap();
+    let limits = c.assistant_limits();
+    assert_eq!(
+        (limits.max_steps, limits.result_chars, limits.budget_chars),
+        (10, 24_000, 5000)
+    );
+    // a typo in the section is an error
+    let bad = format!("{MINIMAL}\n[assistant]\nmax_step = 3\n");
+    assert!(quench_serde::toml::from_str::<Config>(&bad).is_err());
+}
+
+#[quench_test::test]
+fn the_default_configuration_is_valid_and_is_written_once() {
+    let dir = quench_core::tmp::TempDir::new().unwrap();
+    let home = dir.path().join("artificer-home");
+    let written = create_default_in(&home).unwrap().expect("written");
+    assert_eq!(written, home.join("artificer.toml"));
+    let c = Config::load(&written).unwrap();
+    assert_eq!(c.models.planner.url, "http://127.0.0.1:8101/v1");
+    assert_eq!(c.gate.commands.len(), 2);
+    assert_eq!(c.assistant_limits().max_steps, 48);
+    // what a person edited is not written over
+    std::fs::write(&written, "# mine\n").unwrap();
+    assert!(create_default_in(&home).unwrap().is_none());
+    assert_eq!(std::fs::read_to_string(&written).unwrap(), "# mine\n");
+}

@@ -25,13 +25,6 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
-/// Steps one message may take before the assistant has to answer with what it has.
-pub const MAX_STEPS: usize = 24;
-/// What a tool result may add to the conversation, in characters.
-pub const RESULT_CHARS: usize = 12_000;
-/// What the messages of one request may hold together, in characters, before old tool results are dropped.
-pub const BUDGET_CHARS: usize = 90_000;
-
 /// What the person's directory looks like to the assistant, and what it may do there.
 #[derive(Debug, Clone)]
 pub struct Env {
@@ -44,6 +37,8 @@ pub struct Env {
     pub busy: bool,
     /// Project outline, what the last run left open, and so on (from the chat).
     pub context: String,
+    /// What it may spend on a message (`[assistant]`, with the request budget worked out).
+    pub limits: crate::config::Assistant,
 }
 
 /// What the assistant shows or asks while it works.
@@ -171,7 +166,13 @@ yourself instead. The pipeline's result comes back as the next message.\n\
 Rules: look before you change (read the file, search for uses). Make the smallest change that does what was asked and say \
 what you changed. After changing code, run the tests if the project has any. Never use git, in any form; if asked, say \
 you do not. Never claim that something works if you did not check it. Answer in the language the person writes in, \
-briefly. If a request is unclear in a way that matters, ask in `reply` instead of guessing.";
+briefly. If a request is unclear in a way that matters, ask in `reply` instead of guessing.\n\
+Everything you read stays in this conversation: do not read a file again unless you changed it since, or the result says \
+it was cut or left out. Start changing files as soon as you have read what you need, one file at a time, and read on while \
+you work. When the task is clear, do not end with a question: do the work, and answer with `reply` when it is done or when \
+something blocks you. A change that spans several files, or that needs new tests, is a job for `build` (s2_path empty: the \
+Cargo project here): read only what you need to describe it, within about fifteen steps, and then call `build` with the \
+complete task, instead of exploring further or editing file by file.";
 
 /// The system message: the rules, the directory, the notes, and what the chat knows about the project.
 #[must_use]
@@ -300,7 +301,7 @@ fn tool_list(root: &Path, rel: &str) -> String {
 }
 
 #[must_use]
-pub fn tool_read(root: &Path, rel: &str, from: &str) -> String {
+pub fn tool_read(root: &Path, rel: &str, from: &str, result_chars: usize) -> String {
     let path = match resolve(root, rel) {
         Ok(p) => p,
         Err(e) => return e,
@@ -320,7 +321,7 @@ pub fn tool_read(root: &Path, rel: &str, from: &str) -> String {
     let mut shown = 0;
     for (i, line) in lines.iter().enumerate().skip(start - 1) {
         let row = format!("{}\t{line}\n", i + 1);
-        if out.len() + row.len() > RESULT_CHARS - 200 && shown > 0 {
+        if out.len() + row.len() > result_chars.saturating_sub(200) && shown > 0 {
             break;
         }
         out.push_str(&row);
@@ -551,7 +552,7 @@ pub async fn tool_run(env: &Env, command: &str, out: &UnboundedSender<Out>) -> S
                 o.status
                     .code()
                     .map_or_else(|| "by signal".to_string(), |c| c.to_string()),
-                tail(text.trim(), RESULT_CHARS - 200)
+                tail(text.trim(), env.limits.result_chars.saturating_sub(200))
             )
         }
     }
@@ -627,11 +628,11 @@ fn describe(a: &Action) -> String {
 }
 
 /// Keep a request within the budget: the oldest tool results go first, as a short stub.
-fn trim(messages: &mut [Message]) {
+fn trim(messages: &mut [Message], budget: usize) {
     let size = |m: &[Message]| m.iter().map(|x| x.content.len()).sum::<usize>();
     let keep_from = messages.len().saturating_sub(6);
     for i in 1..keep_from {
-        if size(messages) <= BUDGET_CHARS {
+        if size(messages) <= budget {
             return;
         }
         if messages[i].role == "user" && messages[i].content.starts_with("Result of ") {
@@ -663,8 +664,8 @@ pub async fn answer(
     messages.push(Message::user(message));
     let mut steps = Vec::new();
     let mut bad = 0;
-    for step in 0..MAX_STEPS {
-        trim(&mut messages);
+    for step in 0..env.limits.max_steps {
+        trim(&mut messages, env.limits.budget_chars);
         let raw = brain.next(&messages).await?;
         let action: Action = match quench_serde::json::from_str(&raw) {
             Ok(a) => a,
@@ -725,7 +726,7 @@ pub async fn answer(
         steps.push(what);
         let result = match tool {
             "list" => tool_list(&env.root, &action.s2_path),
-            "read" => tool_read(&env.root, &action.s2_path, &action.s3_query),
+            "read" => tool_read(&env.root, &action.s2_path, &action.s3_query, env.limits.result_chars),
             "search" => tool_search(&env.root, &action.s2_path, &action.s3_query),
             "write" => tool_write(env, &action.s2_path, &action.s9_content),
             "edit" => tool_edit(env, &action.s2_path, &action.s7_old, &action.s8_new),
@@ -745,9 +746,9 @@ pub async fn answer(
         messages.push(Message::assistant(raw));
         messages.push(Message::user(format!(
             "Result of {tool}:\n{}",
-            clip(&result, RESULT_CHARS)
+            clip(&result, env.limits.result_chars)
         )));
-        if step + 1 == MAX_STEPS - 1 {
+        if step + 1 == env.limits.max_steps.saturating_sub(1) {
             messages.push(Message::user("You have one step left: answer with `reply` now, with what you found and what is still open."));
         }
     }

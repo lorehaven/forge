@@ -1,6 +1,6 @@
 //! Tests of `artificer::assistant`.
 
-use artificer::config::Gate;
+use artificer::config::{Assistant, Gate};
 use artificer::llm::{Client, Message};
 use artificer::sandbox;
 use artificer::session::{Places, Scope};
@@ -58,6 +58,7 @@ fn env(dir: &Path) -> Env {
         project: None,
         busy: false,
         context: String::new(),
+        limits: Assistant { budget_chars: 280_000, ..Assistant::default() },
     }
 }
 
@@ -130,8 +131,8 @@ async fn paths_that_leave_the_directory_are_refused() {
         let r = tool_write(&e, bad, "x");
         assert!(r.contains("outside") || r.contains("link"), "{bad}: {r}");
         assert!(
-            tool_read(&work, bad, "").contains("outside")
-                || tool_read(&work, bad, "").contains("link")
+            tool_read(&work, bad, "", 24_000).contains("outside")
+                || tool_read(&work, bad, "", 24_000).contains("link")
         );
     }
     assert!(!outside.join("x").exists());
@@ -171,7 +172,7 @@ fn long_files_are_read_in_parts_and_searched() {
     let dir = quench_core::tmp::TempDir::new().unwrap();
     let body: String = (1..=3000).map(|i| format!("line number {i}\n")).collect();
     std::fs::write(dir.path().join("big.txt"), &body).unwrap();
-    let first = tool_read(dir.path(), "big.txt", "");
+    let first = tool_read(dir.path(), "big.txt", "", 24_000);
     assert!(first.starts_with("1\tline number 1\n"));
     let tail_note = first.lines().last().unwrap();
     assert!(
@@ -186,10 +187,10 @@ fn long_files_are_read_in_parts_and_searched() {
         .parse()
         .unwrap();
     assert!(
-        tool_read(dir.path(), "big.txt", &next.to_string())
+        tool_read(dir.path(), "big.txt", &next.to_string(), 24_000)
             .starts_with(&format!("{next}\tline number {next}\n"))
     );
-    assert!(tool_read(dir.path(), "big.txt", "99999").contains("nothing at line"));
+    assert!(tool_read(dir.path(), "big.txt", "99999", 24_000).contains("nothing at line"));
     let hit = tool_search(dir.path(), "", "NUMBER 2999");
     assert_eq!(hit, "big.txt:2999: line number 2999");
     assert!(tool_search(dir.path(), "", "nothing like this").starts_with("no line contains"));
@@ -358,7 +359,7 @@ async fn unusable_output_is_retried_twice_and_endless_work_is_stopped() {
         }
     }
     let done = answer(&Forever, &e, &[], "x", &tx).await.unwrap();
-    assert_eq!(done.steps.len(), MAX_STEPS);
+    assert_eq!(done.steps.len(), e.limits.max_steps);
     assert!(matches!(done.outcome, Outcome::Reply(r) if r.contains("all my steps")));
 }
 
@@ -368,7 +369,7 @@ async fn old_results_make_room_when_the_request_grows() {
     let big = "x".repeat(40_000);
     std::fs::write(dir.path().join("big"), &big).unwrap();
     let e = env(dir.path());
-    let mut steps: Vec<Value> = (0..8)
+    let mut steps: Vec<Value> = (0..16)
         .map(|_| step("read", &[("s2_path", "big")]))
         .collect();
     steps.push(step("reply", &[("s9_content", "done")]));
@@ -377,7 +378,10 @@ async fn old_results_make_room_when_the_request_grows() {
     assert_eq!(done.outcome, Outcome::Reply("done".into()));
     let last = brain.1.lock().unwrap().last().unwrap().clone();
     let total: usize = last.iter().map(|m| m.content.len()).sum();
-    assert!(total < BUDGET_CHARS + 2 * RESULT_CHARS, "{total}");
+    assert!(
+        total < e.limits.budget_chars + 2 * e.limits.result_chars,
+        "{total}"
+    );
     assert!(
         last.iter()
             .any(|m| m.content.contains("left out to save room"))

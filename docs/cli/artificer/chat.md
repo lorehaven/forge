@@ -48,7 +48,7 @@ Plans are checked at the first plan, at every replan and at the follow-up plan o
 
 ## A conversation
 
-You type a message. The model answers it in steps, each one tool call that it fills into a fixed JSON form (the server constrains the output to a schema, like every stage of the pipeline), up to 24 steps per message, and ends with a reply:
+You type a message. The model answers it in steps, each one tool call that it fills into a fixed JSON form (the server constrains the output to a schema, like every stage of the pipeline), up to `[assistant] max_steps` (48) steps per message, and ends with a reply:
 
 | Tool | What it does | Asked first? |
 |---|---|---|
@@ -59,7 +59,7 @@ You type a message. The model answers it in steps, each one tool call that it fi
 | `build` | Hand a larger job to the pipeline: a new program or library in `DIR/<name>`, or a feature in the current Cargo project. The result comes back as the next message. | the usual first-run question, see above |
 | `reply` | The answer. | |
 
-While a build runs the assistant only looks: it cannot write or run anything in the directory. Its steps are shown as dim lines (`· read src/lib.rs`); a question appears as the usual Yes/No list, and Esc stops the work. Older tool results are dropped from the request when it grows past about 90 000 characters. The conversation sent to the model is the last 30 messages; the whole conversation stays in the session file.
+While a build runs the assistant only looks: it cannot write or run anything in the directory. Its steps are shown as dim lines (`· read src/lib.rs`); a question appears as the usual Yes/No list, and Esc stops the work. Older tool results are dropped from the request when it grows past `[assistant] budget_chars` (by default two characters for every token of the server's context). The conversation sent to the model is the last 30 messages; the whole conversation stays in the session file.
 
 Because the assistant is one model call a step, **a small job is a few seconds to a minute and a build is as long as before**. A message asking about git is refused by the tool rules, not just by the prompt.
 
@@ -133,6 +133,10 @@ Keys: Enter sends; Tab completes a command; ←/→/Home/End/Backspace/Delete ed
 ## Where things go
 
 Runs started from the chat keep their logs, reports and memory in `DIR/.artificer/` (`runs/<id>/log.jsonl`, `REPORT.md`, `memory/`), not in the project directories, so a project stays clean. The pipeline's configuration is the usual `artificer.toml`; the chat adds none. The planner model must be reachable for any message that is not a slash command; otherwise the chat says so and suggests `/models up`.
+
+## The first real run
+
+2026-12-02, the assistant against the real model (Qwen3.8-27B IQ3_S, one slot, 131072 tokens of context) on a real change in forge: the `warehouse files` commands of `forge/cli/warehouse-cli`, which call routes the Warehouse service does not have. Two attempts at the whole task as one message ended the same way: the assistant read and searched correctly, named every file and every change, and ended its turn with "Would you like me to continue?" without a single edit. The first attempt lost what it had read (the request budget was a fixed 90 000 characters, about 22 000 tokens of 131 072, so the oldest results were dropped and read again), the second, with a budget of 280 000, spent 47 of its 48 steps on reading and searching. The limits are now `[assistant]` in the configuration. (The rest of this section is written when the run is over.)
 
 ## What was tried
 

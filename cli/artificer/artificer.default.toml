@@ -1,0 +1,58 @@
+# artificer - global configuration, created on the first run with the default settings.
+#
+# This file is used when the current directory has no artificer.toml of its own. The order of lookup is: --config FILE,
+# $ARTIFICER_CONFIG, ./artificer.toml, this file. Everything not set here has the default described next to it.
+
+# The two models. Any OpenAI-compatible server works (llama.cpp's llama-server, vLLM, ...). In the solo setup both
+# roles are the same model on the same server; the planner plans, reviews and judges, the worker writes the code.
+[models.planner]
+url = "http://127.0.0.1:8101/v1"
+model = "planner"
+temperature = 0.3
+max_tokens = 16384
+timeout_secs = 900
+thinking = false
+
+[models.worker]
+url = "http://127.0.0.1:8101/v1"
+model = "planner"
+temperature = 0.2
+max_tokens = 16384
+timeout_secs = 900
+thinking = false
+
+# What decides whether code works: these commands run in order in the project, and the first failure stops the gate.
+[gate]
+commands = [
+  ["cargo", "check", "--all-targets", "--quiet"],
+  ["cargo", "test", "--quiet"],
+]
+timeout_secs = 900
+# What each process that builds or runs generated code may allocate, in MiB (0: no limit).
+memory_mb = 16384
+# "auto": generated code and the assistant's commands run in bubblewrap where that works; "on": there or not at all;
+# "off": unconfined.
+sandbox = "auto"
+# What a command and everything it starts may use together, in MiB (0: no limit).
+tree_memory_mb = 32768
+# A build directory shared by all projects (builds are cached); without it each project builds in its own target/.
+# target_dir = "/home/you/.cache/artificer/target"
+
+# What the chat assistant may spend on one message.
+[assistant]
+# Steps (tool calls) before it has to answer with what it has.
+max_steps = 48
+# What one tool result may add to the conversation, in characters; a longer file is read in parts.
+result_chars = 24000
+# What a request may hold in characters before the oldest tool results are dropped from it. 0: two characters for every
+# token of the model server's context (the [servers.*] entries below), 100000 when there is none.
+budget_chars = 0
+
+# Model servers for `artificer models up|down|status`, if artificer should start them. Not needed when a server is
+# already running at the urls above.
+# [servers.planner]
+# gguf = "/path/to/model.gguf"
+# port = 8101
+# context = 131072
+# slots = 1
+# cache_type = "q8_0"

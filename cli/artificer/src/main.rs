@@ -50,23 +50,36 @@ impl StartFlags {
 }
 
 /// The configuration file to use: the one named, else the first that exists of `$ARTIFICER_CONFIG`, `artificer.toml` here
-/// and `artificer.toml` in the global directory.
-fn config_path(named: Option<PathBuf>) -> PathBuf {
+/// and `artificer.toml` in the global directory. When there is none, the global one is written with the default settings
+/// (and the person told), so that the first run works without a setup step.
+fn config_path(named: Option<PathBuf>) -> Result<PathBuf> {
     if let Some(p) = named {
-        return p;
+        return Ok(p);
     }
+    let global = artificer::session::global_dir();
     let candidates = [
         std::env::var_os("ARTIFICER_CONFIG")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from),
         Some(PathBuf::from("artificer.toml")),
-        artificer::session::global_dir().map(|d| d.join("artificer.toml")),
+        global.as_ref().map(|d| d.join("artificer.toml")),
     ];
-    candidates
-        .into_iter()
-        .flatten()
-        .find(|p| p.exists())
-        .unwrap_or_else(|| PathBuf::from("artificer.toml"))
+    if let Some(found) = candidates.into_iter().flatten().find(|p| p.exists()) {
+        return Ok(found);
+    }
+    match global {
+        Some(dir) => {
+            let written = artificer::config::create_default_in(&dir)?;
+            if let Some(path) = &written {
+                eprintln!(
+                    "artificer: no configuration found; wrote the default settings to {}\n(it expects a model server at http://127.0.0.1:8101/v1; edit it to point at yours)",
+                    path.display()
+                );
+            }
+            Ok(dir.join("artificer.toml"))
+        }
+        None => Ok(PathBuf::from("artificer.toml")),
+    }
 }
 
 #[derive(Subcommand)]
@@ -454,7 +467,7 @@ fn models_command(cfg: &Config, run_dir: &std::path::Path, action: ModelsCmd) ->
 #[allow(clippy::too_many_lines)]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    let cfg = Config::load(&config_path(cli.config))?;
+    let cfg = Config::load(&config_path(cli.config)?)?;
     let command = cli.command.unwrap_or_else(|| Command::Chat {
         dir: cli.dir.unwrap_or_else(|| PathBuf::from(".")),
         start: cli.start,
