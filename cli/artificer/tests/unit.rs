@@ -40,6 +40,8 @@ mod finalize_tests;
 mod fixup_tests;
 #[path = "unit/gate_tests.rs"]
 mod gate_tests;
+#[path = "unit/llm_tests.rs"]
+mod llm_tests;
 #[path = "unit/memory_tests.rs"]
 mod memory_tests;
 #[path = "unit/mixed_tests.rs"]
