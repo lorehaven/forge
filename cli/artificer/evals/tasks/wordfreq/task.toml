@@ -1,0 +1,5 @@
+id = "wordfreq"
+kind = "lib"
+prompt = """A library crate named `wordfreq` with one public function `pub fn word_freq(text: &str) -> Vec<(String, usize)>`.
+A word is a maximal run of ASCII letters and digits; everything else separates words. Words are compared case-insensitively and reported in lowercase. The result lists each distinct word with its number of occurrences, sorted by count descending and, for equal counts, alphabetically ascending. Empty or word-free text gives an empty Vec.
+Add unit tests."""

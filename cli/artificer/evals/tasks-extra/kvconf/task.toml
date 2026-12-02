@@ -1,0 +1,13 @@
+id = "kvconf"
+kind = "lib"
+prompt = '''A library crate named `kvconf` that reads a small configuration format.
+`pub struct Config` (derive Debug, Default) with `pub fn parse(text: &str) -> Result<Config, ParseError>`, `pub fn get(&self, section: &str, key: &str) -> Option<&str>`, and `pub fn sections(&self) -> Vec<&str>` (names in order of first appearance, without the unnamed section "").
+`pub struct ParseError { pub line: usize, pub message: String }` (derive Debug); `line` counts from 1.
+Rules, applied line by line:
+- Leading and trailing whitespace of a line is ignored; a "\r\n" ending counts like "\n". Empty lines and lines starting with '#' or ';' are comments.
+- `[name]` starts a section; the name is trimmed and must not be empty. Keys before any section belong to the section "". A section may appear twice; its keys are merged.
+- `key = value`: split at the FIRST '='; key and value are trimmed; the key must not be empty; the value may be empty. A later assignment of the same key in the same section wins.
+- A value wrapped in double quotes keeps its inner spaces and the quotes are removed; inside quotes, `\"` is a quote and `\\` is a backslash; an opening quote without a closing one is an error, and so is text after the closing quote.
+- '#' inside a value is part of the value (there are no trailing comments).
+- Any other line is an error.
+Add unit tests.'''

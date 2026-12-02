@@ -1,0 +1,4 @@
+id = "olist"
+kind = "lib"
+seed = true
+prompt = """In `mail_html::sanitize::to_text`, items of an ordered list (`<ol>`) are numbered "1. ", "2. " and so on instead of being marked "- ". An `<ol start="5">` begins at 5; a missing or invalid `start` means 1. Each ordered list numbers only its own direct items, so a nested list has its own numbering and the outer list continues after it. Items of unordered lists, and an `<li>` outside any list, keep "- ". Existing behaviour is otherwise unchanged and the public API stays the same."""

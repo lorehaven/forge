@@ -1,0 +1,8 @@
+id = "shapes"
+kind = "lib"
+seed = true
+prompt = """Extend the existing `shapes` library crate.
+1. Add a variant `Shape::Triangle(f64, f64, f64)` holding the three side lengths. Its area is computed with Heron's formula.
+2. Add `pub fn perimeter(&self) -> f64` to Shape: the circumference of a circle (2 * PI * r), the perimeter of a rectangle, and the sum of the sides of a triangle.
+3. Add `pub fn scale(&self, k: f64) -> Shape` returning a new shape with every length multiplied by k.
+Keep the existing behaviour and the existing tests working."""

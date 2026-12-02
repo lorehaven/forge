@@ -1,0 +1,50 @@
+id = "todo"
+kind = "bin"
+prompt = """A command-line todo list that keeps its tasks in a file named `todo.txt` in the current directory (create it when needed).
+`todo add <words...>` appends a task whose text is the remaining arguments joined by single spaces, and prints `added N: TEXT` where N is the task's 1-based number.
+`todo list` prints one line per task, `N [ ] TEXT` for open tasks and `N [x] TEXT` for done ones, or `no tasks` when there are none.
+`todo done N` marks task N done and prints `done N`. If N is not a valid task number, print `no such task` on stderr and exit with code 1.
+With no arguments or an unknown command, print a usage message on stderr and exit with code 2.
+Put the task-list logic in a module separate from main, with unit tests."""
+
+[[cli]]
+args = ["list"]
+stdout = "no tasks"
+
+[[cli]]
+args = ["add", "Buy", "milk"]
+stdout = "added 1: Buy milk"
+
+[[cli]]
+args = ["add", "Walk the dog"]
+stdout = "added 2: Walk the dog"
+
+[[cli]]
+args = ["list"]
+stdout = "1 [ ] Buy milk\n2 [ ] Walk the dog"
+
+[[cli]]
+args = ["done", "1"]
+stdout = "done 1"
+
+[[cli]]
+args = ["list"]
+stdout = "1 [x] Buy milk\n2 [ ] Walk the dog"
+
+[[cli]]
+args = ["done", "5"]
+code = 1
+stderr_contains = "no such task"
+
+[[cli]]
+args = ["done", "0"]
+code = 1
+stderr_contains = "no such task"
+
+[[cli]]
+args = []
+code = 2
+
+[[cli]]
+args = ["frobnicate"]
+code = 2

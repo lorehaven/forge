@@ -1,0 +1,6 @@
+id = "lru"
+kind = "lib"
+prompt = """A library crate named `lru` with a generic least-recently-used cache `pub struct LruCache<K, V>` (K: std::hash::Hash + Eq + Clone).
+`pub fn new(capacity: usize) -> Self`; `pub fn put(&mut self, key: K, value: V)`; `pub fn get(&mut self, key: &K) -> Option<&V>`; `pub fn len(&self) -> usize`; `pub fn is_empty(&self) -> bool`.
+It holds at most `capacity` entries. put inserts or updates a key and makes it the most recently used; when an insert would exceed the capacity, the least recently used entry is evicted. get returns the value and makes the key the most recently used. A capacity of 0 stores nothing.
+Add unit tests."""

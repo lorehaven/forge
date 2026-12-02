@@ -1,0 +1,6 @@
+id = "fizzbuzz"
+kind = "lib"
+prompt = """A library crate named `fizzbuzz` with two public functions:
+`pub fn fizzbuzz(n: u32) -> String` returns "FizzBuzz" when n is a multiple of 15, "Fizz" when it is a multiple of 3, "Buzz" when it is a multiple of 5, and otherwise n written in decimal.
+`pub fn fizzbuzz_up_to(n: u32) -> Vec<String>` returns fizzbuzz(i) for every i from 1 to n inclusive (empty for n = 0).
+Add unit tests."""

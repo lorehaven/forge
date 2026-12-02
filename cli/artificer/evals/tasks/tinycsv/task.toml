@@ -1,0 +1,7 @@
+id = "tinycsv"
+kind = "lib"
+prompt = """A library crate named `tinycsv` for reading CSV text and summarising a column.
+`pub fn parse(text: &str) -> Result<Vec<Vec<String>>, String>`: records are separated by "\\n" (a "\\r\\n" ending is accepted and the "\\r" is dropped); fields by ','. A field may be wrapped in double quotes; a quoted field may contain commas and newlines, and "" inside it stands for one literal quote. A double quote in the middle of an unquoted field is an error, as is a quoted field that is not closed, and so is any character after the closing quote other than ',' or the end of the record. Empty input gives an empty Vec; a final newline does not add an empty record; an empty line in the middle is a record with one empty field.
+`pub struct Stats { pub count: usize, pub min: f64, pub max: f64, pub mean: f64 }` (derive Debug, Clone, PartialEq).
+`pub fn column_stats(rows: &[Vec<String>], col: usize) -> Option<Stats>`: statistics over the cells of column `col` that parse as f64 (rows without that column and cells that are not numbers are skipped, so a header row is ignored); None when there is no numeric cell.
+Add unit tests."""

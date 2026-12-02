@@ -1,0 +1,82 @@
+# artificer: planner/worker/validator loop for coding tasks. Models are any OpenAI-compatible server
+# (here: llama-server, see scripts/serve-*.sh).
+
+# Directories searched by `artificer models list`.
+model_roots = ["/mnt/dev/quantized"]
+
+[models.planner]
+url = "http://127.0.0.1:8101/v1"
+model = "planner"
+temperature = 0.3
+max_tokens = 16384
+timeout_secs = 900
+thinking = false
+
+# Solo setup: the coder is the same model on the same server (first attempts without thinking, retries with it).
+# The two-model setup (27B planner + 9B worker) is in artificer-duo.toml.
+[models.worker]
+url = "http://127.0.0.1:8101/v1"
+model = "planner"
+temperature = 0.2
+max_tokens = 16384
+timeout_secs = 900
+thinking = false
+
+# The real validator. Run in order inside the worktree; the first failure stops the gate.
+# A model of its own for judging changed test expectations can be set as [models.judge] (default: the planner).
+
+[gate]
+commands = [
+  ["cargo", "check", "--all-targets", "--quiet"],
+  ["cargo", "test", "--quiet"],
+]
+timeout_secs = 900
+memory_mb = 16384   # what each process that builds or runs generated code may allocate (0: no limit)
+sandbox = "auto"        # "auto": generated code runs in bubblewrap where that works; "on": there or not at all; "off"
+tree_memory_mb = 32768  # sandboxed: what a command and everything it starts may use together (0: no limit)
+sandbox_read = []       # further paths sandboxed code may read (it sees the system, toolchain, project, path dependencies)
+target_dir = "/mnt/dev/artificer/run/target"   # shared by all worktrees so builds are cached
+
+# Which stages run. Each can be switched off to see what it contributes.
+[pipeline]
+tdd = true            # the planner writes each step's acceptance tests before the worker starts
+characterize = true   # existing code: first record what it does today as tests (those that pass unchanged stay)
+coder_owns_tests = true  # the coder may fix a wrong test itself (never weaken it); false: tests are read-only and disputed with the planner
+disputes = 2          # times per step the planner may be asked whether a failing test of its own is wrong
+reviewer = "none"     # "none": deterministic diff checks only; "model": the worker also reviews the diff
+requirements = true   # the task's requirements become a checklist the plan must cover and the final review checks item by item
+plan_coverage = true   # after planning: every requirement must have a step, or the plan is rewritten once
+final_review = true   # the planner compares the finished product with the task and may add steps
+finish_rounds = 1
+format = true         # cargo fmt after every edit
+readme = true
+think_on_escalation = true  # the planner model reasons before answering when it takes over a failing step
+think_on_refusal = true     # judge a refused test change again with thinking (fewer right changes refused, see docs)
+judge_votes = 1             # rulings per change; with 3, each assertion goes with the majority (measured: little gain, see docs)
+judge_excerpts = false      # show the judge the relevant parts of long files instead of their start (not yet measured)
+verify_tests = false        # work the expected values of new tests out a second time, blind (measured: no gain, see docs)
+probe_library = true        # call a finished library at its edges; crashes are reported, not fixed
+mixed_tests = true           # then run tests that mix its features; failures that hold up are listed and ask for a check
+memory = true
+prefetch_tests = false # one server with one slot: the next step's tests would only queue behind the coding
+
+[limits]
+retries_per_step = 3     # extra attempts after the first
+replans = 1              # replans in a row without a step passing in between (a passing step refills it)
+max_replans = 4          # replans in the whole run
+escalate_after = 1       # failed worker attempts before the planner model takes the step itself (measured: the worker's 2nd attempt passed 1 of 20 times, the planner's first 12 of 19)
+max_steps = 8
+max_step_lines = 120     # a plan step estimated larger than this is sent back to be split
+context_bytes = 80000    # file content shown to the worker per step
+
+# Model servers for `artificer models up|down|status|fit` (llama-server, fully offloaded to the GPU). `context` is
+# per slot. `foreman` (foreman.toml) can run the same server; use one or the other, not both.
+[servers.planner]
+gguf = "/mnt/dev/quantized/byteshape/Qwen3.8-27B-GGUF/Qwen3.8-27B-IQ3_S-3.23bpw.gguf"
+port = 8101
+context = 131072
+slots = 1
+cache_type = "q8_0"
+# The MTP drafter inside the model file: 2.1x faster generation on this card, about 1.5 GiB more VRAM (scripts/bench-spec.py).
+# Thinking (used on retries) is capped, otherwise one attempt can run for minutes.
+extra = ["--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "--reasoning-budget", "3072", "--reasoning-budget-message", "That is enough thinking; I will answer now."]

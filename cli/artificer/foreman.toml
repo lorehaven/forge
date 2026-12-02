@@ -1,0 +1,42 @@
+# The model server for artificer (solo setup), managed by foreman:
+#
+#   foreman                 start the 27B model on :8101
+#   foreman stop            stop it and free the GPU
+#   foreman status          what is up
+#   foreman logs planner    follow the server's log
+#   foreman run eval        run the eval set (starts nothing; start the model first)
+#
+# The two-model setup is started without foreman: `artificer --config artificer-duo.toml models up`.
+
+[project]
+name = "artificer"
+description = "local models for the artificer agent loop"
+run_dir = "run/foreman"
+
+[build]
+command = ["true"]
+binary = "scripts/serve-${package}.sh"
+
+[defaults]
+scheme = "http"
+host = "127.0.0.1"
+health_path = "/health"
+workdir = "."
+start_timeout_secs = 180
+stop_timeout_secs = 20
+
+[[services]]
+name = "planner"
+package = "planner"
+port = 8101
+needs = []
+
+[[warnings]]
+name = "llama-server"
+pgrep = "llama-server"
+message = "a llama-server is still holding VRAM: ${pids}"
+
+[tasks.eval]
+description = "running the eval set"
+command = ["cargo", "run", "--release", "-q", "--", "eval"]
+done = "eval finished"

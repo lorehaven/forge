@@ -21,6 +21,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "artificer"
+version = "0.1.0"
+dependencies = [
+ "forge-tui",
+ "quench-args",
+ "quench-cli",
+ "quench-client",
+ "quench-core",
+ "quench-serde",
+ "quench-test",
+ "tokio",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

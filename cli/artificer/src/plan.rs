@@ -1,0 +1,492 @@
+//! The planner: turns a task into a short list of small, independently checkable steps.
+
+use crate::config::Limits;
+use crate::edits::safe_path;
+use crate::llm::{Client, Message};
+use quench_core::bail;
+use quench_core::error::{Context, Result};
+use quench_serde::{Deserialize, Serialize};
+use quench_serde::{Value, json};
+use std::fmt::Write as _;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Step {
+    pub title: String,
+    /// Files this step edits or creates. The worker may touch nothing else.
+    pub files: Vec<String>,
+    /// Files shown read-only for context.
+    pub context_files: Vec<String>,
+    pub instructions: String,
+    /// Concrete behaviours with example inputs and outputs; the acceptance tests are written from these.
+    #[serde(default)]
+    pub behaviors: Vec<String>,
+    /// Signatures of the public items this step adds (`pub fn word_freq(text: &str) -> Vec<(String, usize)>`).
+    #[serde(default)]
+    pub public_api: Vec<String>,
+    /// Roughly how many lines of non-test code the step adds.
+    #[serde(default)]
+    pub size_estimate: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Plan {
+    pub summary: String,
+    pub steps: Vec<Step>,
+    /// Titles of steps about tests that were folded into a neighbour, when the planner would not drop them itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folded: Vec<String>,
+}
+
+fn string_list(max_items: u32, max_len: u32) -> Value {
+    json!({ "type": "array", "maxItems": max_items, "items": { "type": "string", "maxLength": max_len } })
+}
+
+/// The JSON schema the planner's reply is constrained to.
+///
+/// The bounds keep a degenerate reply from running to the output
+/// limit: steps, file lists, behaviours and API lines are all capped in count and length.
+#[must_use]
+pub fn schema(limits: &Limits) -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "summary": { "type": "string", "maxLength": 600 },
+            "steps": {
+                "type": "array",
+                "maxItems": limits.max_steps,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": { "type": "string", "maxLength": 90 },
+                        "files": string_list(6, 80),
+                        "context_files": string_list(6, 80),
+                        "instructions": { "type": "string", "maxLength": 900 },
+                        "behaviors": string_list(10, 260),
+                        "public_api": string_list(10, 200),
+                        "size_estimate": { "type": "integer", "minimum": 1, "maximum": 100_000 }
+                    },
+                    "required": ["title", "files", "context_files", "instructions", "behaviors", "public_api", "size_estimate"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        "required": ["summary", "steps"],
+        "additionalProperties": false
+    })
+}
+
+const SYSTEM: &str = "You are the planner of a coding agent that builds Rust projects. A small, fast model implements \
+each step you write; it sees only the files you list for that step and cannot run commands. Acceptance tests for \
+each step are written from your step description before the code exists, then the project's build and tests run \
+automatically, so each step must leave the project compiling and its tests passing.\n\n\
+Rules:\n\
+- Use the fewest steps that are each small: at most about {max_lines} new lines of code per step. A step delivers real, \
+working, testable behaviour. Never plan a step that only adds stubs, placeholders or empty modules, and never one \
+whose only content is tests for another step's code.\n\
+- Structure binaries as a library plus a thin `src/main.rs`: logic and types live in `src/lib.rs` and its modules \
+(so tests can reach them); `main.rs` only reads arguments and calls the library. Put `mod x;` declarations and \
+re-exports in `src/lib.rs`.\n\
+- `files` must list EVERY non-test file the step edits or creates, including new module files and the file that \
+declares them. The worker is not allowed to touch anything else (tests are managed separately; never list files \
+under `tests/`). `context_files` are existing files it only reads.\n\
+- `instructions` say WHAT the step must achieve and any design constraints. Do not dictate implementation details \
+such as which standard-library calls to use, and do not write code.\n\
+- `behaviors` are concrete, checkable facts with example inputs and the exact expected outputs (including error \
+cases). Include only behaviour the task statement specifies or that follows from it directly; never invent behaviour for \
+inputs the task does not mention. Check every example against the task's rules, applied literally, before you write it: \
+the tests are derived from your examples, so a wrong example breaks the step.\n\
+- `public_api` lists the exact Rust signatures of every public function, type and method the step adds, with their \
+module path; later steps and the tests rely on them being exactly as written.\n\
+- `size_estimate` is your estimate of the lines of non-test code the step adds.\n\
+- Tests are written separately from your `behaviors`, and the worker is told not to write any: never mention writing \
+tests in a step's title or `instructions`.\n\
+- Order steps so that every step builds on finished ones. The step that completes the library's behaviour also edits \
+`src/main.rs` to wire it in: never plan a separate step whose only change is a short `main.rs`.\n\
+- Never plan steps that change files outside the repository or need network access.";
+
+#[must_use]
+pub fn system_prompt(limits: &Limits) -> String {
+    SYSTEM.replace("{max_lines}", &limits.max_step_lines.to_string())
+}
+
+pub fn validate(plan: &Plan, limits: &Limits) -> Result<()> {
+    if plan.steps.is_empty() {
+        bail!("the plan has no steps");
+    }
+    if plan.steps.len() > limits.max_steps {
+        bail!(
+            "the plan has {} steps, more than the limit of {}",
+            plan.steps.len(),
+            limits.max_steps
+        );
+    }
+    for (i, step) in plan.steps.iter().enumerate() {
+        // A planner that loops writes the same step again and again (one real plan had it four times).
+        if let Some(j) = plan.steps[..i]
+            .iter()
+            .position(|earlier| repeats(step, earlier))
+        {
+            bail!(
+                "step {} ({}) repeats step {}; every step must add something new, so merge them or drop the repeat",
+                i + 1,
+                step.title,
+                j + 1
+            );
+        }
+        if step.files.is_empty() {
+            bail!("step {} ({}) lists no files to edit", i + 1, step.title);
+        }
+        for path in step.files.iter().chain(&step.context_files) {
+            safe_path(path).map_err(|e| quench_core::err!("step {}: {e}", i + 1))?;
+        }
+        if let Some(path) = step.files.iter().find(|p| p.starts_with("tests/")) {
+            bail!(
+                "step {} lists `{path}`; tests are written separately, so list only source files",
+                i + 1
+            );
+        }
+        if about_tests(&step.title) {
+            bail!(
+                "step {} ({}) is about tests; tests are written separately from each step's behaviors, so plan only the code",
+                i + 1,
+                step.title
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Whether a step title names testing as its work: the word, not the letters ("latest", "attestation").
+#[must_use]
+pub fn about_tests(title: &str) -> bool {
+    title
+        .to_lowercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .any(|word| matches!(word, "test" | "tests" | "testing"))
+}
+
+/// A plan whose only fault is a step about tests, with each such step folded into the one before it (a first step into
+/// the one after): what it says the code must do is kept.
+///
+/// `None` when there is no such step or none to take it, or when
+/// the plan is not acceptable even so.
+#[must_use]
+pub fn fold_test_steps(plan: &Plan, limits: &Limits) -> Option<Plan> {
+    fn add(to: &mut Vec<String>, more: &[String]) {
+        for item in more {
+            if !to.contains(item) {
+                to.push(item.clone());
+            }
+        }
+    }
+    fn join(into: &mut Step, other: &Step) {
+        add(&mut into.files, &other.files);
+        add(&mut into.context_files, &other.context_files);
+        add(&mut into.behaviors, &other.behaviors);
+        add(&mut into.public_api, &other.public_api);
+        into.size_estimate = into.size_estimate.saturating_add(other.size_estimate);
+    }
+    let mut steps: Vec<Step> = Vec::new();
+    let mut waiting: Vec<&Step> = Vec::new();
+    let mut folded = Vec::new();
+    for step in &plan.steps {
+        if !about_tests(&step.title) {
+            let mut step = step.clone();
+            // the steps about tests that came first: their work goes in front of this one's
+            if !waiting.is_empty() {
+                let mut instructions = String::new();
+                for earlier in std::mem::take(&mut waiting) {
+                    join(&mut step, earlier);
+                    let _ = writeln!(instructions, "{}", earlier.instructions);
+                }
+                step.instructions.insert_str(0, &instructions);
+            }
+            steps.push(step);
+            continue;
+        }
+        folded.push(step.title.clone());
+        match steps.last_mut() {
+            Some(last) => {
+                join(last, step);
+                let _ = write!(last.instructions, "\n{}", step.instructions);
+            }
+            None => waiting.push(step),
+        }
+    }
+    if folded.is_empty() || steps.is_empty() {
+        return None;
+    }
+    let plan = Plan {
+        summary: plan.summary.clone(),
+        steps,
+        folded,
+    };
+    validate(&plan, limits).is_ok().then_some(plan)
+}
+
+/// A step repeats an earlier one when it has the same title, or declares the same API without a single new behaviour.
+/// The API alone says nothing: several steps may each extend one function (`to_html`: headings, then lists, then code).
+fn repeats(later: &Step, earlier: &Step) -> bool {
+    let norm = |s: &str| s.trim().to_lowercase();
+    norm(&later.title) == norm(&earlier.title)
+        || (!later.public_api.is_empty()
+            && later.public_api == earlier.public_api
+            && later
+                .behaviors
+                .iter()
+                .all(|b| earlier.behaviors.iter().any(|e| norm(e) == norm(b))))
+}
+
+/// A plan that can be built but is cut badly: a step too large for one go, or one that only wires `main.rs`. The planner
+/// is asked to cut it again, and the plan is still used when it does not manage to.
+#[must_use]
+pub fn badly_cut(plan: &Plan, limits: &Limits) -> Option<String> {
+    plan.steps.iter().enumerate().find_map(|(i, step)| {
+        if i > 0 && step.files.iter().all(|f| f == "src/main.rs") && step.size_estimate <= 25 {
+            return Some(format!(
+                "step {} ({}) only edits src/main.rs and is small; fold the wiring into the previous step",
+                i + 1,
+                step.title
+            ));
+        }
+        (step.size_estimate > limits.max_step_lines).then(|| {
+            format!(
+                "step {} ({}) is estimated at {} lines, more than {}; split it into smaller steps",
+                i + 1,
+                step.title,
+                step.size_estimate,
+                limits.max_step_lines
+            )
+        })
+    })
+}
+
+/// Ask the planner for a plan. `progress` is set when replanning: what is already done and why the last step failed.
+/// Everything a planning call is told besides the model and the limits.
+#[derive(Debug)]
+pub struct PlanInput<'a> {
+    pub task: &'a str,
+    /// The project: layout, file list, outline.
+    pub repo_context: &'a str,
+    /// On a replan: what is already done and what went wrong.
+    pub progress: Option<&'a str>,
+    /// Remembered lessons.
+    pub notes: &'a [String],
+    pub requirements: &'a [String],
+    /// A previous plan of this call's own and what is wrong with it (the coverage check).
+    pub revise: Option<(&'a Plan, &'a str)>,
+}
+
+#[allow(clippy::too_many_lines)]
+pub async fn make_plan(
+    planner: &Client,
+    input: PlanInput<'_>,
+    limits: &Limits,
+) -> Result<(Plan, Vec<Message>)> {
+    let PlanInput {
+        task,
+        repo_context,
+        progress,
+        notes,
+        requirements,
+        revise,
+    } = input;
+    let mut user = format!("Task:\n{task}\n\nRepository:\n{repo_context}\n");
+    if !requirements.is_empty() {
+        let _ = write!(
+            user,
+            "\nThe task's requirements. Every one of them must be covered by the behaviors of some step; a requirement no step mentions will not be built or tested:\n{}\n",
+            requirements
+                .iter()
+                .enumerate()
+                .map(|(i, r)| format!("{}. {r}", i + 1))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+    if !notes.is_empty() {
+        let _ = write!(
+            user,
+            "\nThings learned on earlier runs in this project:\n- {}\n",
+            notes.join("\n- ")
+        );
+    }
+    if let Some(progress) = progress {
+        let _ = write!(
+            user,
+            "\nWork so far (already committed; do not redo it):\n{progress}\n\nWrite a new plan for what remains.\n"
+        );
+    }
+    if let Some((previous, problem)) = revise {
+        let _ = write!(
+            user,
+            "\nYour previous plan was:\n{}\nProblem with it: {problem}\nWrite the complete corrected plan (every step, not only the new ones).\n",
+            previous
+                .steps
+                .iter()
+                .enumerate()
+                .map(|(i, st)| format!("{}. {} (files: {})", i + 1, st.title, st.files.join(", ")))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+    let planner = &planner.with_thinking(false, Some(6000));
+    let mut messages = vec![Message::system(system_prompt(limits)), Message::user(user)];
+    let schema = schema(limits);
+    let mut last_error = String::new();
+    // the latest plan whose only fault is how it is cut: better than ending the run with nothing built
+    let mut usable: Option<(Plan, Vec<Message>)> = None;
+    // the latest plan that would be acceptable without its steps about tests
+    let mut foldable: Option<(Plan, Vec<Message>)> = None;
+    for _ in 0..3 {
+        let reply = planner.chat(&messages, Some(("plan", &schema))).await?;
+        if reply.finish_reason == "length" {
+            // Cut off at the output limit: the JSON is unusable, and asking again for the same thing would be cut off too.
+            last_error = format!(
+                "the plan was cut off after {} tokens",
+                reply.completion_tokens
+            );
+            crate::log::progress(&format!(
+                "planner: {last_error}; tail: {}",
+                reply
+                    .text
+                    .chars()
+                    .rev()
+                    .take(200)
+                    .collect::<String>()
+                    .chars()
+                    .rev()
+                    .collect::<String>()
+                    .replace('\n', " ")
+            ));
+            messages.push(Message::assistant(
+                reply.text.chars().take(400).collect::<String>() + " ... (cut off)",
+            ));
+            messages.push(Message::user(
+                "Your plan was far too long and was cut off. Write a much shorter one: at most 4 steps, at most 6 behaviors per step, each behavior and instruction in one short sentence."
+                    .to_string(),
+            ));
+            continue;
+        }
+        messages.push(Message::assistant(reply.text.clone()));
+        let parsed = quench_serde::json::from_str::<Plan>(&reply.text)
+            .context("the reply is not a valid plan")
+            .and_then(|plan| match validate(&plan, limits) {
+                Ok(()) => Ok(plan),
+                Err(e) => {
+                    if let Some(folded) = fold_test_steps(&plan, limits) {
+                        foldable = Some((folded, messages.clone()));
+                    }
+                    Err(e)
+                }
+            });
+        match parsed {
+            Ok(plan) => match badly_cut(&plan, limits) {
+                None => return Ok((plan, messages)),
+                Some(problem) => {
+                    last_error = problem;
+                    usable = Some((plan, messages.clone()));
+                }
+            },
+            Err(e) => last_error = format!("{e:#}"),
+        }
+        messages.push(Message::user(format!(
+            "That plan is not acceptable: {last_error}. Reply with a corrected plan."
+        )));
+    }
+    if let Some(found) = usable {
+        crate::log::progress(&format!("planner: using the plan although {last_error}"));
+        return Ok(found);
+    }
+    if let Some((plan, messages)) = foldable {
+        crate::log::progress(&format!(
+            "planner: folded into other steps, as tests are written separately: {}",
+            plan.folded.join(", ")
+        ));
+        return Ok((plan, messages));
+    }
+    bail!("the planner did not produce a valid plan: {last_error}")
+}
+
+/// The 1-based numbers of the requirements that no step of `plan` covers, as judged by the planner: for each requirement it
+/// names the step whose behaviours or public API would let a test check it, or 0.
+///
+/// An unreadable answer reports nothing.
+#[allow(clippy::cast_possible_truncation)]
+pub async fn uncovered(
+    planner: &Client,
+    requirements: &[String],
+    plan: &Plan,
+) -> Result<Vec<usize>> {
+    if requirements.is_empty() {
+        return Ok(Vec::new());
+    }
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "coverage": {
+                "type": "array",
+                "maxItems": 24,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "requirement": { "type": "integer", "minimum": 1, "maximum": 24 },
+                        "step": { "type": "integer", "minimum": 0, "maximum": 12 }
+                    },
+                    "required": ["requirement", "step"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        "required": ["coverage"],
+        "additionalProperties": false
+    });
+    let system = "You check a plan against the requirements of a task. For EACH numbered requirement give the number of the \
+plan step (1-based) whose behaviors or public API would let a test check that requirement, or 0 if no step does. Be strict: a \
+step that merely sits nearby (formatting output when the requirement is about reading files) does not cover it.";
+    let steps = plan
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(i, st)| {
+            format!(
+                "Step {}: {}\n  instructions: {}\n  behaviors: {}\n  api: {}",
+                i + 1,
+                st.title,
+                st.instructions,
+                st.behaviors.join(" | "),
+                st.public_api.join("; ")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let reqs = requirements
+        .iter()
+        .enumerate()
+        .map(|(i, r)| format!("{}. {r}", i + 1))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let reply = planner
+        .with_thinking(false, Some(1500))
+        .with_temperature(0.1)
+        .chat(
+            &[
+                Message::system(system),
+                Message::user(format!("Requirements:\n{reqs}\n\nPlan:\n{steps}")),
+            ],
+            Some(("coverage", &schema)),
+        )
+        .await?;
+    let v: Value = quench_serde::json::from_str(&reply.text).unwrap_or(Value::Null);
+    let Some(items) = v["coverage"].as_array() else {
+        return Ok(Vec::new());
+    };
+    let covered: std::collections::BTreeSet<usize> = items
+        .iter()
+        .filter(|c| c["step"].as_u64().unwrap_or(0) > 0)
+        .filter_map(|c| c["requirement"].as_u64().map(|n| n as usize))
+        .collect();
+    Ok((1..=requirements.len())
+        .filter(|n| !covered.contains(n))
+        .collect())
+}

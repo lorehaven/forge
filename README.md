@@ -38,6 +38,7 @@ Every member has a README in its directory. Services also hold `core`, `app` and
 | [`forge-toolbox`](./cli/toolbox/) | Monitor and install the Forge tools | [📖](./docs/cli/toolbox/index.md) |
 | [`warehouse`](./cli/warehouse-cli/) | Command-line client of Warehouse | [📖](./docs/cli/warehouse-cli/index.md) |
 | [`welder`](./cli/welder/) | Multi-agent LLM workflow runner | [📖](./docs/cli/welder/index.md) |
+| [`artificer`](./cli/artificer/) | Coding assistant and prompt-to-project agent on local models | [📖](./docs/cli/artificer/index.md) |
 
 ### Libraries
 

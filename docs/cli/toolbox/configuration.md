@@ -32,6 +32,7 @@ The crates are discovered from the registry (see [Commands](commands.md)). `MONI
 | `riveter` | `riveter` |
 | `loupe` | `loupe` |
 | `welder` | `welder` |
+| `artificer` | `artificer` |
 | `warehouse-cli` | `warehouse` |
 | `quench-tool` | `quench` |
 

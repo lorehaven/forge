@@ -1,0 +1,9 @@
+id = "matrix"
+kind = "lib"
+prompt = """A library crate named `matrix` with `pub struct Matrix` holding an f64 matrix.
+`pub fn new(rows: usize, cols: usize, data: Vec<f64>) -> Result<Matrix, String>` takes the data in row-major order and returns Err when rows or cols is 0 or data.len() != rows * cols.
+`pub fn rows(&self) -> usize`, `pub fn cols(&self) -> usize`, `pub fn get(&self, row: usize, col: usize) -> Option<f64>` (None when out of range).
+`pub fn mul(&self, other: &Matrix) -> Result<Matrix, String>` is the matrix product, Err when the inner dimensions differ.
+`pub fn transpose(&self) -> Matrix`.
+`pub fn determinant(&self) -> Result<f64, String>`, Err when the matrix is not square; it must work for any square size (for example by cofactor expansion or Gaussian elimination).
+Matrix must implement Debug and PartialEq. Add unit tests."""

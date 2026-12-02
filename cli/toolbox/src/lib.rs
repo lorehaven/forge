@@ -56,6 +56,10 @@ pub const MONITORED_CRATES: &[MonitoredCrate] = &[
         binary: "welder",
     },
     MonitoredCrate {
+        package: "artificer",
+        binary: "artificer",
+    },
+    MonitoredCrate {
         package: "warehouse-cli",
         binary: "warehouse",
     },

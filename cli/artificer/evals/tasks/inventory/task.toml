@@ -1,0 +1,9 @@
+id = "inventory"
+kind = "lib"
+seed = true
+prompt = """Extend the existing `inventory` library crate with three methods on Inventory:
+1. `pub fn total_items(&self) -> u32`: the sum of all quantities.
+2. `pub fn low_stock(&self, threshold: u32) -> Vec<String>`: the names whose quantity is strictly below threshold, sorted alphabetically. Items whose quantity dropped to 0 are still listed; names never added are not.
+3. `pub fn rename(&mut self, old: &str, new: &str) -> Result<(), String>`: move the stock of `old` to `new`. Err if `old` is not in the inventory or if `new` is already in it; on error nothing changes.
+Items whose quantity drops to 0 must stay in the inventory (low_stock relies on that).
+Keep the existing behaviour and tests working."""

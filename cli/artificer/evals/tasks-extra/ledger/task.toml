@@ -1,0 +1,7 @@
+id = "ledger"
+kind = "lib"
+seed = true
+prompt = '''In the existing `ledger` library crate:
+1. Fix the bug in how `Money` is displayed: amounts between -1.00 and -0.01 lose their sign (`Money::from_cents(-5)` shows `0.05` instead of `-0.05`), and other negative amounts show a second minus sign (-1234 cents shows `-12.-34` instead of `-12.34`).
+2. Add `pub fn monthly_totals(&self, account: &str) -> Vec<(String, Money)>` to `Book`: one pair per month ("YYYY-MM", taken from the entry's date) that has at least one entry for that account, sorted by month ascending, with the sum of that month's amounts. A month whose entries add up to zero is still listed. An unknown account gives an empty Vec.
+Keep the existing behaviour and tests working.'''

@@ -3,6 +3,7 @@ registry = "ennor"
 gatehouse_url = "https://ennor.ddns.net/gatehouse"
 packages = [
     "anvil",
+    "artificer",
     "conveyor-cli",
     "conveyor-pipeline",
     "docs-book",

@@ -1,0 +1,11 @@
+id = "hello"
+kind = "bin"
+prompt = "A command-line program. With no arguments it prints 'Hello, world!'. With one argument NAME it prints 'Hello, NAME!' instead. Put the greeting logic in a function and add a unit test for it."
+
+[[cli]]
+args = []
+stdout = "Hello, world!"
+
+[[cli]]
+args = ["Rust"]
+stdout = "Hello, Rust!"

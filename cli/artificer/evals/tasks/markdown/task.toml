@@ -1,0 +1,10 @@
+id = "markdown"
+kind = "lib"
+prompt = """A library crate named `markdown` with `pub fn to_html(md: &str) -> String`, a converter for a small Markdown subset. Blocks are separated by blank lines and the output blocks are joined with "\\n" (no trailing newline, no newlines inside a block's markup).
+- A line starting with 1 to 6 '#' characters followed by a space is a heading: `<h2>text</h2>` for "## text".
+- A run of lines each starting with "- " is a bullet list: `<ul><li>a</li><li>b</li></ul>`.
+- A fenced code block starts with a line "```" and ends with the next line "```" (or the end of the input); its lines, HTML-escaped and joined with "\\n", go inside `<pre><code>...</code></pre>`; nothing inside is treated as Markdown, and blank lines inside do not end it.
+- Any other run of consecutive non-blank lines is a paragraph: `<p>` + the lines joined with a single space + `</p>`.
+- Inline formatting applies to heading text, list items and paragraphs: `**bold**` becomes `<strong>bold</strong>`, `*italic*` becomes `<em>italic</em>`, `` `code` `` becomes `<code>code</code>` (nothing inside code is formatted), and `[text](url)` becomes `<a href="url">text</a>`.
+- The characters &, < and > in ordinary text (and in code) are escaped as &amp; &lt; &gt;, before the inline markup is added.
+Empty input gives an empty String. Add unit tests."""

@@ -1,0 +1,12 @@
+id = "intervals"
+kind = "lib"
+prompt = '''A library crate named `intervals` with a set of half-open integer intervals.
+`pub struct IntervalSet` (derive Debug, Clone, Default, PartialEq), with `pub fn new() -> Self` and:
+- `pub fn insert(&mut self, start: i64, end: i64)`: add [start, end). An empty or reversed range (start >= end) does nothing. Intervals that overlap or merely touch are merged into one.
+- `pub fn remove(&mut self, start: i64, end: i64)`: remove [start, end) from the set (a reversed or empty range does nothing); this may split an interval in two.
+- `pub fn contains(&self, x: i64) -> bool`.
+- `pub fn intervals(&self) -> Vec<(i64, i64)>`: the stored intervals, sorted by start, never overlapping or touching, none empty.
+- `pub fn total_length(&self) -> u64`: the number of integers in the set (it must not overflow even for the interval from i64::MIN to i64::MAX).
+- `pub fn gaps(&self, start: i64, end: i64) -> Vec<(i64, i64)>`: the parts of [start, end) that are NOT in the set, sorted; empty for a reversed or empty range.
+- `pub fn from_str_list(text: &str) -> Result<Self, String>`: parse a comma-separated list like "1-5, 8, 10-12" where `a-b` means the integers a to b INCLUSIVE and a single number means just that number; only non-negative numbers are allowed; spaces around items are ignored; an empty string gives an empty set; a reversed range such as "5-1", an empty item or anything that is not a number is an error.
+Add unit tests.'''

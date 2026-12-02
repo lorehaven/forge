@@ -1,0 +1,6 @@
+id = "roman"
+kind = "lib"
+prompt = """A library crate named `roman` with two public functions.
+`pub fn to_roman(n: u32) -> Option<String>` converts 1..=3999 to a Roman numeral using the standard subtractive forms (4 = IV, 9 = IX, 40 = XL, 90 = XC, 400 = CD, 900 = CM) and returns None outside that range.
+`pub fn from_roman(s: &str) -> Option<u32>` parses an uppercase Roman numeral and returns Some(n) only if s is the canonical form of n, that is only if to_roman(n) == Some(s); anything else (empty, lowercase, repeated or misplaced symbols such as IIII, VX, IC, other characters) gives None.
+Add unit tests."""

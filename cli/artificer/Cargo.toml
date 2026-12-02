@@ -1,0 +1,46 @@
+[package]
+name = "artificer"
+version = "0.1.0"
+edition = { workspace = true }
+authors = { workspace = true }
+description = "Artificer - a coding assistant and prompt-to-project agent on local models: chat in a directory, or plan, test, code and review a whole Rust project"
+keywords = ["development", "tools", "llm", "agent"]
+categories = ["development-tools", "command-line-utilities"]
+homepage = { workspace = true }
+repository = { workspace = true }
+license = { workspace = true }
+readme = "README.md"
+autotests = false
+
+[[bin]]
+name = "artificer"
+path = "src/main.rs"
+
+[lib]
+name = "artificer"
+path = "src/lib.rs"
+
+[[test]]
+name = "unit"
+path = "tests/unit.rs"
+harness = false
+
+[[test]]
+name = "pipeline"
+path = "tests/pipeline.rs"
+harness = false
+
+[dependencies]
+forge-tui = { workspace = true }
+quench-serde = { workspace = true }
+quench-args = { workspace = true }
+quench-core = { workspace = true }
+quench-client = { workspace = true }
+quench-cli = { workspace = true, features = ["tui"] }
+tokio = { workspace = true }
+
+[dev-dependencies]
+quench-test = { workspace = true }
+
+[lints]
+workspace = true

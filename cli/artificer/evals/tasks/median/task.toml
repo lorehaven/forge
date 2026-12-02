@@ -1,0 +1,4 @@
+id = "median"
+kind = "lib"
+seed = true
+prompt = """The `median` function in the existing `median` library crate is wrong: it gives incorrect results for slices of even length and for slices that are not sorted. Fix it so that it returns the true median (the middle value of the sorted data, or the mean of the two middle values for an even count) without modifying the input slice, and make it ignore NaN values (a slice with no non-NaN values has no median). Also add `pub fn variance(values: &[f64]) -> Option<f64>`, the population variance (mean of squared deviations from the mean), None for an empty slice. Keep the public API of `mean` and `median` unchanged and keep the existing tests working."""

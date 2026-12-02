@@ -18,6 +18,7 @@ One section per tool: commands, flags, configuration, interactive modes and reci
 | [pulley](pulley/index.md) | `pulley` | rsync-backed sync jobs: REPL, one-shot, daemon, background service. |
 | [gauge-cli](gauge-cli/index.md) | `gauge` | Full-screen terminal monitor of the hosts Gauge watches: meters, alerts, storage; refreshes every 5 s, keyboard only. |
 | [toolbox](toolbox/index.md) | `forge-toolbox` | Terminal table to install and update the tools above from the registry. |
+| [artificer](artificer/index.md) | `artificer` | Coding assistant on local models: chat in a directory with saved conversations and notes, or plan, test, code and review a whole Rust project. |
 | [loupe](loupe/index.md) | `loupe` | Markdown files and documentation books in the terminal: pager, links, search, book navigation, `--check`, typeset formulas. |
 
 Shared behaviour: the interactive modes of riveter, foreman and pulley use the `quench-cli` line editor (in-memory history, no completion); status lines use `quench-cli`'s coloured `label message` format.

@@ -1,0 +1,639 @@
+[
+  {
+    "name": "#3",
+    "accept": true,
+    "task": "A library crate named `matrix` with `pub struct Matrix` holding an f64 matrix.\n`pub fn new(rows: usize, cols: usize, data: Vec<f64>) -> Result<Matrix, String>` takes the data in row-major order and returns Err when rows or cols is 0 or data.len() != rows * cols.\n`pub fn rows(&self) -> usize`, `pub fn cols(&self) -> usize`, `pub fn get(&self, row: usize, col: usize) -> Option<f64>` (None when out of range).\n`pub fn mul(&self, other: &Matrix) -> Result<Matrix, String>` is the matrix product, Err when the inner dimensions differ.\n`pub fn transpose(&self) -> Matrix`.\n`pub fn determinant(&self) -> Result<f64, String>`, Err when the matrix is not square; it must work for any square size (for example by cofactor expansion or Gaussian elimination).\nMatrix must implement Debug and PartialEq. Add unit tests.",
+    "behaviours": [
+      "Let A = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]) and B = Matrix::new(2, 2, vec![5.0, 6.0, 7.0, 8.0]). A.mul(&B) returns Ok(C) where C.get(0,0)==Some(19.0), C.get(0,1)==Some(22.0), C.get(1,0)==Some(43.0), C.get(1,1)==Some(46.0).",
+      "Let A = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]) and B = Matrix::new(3, 2, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]). A.mul(&B) returns Ok(C) where C.rows()==2, C.cols()==2, C.get(0,0)==Some(58.0), C.get(0,1)==Some(64.0), C.get(1,0)==Some(139.0), C.g"
+    ],
+    "path": "tests/s02_implement_matrix_multiplication.rs",
+    "removed": [
+      "assert_eq!(c.get(1,1),Some(46.0))"
+    ],
+    "added": [
+      "assert_eq!(c.get(1,1),Some(50.0))"
+    ],
+    "file": "use matrix::Matrix;\n\n#[test]\nfn mul_2x2_known_values() {\n    let a = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let b = Matrix::new(2, 2, vec![5.0, 6.0, 7.0, 8.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 2);\n    assert_eq!(c.cols(), 2);\n    assert_eq!(c.get(0, 0), Some(19.0));\n    assert_eq!(c.get(0, 1), Some(22.0));\n    assert_eq!(c.get(1, 0), Some(43.0));\n    assert_eq!(c.get(1, 1), Some(50.0));\n}\n\n#[test]\nfn mul_2x3_times_3x2_known_values() {\n    let a = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let b = Matrix::new(3, 2, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 2);\n    assert_eq!(c.cols(), 2);\n    assert_eq!(c.get(0, 0), Some(58.0));\n    assert_eq!(c.get(0, 1), Some(64.0));\n    assert_eq!(c.get(1, 0), Some(139.0));\n    assert_eq!(c.get(1, 1), Some(154.0));\n}\n\n#[test]\nfn mul_3x2_times_2x3_known_values() {\n    let a = Matrix::new(3, 2, vec![1.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();\n    let b = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 3);\n    assert_eq!(c.cols(), 3);\n    assert_eq!(c.get(0, 0), Some(1.0));\n    assert_eq!(c.get(0, 1), Some(2.0));\n    assert_eq!(c.get(0, 2), Some(3.0));\n    assert_eq!(c.get(1, 0), Some(4.0));\n    assert_eq!(c.get(1, 1), Some(5.0));\n    assert_eq!(c.get(1, 2), Some(6.0));\n    assert_eq!(c.get(2, 0), Some(5.0));\n    assert_eq!(c.get(2, 1), Some(7.0));\n    assert_eq!(c.get(2, 2), Some(9.0));\n}\n\n#[test]\nfn mul_dimension_mismatch_returns_err() {\n    let a = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let b = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let result = a.mul(&b);\n    assert!(result.is_err());\n}\n\n#[test]\nfn mul_1x1_product() {\n    let a = Matrix::new(1, 1, vec![3.0]).unwrap();\n    let b = Matrix::new(1, 1, vec![4.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 1);\n    assert_eq!(c.cols(), 1);\n    assert_eq!(c.get(0, 0), Some(12.0));\n}\n\n#[test]\nfn mul_identity_matrix() {\n    let a = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let i = Matrix::new(2, 2, vec![1.0, 0.0, 0.0, 1.0]).unwrap();\n    let c = a.mul(&i).unwrap();\n    assert_eq!(c.get(0, 0), Some(1.0));\n    assert_eq!(c.get(0, 1), Some(2.0));\n    assert_eq!(c.get(1, 0), Some(3.0));\n    assert_eq!(c.get(1, 1), Some(4.0));\n}\n\n#[test]\nfn mul_3x2_times_2x3() {\n    let a = Matrix::new(3, 2, vec![1.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();\n    let b = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 3);\n    assert_eq!(c.cols(), 3);\n    assert_eq!(c.get(0, 0), Some(1.0));\n    assert_eq!(c.get(0, 1), Some(2.0));\n    assert_eq!(c.get(0, 2), Some(3.0));\n    assert_eq!(c.get(1, 0), Some(4.0));\n    assert_eq!(c.get(1, 1), Some(5.0));\n    assert_eq!(c.get(1, 2), Some(6.0));\n    assert_eq!(c.get(2, 0), Some(5.0));\n    assert_eq!(c.get(2, 1), Some(7.0));\n    assert_eq!(c.get(2, 2), Some(9.0));\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "#15",
+    "accept": true,
+    "task": "A library crate named `matrix` with `pub struct Matrix` holding an f64 matrix.\n`pub fn new(rows: usize, cols: usize, data: Vec<f64>) -> Result<Matrix, String>` takes the data in row-major order and returns Err when rows or cols is 0 or data.len() != rows * cols.\n`pub fn rows(&self) -> usize`, `pub fn cols(&self) -> usize`, `pub fn get(&self, row: usize, col: usize) -> Option<f64>` (None when out of range).\n`pub fn mul(&self, other: &Matrix) -> Result<Matrix, String>` is the matrix product, Err when the inner dimensions differ.\n`pub fn transpose(&self) -> Matrix`.\n`pub fn determinant(&self) -> Result<f64, String>`, Err when the matrix is not square; it must work for any square size (for example by cofactor expansion or Gaussian elimination).\nMatrix must implement Debug and PartialEq. Add unit tests.",
+    "behaviours": [
+      "Let A = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]) and B = Matrix::new(2, 2, vec![5.0, 6.0, 7.0, 8.0]). A.mul(B) returns Ok with a matrix whose get(0,0) is Some(19.0), get(0,1) is Some(22.0), get(1,0) is Some(43.0), get(1,1) is Some(46.0).",
+      "Let A = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]) and B = Matrix::new(3, 2, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]). A.mul(B) returns Ok with a 2x2 matrix whose get(0,0) is Some(58.0), get(0,1) is Some(64.0), get(1,0) is Some(139.0), get(1,1) isSome"
+    ],
+    "path": "tests/s02_implement_matrix_mul.rs",
+    "removed": [
+      "assert_eq!(c.get(1,1),Some(46.0))"
+    ],
+    "added": [
+      "assert_eq!(c.get(1,1),Some(50.0))"
+    ],
+    "file": "use matrix::Matrix;\n\n#[test]\nfn test_mul_2x2() {\n    let a = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let b = Matrix::new(2, 2, vec![5.0, 6.0, 7.0, 8.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 2);\n    assert_eq!(c.cols(), 2);\n    assert_eq!(c.get(0, 0), Some(19.0));\n    assert_eq!(c.get(0, 1), Some(22.0));\n    assert_eq!(c.get(1, 0), Some(43.0));\n    assert_eq!(c.get(1, 1), Some(50.0));\n}\n\n#[test]\nfn test_mul_2x3_by_3x2() {\n    let a = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let b = Matrix::new(3, 2, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 2);\n    assert_eq!(c.cols(), 2);\n    assert_eq!(c.get(0, 0), Some(58.0));\n    assert_eq!(c.get(0, 1), Some(64.0));\n    assert_eq!(c.get(1, 0), Some(139.0));\n    assert_eq!(c.get(1, 1), Some(154.0));\n}\n\n#[test]\nfn test_mul_inner_dimensions_mismatch() {\n    let a = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let b = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    assert!(a.mul(&b).is_err());\n}\n\n#[test]\nfn test_mul_identity() {\n    let a = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let identity = Matrix::new(2, 2, vec![1.0, 0.0, 0.0, 1.0]).unwrap();\n    let c = a.mul(&identity).unwrap();\n    assert_eq!(c.get(0, 0), Some(1.0));\n    assert_eq!(c.get(0, 1), Some(2.0));\n    assert_eq!(c.get(1, 0), Some(3.0));\n    assert_eq!(c.get(1, 1), Some(4.0));\n}\n\n#[test]\nfn test_mul_1x1() {\n    let a = Matrix::new(1, 1, vec![3.0]).unwrap();\n    let b = Matrix::new(1, 1, vec![4.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.get(0, 0), Some(12.0));\n}\n\n#[test]\nfn test_mul_1x2_by_2x1() {\n    let a = Matrix::new(1, 2, vec![1.0, 2.0]).unwrap();\n    let b = Matrix::new(2, 1, vec![3.0, 4.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 1);\n    assert_eq!(c.cols(), 1);\n    assert_eq!(c.get(0, 0), Some(11.0));\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "#21",
+    "accept": true,
+    "task": "A library crate named `lru` with a generic least-recently-used cache `pub struct LruCache<K, V>` (K: std::hash::Hash + Eq + Clone).\n`pub fn new(capacity: usize) -> Self`; `pub fn put(&mut self, key: K, value: V)`; `pub fn get(&mut self, key: &K) -> Option<&V>`; `pub fn len(&self) -> usize`; `pub fn is_empty(&self) -> bool`.\nIt holds at most `capacity` entries. put inserts or updates a key and makes it the most recently used; when an insert would exceed the capacity, the least recently used entry is evicted. get returns the value and makes the key the most recently used. A capacity of 0 stores nothing.\nAdd unit tests.",
+    "behaviours": [
+      "After new(3), put(\"a\", 1) stores the entry: len() == 1, is_empty() == false, and get(\"a\") returns Some(&1).",
+      "After new(3), put(\"a\", 1) then put(\"a\", 2) updates the value: len() == 1 and get(\"a\") returns Some(&2).",
+      "After new(3), put(\"a\", 1) then put(\"b\", 2) stores both: len() == 2, get(\"a\") returns Some(&1), get(\"b\") returns Some(&2).",
+      "After new(3), put(\"a\", 1), put(\"b\", 2), put(\"c\", 3), then put(\"d\", 4) evicts \"a\" (the least recently used): len() == 3, get(\"a\") returns None, get(\"b\") returns Some(&2), get(\"c\") returns Some(&3), get(\"d\") returns Some(&4).",
+      "After new(2), put(\"a\", 1), put(\"b\", 2), then get(\"a\") makes \"a\" most recently used; then put(\"c\", 3) evicts \"b\": len() == 2, get(\"a\") returns Some(&1), get(\"b\") returns None, get(\"c\") returns Some(&3).",
+      "After new(2), put(\"a\", 1), put(\"b\", 2), then put(\"a\", 99) updates \"a\" and makes it most recently used; then put(\"c\", 3) evicts \"b\": len() == 2, get(\"a\") returns Some(&99), get(\"b\") returns None, get(\"c\") returns Some(&3).",
+      "After new(0), put(\"a\", 1) does nothing: len() == 0, is_empty() == true, get(\"a\") returns None."
+    ],
+    "path": "tests/s02_implement_put_with_insert_update.rs",
+    "removed": [
+      "assert_eq!(cache.get(\"a\"),Some(&1))",
+      "assert_eq!(cache.get(\"a\"),Some(&2))",
+      "assert_eq!(cache.get(\"a\"),Some(&1))",
+      "assert_eq!(cache.get(\"b\"),Some(&2))",
+      "assert_eq!(cache.get(\"a\"),None)",
+      "assert_eq!(cache.get(\"b\"),Some(&2))",
+      "assert_eq!(cache.get(\"c\"),Some(&3))",
+      "assert_eq!(cache.get(\"d\"),Some(&4))",
+      "assert_eq!(cache.get(\"a\"),Some(&1))",
+      "assert_eq!(cache.get(\"a\"),Some(&1))",
+      "assert_eq!(cache.get(\"b\"),None)",
+      "assert_eq!(cache.get(\"c\"),Some(&3))",
+      "assert_eq!(cache.get(\"a\"),Some(&99))",
+      "assert_eq!(cache.get(\"b\"),None)",
+      "assert_eq!(cache.get(\"c\"),Some(&3))",
+      "assert_eq!(cache.get(\"a\"),None)",
+      "assert_eq!(cache.get(\"a\"),None)",
+      "assert_eq!(cache.get(\"b\"),Some(&2))"
+    ],
+    "added": [
+      "assert_eq!(cache.get(&\"a\"),Some(&1))",
+      "assert_eq!(cache.get(&\"a\"),Some(&2))",
+      "assert_eq!(cache.get(&\"a\"),Some(&1))",
+      "assert_eq!(cache.get(&\"b\"),Some(&2))",
+      "assert_eq!(cache.get(&\"a\"),None)",
+      "assert_eq!(cache.get(&\"b\"),Some(&2))",
+      "assert_eq!(cache.get(&\"c\"),Some(&3))",
+      "assert_eq!(cache.get(&\"d\"),Some(&4))",
+      "assert_eq!(cache.get(&\"a\"),Some(&1))",
+      "assert_eq!(cache.get(&\"a\"),Some(&1))",
+      "assert_eq!(cache.get(&\"b\"),None)",
+      "assert_eq!(cache.get(&\"c\"),Some(&3))",
+      "assert_eq!(cache.get(&\"a\"),Some(&99))",
+      "assert_eq!(cache.get(&\"b\"),None)",
+      "assert_eq!(cache.get(&\"c\"),Some(&3))",
+      "assert_eq!(cache.get(&\"a\"),None)",
+      "assert_eq!(cache.get(&\"a\"),None)",
+      "assert_eq!(cache.get(&\"b\"),Some(&2))"
+    ],
+    "file": "use lru::LruCache;\n\n#[test]\nfn put_single_entry() {\n    let mut cache: LruCache<&str, i32> = LruCache::new(3);\n    cache.put(\"a\", 1);\n    assert_eq!(cache.len(), 1);\n    assert!(!cache.is_empty());\n    assert_eq!(cache.get(&\"a\"), Some(&1));\n}\n\n#[test]\nfn put_updates_existing_key() {\n    let mut cache: LruCache<&str, i32> = LruCache::new(3);\n    cache.put(\"a\", 1);\n    cache.put(\"a\", 2);\n    assert_eq!(cache.len(), 1);\n    assert_eq!(cache.get(&\"a\"), Some(&2));\n}\n\n#[test]\nfn put_two_distinct_keys() {\n    let mut cache: LruCache<&str, i32> = LruCache::new(3);\n    cache.put(\"a\", 1);\n    cache.put(\"b\", 2);\n    assert_eq!(cache.len(), 2);\n    assert_eq!(cache.get(&\"a\"), Some(&1));\n    assert_eq!(cache.get(&\"b\"), Some(&2));\n}\n\n#[test]\nfn put_evicts_least_recently_used_when_full() {\n    let mut cache: LruCache<&str, i32> = LruCache::new(3);\n    cache.put(\"a\", 1);\n    cache.put(\"b\", 2);\n    cache.put(\"c\", 3);\n    cache.put(\"d\", 4);\n    assert_eq!(cache.len(), 3);\n    assert_eq!(cache.get(&\"a\"), None);\n    assert_eq!(cache.get(&\"b\"), Some(&2));\n    assert_eq!(cache.get(&\"c\"), Some(&3));\n    assert_eq!(cache.get(&\"d\"), Some(&4));\n}\n\n#[test]\nfn get_makes_key_most_recently_used_affecting_eviction() {\n    let mut cache: LruCache<&str, i32> = LruCache::new(2);\n    cache.put(\"a\", 1);\n    cache.put(\"b\", 2);\n    assert_eq!(cache.get(&\"a\"), Some(&1));\n    cache.put(\"c\", 3);\n    assert_eq!(cache.len(), 2);\n    assert_eq!(cache.get(&\"a\"), Some(&1));\n    assert_eq!(cache.get(&\"b\"), None);\n    assert_eq!(cache.get(&\"c\"), Some(&3));\n}\n\n#[test]\nfn put_update_makes_key_most_recently_used_affecting_eviction() {\n    let mut cache: LruCache<&str, i32> = LruCache::new(2);\n    cache.put(\"a\", 1);\n    cache.put(\"b\", 2);\n    cache.put(\"a\", 99);\n    cache.put(\"c\", 3);\n    assert_eq!(cache.len(), 2);\n    assert_eq!(cache.get(&\"a\"), Some(&99));\n    assert_eq!(cache.get(&\"b\"), None);\n    assert_eq!(cache.get(&\"c\"), Some(&3));\n}\n\n#[test]\nfn put_with_zero_capacity_stores_nothing() {\n    let mut cache: LruCache<&str, i32> = LruCache::new(0);\n    cache.put(\"a\", 1);\n    assert_eq!(cache.len(), 0);\n    assert!(cache.is_empty());\n    assert_eq!(cache.get(&\"a\"), None);\n}\n\n#[test]\nfn put_with_capacity_one_evicts_previous() {\n    let mut cache: LruCache<&str, i32> = LruCache::new(1);\n    cache.put(\"a\", 1);\n    cache.put(\"b\", 2);\n    assert_eq!(cache.len(), 1);\n    assert_eq!(cache.get(&\"a\"), None);\n    assert_eq!(cache.get(&\"b\"), Some(&2));\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "#30",
+    "accept": true,
+    "task": "Extend the existing `inventory` library crate with three methods on Inventory:\n1. `pub fn total_items(&self) -> u32`: the sum of all quantities.\n2. `pub fn low_stock(&self, threshold: u32) -> Vec<String>`: the names whose quantity is strictly below threshold, sorted alphabetically. Items whose quantity dropped to 0 are still listed; names never added are not.\n3. `pub fn rename(&mut self, old: &str, new: &str) -> Result<(), String>`: move the stock of `old` to `new`. Err if `old` is not in the inventory or if `new` is already in it; on error nothing changes.\nItems whose quantity drops to 0 must stay in the inventory (low_stock relies on that).\nKeep the existing behaviour and tests working.",
+    "behaviours": [
+      "An empty Inventory returns 0 from total_items.",
+      "After adding \"bolt\" with quantity 5 and \"nut\" with quantity 3, total_items returns 8.",
+      "After adding \"bolt\" with quantity 5, then adding \"bolt\" again with quantity 2, total_items returns 7.",
+      "After adding \"bolt\" with quantity 5 and removing 3 units of \"bolt\", total_items returns 2."
+    ],
+    "path": "tests/s01_add_total_items_method.rs",
+    "removed": [
+      "assert_eq!(inv.quantity(\"bolt\"),5)",
+      "assert_eq!(inv.quantity(\"nut\"),3)"
+    ],
+    "added": [
+      "assert_eq!(inv.qty(\"bolt\"),5)",
+      "assert_eq!(inv.qty(\"nut\"),3)"
+    ],
+    "file": "use inventory::Inventory;\n\n#[test]\nfn empty_inventory_total_items_is_zero() {\n    let inv = Inventory::new();\n    assert_eq!(inv.total_items(), 0);\n}\n\n#[test]\nfn two_distinct_items_total_items_is_sum() {\n    let mut inv = Inventory::new();\n    inv.add(\"bolt\", 5);\n    inv.add(\"nut\", 3);\n    assert_eq!(inv.total_items(), 8);\n}\n\n#[test]\nfn adding_same_item_twice_accumulates() {\n    let mut inv = Inventory::new();\n    inv.add(\"bolt\", 5);\n    inv.add(\"bolt\", 2);\n    assert_eq!(inv.total_items(), 7);\n}\n\n#[test]\nfn removing_units_decreases_total() {\n    let mut inv = Inventory::new();\n    inv.add(\"bolt\", 5);\n    inv.remove(\"bolt\", 3);\n    assert_eq!(inv.total_items(), 2);\n}\n\n#[test]\nfn total_items_does_not_mutate_inventory() {\n    let mut inv = Inventory::new();\n    inv.add(\"bolt\", 5);\n    inv.add(\"nut\", 3);\n    let t1 = inv.total_items();\n    let t2 = inv.total_items();\n    assert_eq!(t1, 8);\n    assert_eq!(t2, 8);\n    assert_eq!(inv.qty(\"bolt\"), 5);\n    assert_eq!(inv.qty(\"nut\"), 3);\n}\n\n#[test]\nfn removing_all_units_leaves_zero_total() {\n    let mut inv = Inventory::new();\n    inv.add(\"bolt\", 5);\n    inv.remove(\"bolt\", 5);\n    assert_eq!(inv.total_items(), 0);\n}\n\n#[test]\nfn multiple_items_with_various_quantities() {\n    let mut inv = Inventory::new();\n    inv.add(\"a\", 1);\n    inv.add(\"b\", 2);\n    inv.add(\"c\", 3);\n    inv.add(\"d\", 4);\n    assert_eq!(inv.total_items(), 10);\n}\n\n#[test]\nfn remove_more_than_available_clamps_to_zero() {\n    let mut inv = Inventory::new();\n    inv.add(\"bolt\", 3);\n    inv.remove(\"bolt\", 10);\n    assert_eq!(inv.total_items(), 0);\n}\n",
+    "existing": "src/lib.rs:\n```rust\n//! A tiny stock keeper.\n\nuse std::collections::HashMap;\n\n#[derive(Debug, Default)]\npub struct Inventory {\n    items: HashMap<String, u32>,\n}\n\nimpl Inventory {\n    pub fn new() -> Self {\n        Self::default()\n    }\n\n    /// Add `qty` units of `name`.\n    pub fn add(&mut self, name: &str, qty: u32) {\n        *self.items.entry(name.to_string()).or_insert(0) += qty;\n    }\n\n    /// Remove `qty` units of `name`; fails when there is not enough stock.\n    pub fn remove(&mut self, name: &str, qty: u32) -> Result<(), String> {\n        let have = self.qty(name);\n        if have < qty {\n            return Err(format!(\"not enough {name}: have {have}, need {qty}\"));\n        }\n        self.items.insert(name.to_string(), have - qty);\n        Ok(())\n    }\n\n    /// Units in stock (0 for unknown items).\n    pub fn qty(&self, name: &str) -> u32 {\n        self.items.get(name).copied().unwrap_or(0)\n    }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn add_remove_qty() {\n        let mut inv = Inventory::new();\n        inv.add(\"bolt\", 5);\n        inv.add(\"bolt\", 2);\n        assert_eq!(inv.qty(\"bolt\"), 7);\n        assert!(inv.remove(\"bolt\", 3).is_ok());\n        assert!(inv.remove(\"bolt\", 10).is_err());\n        assert_eq!(inv.qty(\"nut\"), 0);\n    }\n}\n\n```\n"
+  },
+  {
+    "name": "#40",
+    "accept": true,
+    "task": "A library crate named `tinycsv` for reading CSV text and summarising a column.\n`pub fn parse(text: &str) -> Result<Vec<Vec<String>>, String>`: records are separated by \"\n\" (a \"\r\n\" ending is accepted and the \"\r\" is dropped); fields by ','. A field may be wrapped in double quotes; a quoted field may contain commas and newlines, and \"\" inside it stands for one literal quote. A double quote in the middle of an unquoted field is an error, as is a quoted field that is not closed, and so is any character after the closing quote other than ',' or the end of the record. Empty input gives an empty Vec; a final newline does not add an empty record; an empty line in the middle is a record with one empty field.\n`pub struct Stats { pub count: usize, pub min: f64, pub max: f64, pub mean: f64 }` (derive Debug, Clone, PartialEq).\n`pub fn column_stats(rows: &[Vec<String>], col: usize) -> Option<Stats>`: statistics over the cells of column `col` that parse as f64 (rows without that column and cells that are not numbers are skipped, so a header row is ignored); None when there is no numeric cell.\nAdd unit tests.",
+    "behaviours": [
+      "parse(\"a,b\\nc,d\") == Ok(vec![vec![\"a\", \"b\"], vec![\"c\", \"d\"]])",
+      "parse(\"a,b\\r\\nc,d\") == Ok(vec![vec![\"a\", \"b\"], vec![\"c\", \"d\"]])",
+      "parse(\"a,b\") == Ok(vec![vec![\"a\", \"b\"]])",
+      "parse(\"a,b,\\nc,d\") == Ok(vec![vec![\"a\", \"b\", \"\"], vec![\"c\", \"d\"]])",
+      "parse(\"a,b\\n\") == Ok(vec![vec![\"a\", \"b\"]])",
+      "parse(\"\") == Ok(vec![])",
+      "parse(\"a,b\\n\\nc,d\") == Ok(vec![vec![\"a\", \"b\"], vec![\"\"], vec![\"c\", \"d\"]])",
+      "parse(\"a,b\\r\\n\") == Ok(vec![vec![\"a\", \"b\"]])",
+      "parse(\"a,b\\r\\n\\r\\nc,d\") == Ok(vec![vec![\"a\", \"b\"], vec![\"\"], vec![\"c\", \"d\"]])",
+      "parse(\"\\\"a,b\\\",c\") == Ok(vec![vec![\"a,b\", \"c\"]])"
+    ],
+    "path": "tests/s01_implement_csv_parser.rs",
+    "removed": [
+      "assert_eq!(parse(\"a,b\\nc,d\"),Ok(vec![vec![\"a\",\"b\"],vec![\"c\",\"d\"]]))",
+      "assert_eq!(parse(\"a,b\\r\\nc,d\"),Ok(vec![vec![\"a\",\"b\"],vec![\"c\",\"d\"]]))",
+      "assert_eq!(parse(\"a,b\"),Ok(vec![vec![\"a\",\"b\"]]))",
+      "assert_eq!(parse(\"a,b,\\nc,d\"),Ok(vec![vec![\"a\",\"b\",\"\"],vec![\"c\",\"d\"]]))",
+      "assert_eq!(parse(\"a,b\\n\"),Ok(vec![vec![\"a\",\"b\"]]))",
+      "assert_eq!(parse(\"\"),Ok(vec![]))",
+      "assert_eq!(parse(\"a,b\\n\\nc,d\"),Ok(vec![vec![\"a\",\"b\"],vec![\"\"],vec![\"c\",\"d\"]]))",
+      "assert_eq!(parse(\"a,b\\r\\n\"),Ok(vec![vec![\"a\",\"b\"]]))",
+      "assert_eq!(parse(\"a,b\\r\\n\\r\\nc,d\"),Ok(vec![vec![\"a\",\"b\"],vec![\"\"],vec![\"c\",\"d\"]]))",
+      "assert_eq!(parse(\"\\\"a,b\\\",c\"),Ok(vec![vec![\"a,b\",\"c\"]]))",
+      "assert_eq!(parse(\"\\\"a\\nb\\\",c\"),Ok(vec![vec![\"a\\nb\",\"c\"]]))",
+      "assert_eq!(parse(\"\\\"a\\\"\\\"b\\\",c\"),Ok(vec![vec![\"a\\\"b\",\"c\"]]))"
+    ],
+    "added": [
+      "assert_eq!(parse(\"a,b\\nc,d\"),Ok(vec![vec![\"a\".to_string(),\"b\".to_string()],vec![\"c\".to_string(),\"d\".to_string()],]))",
+      "assert_eq!(parse(\"a,b\\r\\nc,d\"),Ok(vec![vec![\"a\".to_string(),\"b\".to_string()],vec![\"c\".to_string(),\"d\".to_string()],]))",
+      "assert_eq!(parse(\"a,b\"),Ok(vec![vec![\"a\".to_string(),\"b\".to_string()]]))",
+      "assert_eq!(parse(\"a,b,\\nc,d\"),Ok(vec![vec![\"a\".to_string(),\"b\".to_string(),String::new()],vec![\"c\".to_string(),\"d\".to_string()],]))",
+      "assert_eq!(parse(\"a,b\\n\"),Ok(vec![vec![\"a\".to_string(),\"b\".to_string()]]))",
+      "assert_eq!(parse(\"\"),Ok(Vec::new()))",
+      "assert_eq!(parse(\"a,b\\n\\nc,d\"),Ok(vec![vec![\"a\".to_string(),\"b\".to_string()],vec![String::new()],vec![\"c\".to_string(),\"d\".to_string()],]))",
+      "assert_eq!(parse(\"a,b\\r\\n\"),Ok(vec![vec![\"a\".to_string(),\"b\".to_string()]]))",
+      "assert_eq!(parse(\"a,b\\r\\n\\r\\nc,d\"),Ok(vec![vec![\"a\".to_string(),\"b\".to_string()],vec![String::new()],vec![\"c\".to_string(),\"d\".to_string()],]))",
+      "assert_eq!(parse(\"\\\"a,b\\\",c\"),Ok(vec![vec![\"a,b\".to_string(),\"c\".to_string()]]))",
+      "assert_eq!(parse(\"\\\"a\\nb\\\",c\"),Ok(vec![vec![\"a\\nb\".to_string(),\"c\".to_string()]]))",
+      "assert_eq!(parse(\"\\\"a\\\"\\\"b\\\",c\"),Ok(vec![vec![\"a\\\"b\".to_string(),\"c\".to_string()]]))"
+    ],
+    "file": "use tinycsv::parse;\n\n#[test]\nfn simple_two_records() {\n    assert_eq!(\n        parse(\"a,b\\nc,d\"),\n        Ok(vec![\n            vec![\"a\".to_string(), \"b\".to_string()],\n            vec![\"c\".to_string(), \"d\".to_string()],\n        ])\n    );\n}\n\n#[test]\nfn crlf_line_endings() {\n    assert_eq!(\n        parse(\"a,b\\r\\nc,d\"),\n        Ok(vec![\n            vec![\"a\".to_string(), \"b\".to_string()],\n            vec![\"c\".to_string(), \"d\".to_string()],\n        ])\n    );\n}\n\n#[test]\nfn single_record_no_newline() {\n    assert_eq!(\n        parse(\"a,b\"),\n        Ok(vec![vec![\"a\".to_string(), \"b\".to_string()]])\n    );\n}\n\n#[test]\nfn trailing_comma_empty_field() {\n    assert_eq!(\n        parse(\"a,b,\\nc,d\"),\n        Ok(vec![\n            vec![\"a\".to_string(), \"b\".to_string(), String::new()],\n            vec![\"c\".to_string(), \"d\".to_string()],\n        ])\n    );\n}\n\n#[test]\nfn trailing_newline_no_empty_record() {\n    assert_eq!(\n        parse(\"a,b\\n\"),\n        Ok(vec![vec![\"a\".to_string(), \"b\".to_string()]])\n    );\n}\n\n#[test]\nfn empty_input() {\n    assert_eq!(parse(\"\"), Ok(Vec::new()));\n}\n\n#[test]\nfn empty_line_middle() {\n    assert_eq!(\n        parse(\"a,b\\n\\nc,d\"),\n        Ok(vec![\n            vec![\"a\".to_string(), \"b\".to_string()],\n            vec![String::new()],\n            vec![\"c\".to_string(), \"d\".to_string()],\n        ])\n    );\n}\n\n#[test]\nfn crlf_trailing_newline() {\n    assert_eq!(\n        parse(\"a,b\\r\\n\"),\n        Ok(vec![vec![\"a\".to_string(), \"b\".to_string()]])\n    );\n}\n\n#[test]\nfn crlf_empty_line_middle() {\n    assert_eq!(\n        parse(\"a,b\\r\\n\\r\\nc,d\"),\n        Ok(vec![\n            vec![\"a\".to_string(), \"b\".to_string()],\n            vec![String::new()],\n            vec![\"c\".to_string(), \"d\".to_string()],\n        ])\n    );\n}\n\n#[test]\nfn quoted_field_with_comma() {\n    assert_eq!(\n        parse(\"\\\"a,b\\\",c\"),\n        Ok(vec![vec![\"a,b\".to_string(), \"c\".to_string()]])\n    );\n}\n\n#[test]\nfn quoted_field_with_newline() {\n    assert_eq!(\n        parse(\"\\\"a\\nb\\\",c\"),\n        Ok(vec![vec![\"a\\nb\".to_string(), \"c\".to_string()]])\n    );\n}\n\n#[test]\nfn quoted_field_with_escaped_quote() {\n    assert_eq!(\n        parse(\"\\\"a\\\"\\\"b\\\",c\"),\n        Ok(vec![vec![\"a\\\"b\".to_string(), \"c\".to_string()]])\n    );\n}\n\n#[test]\nfn unquoted_quote_in_middle_is_error() {\n    assert!(parse(\"a\\\"b,c\").is_err());\n}\n\n#[test]\nfn unclosed_quoted_field_is_error() {\n    assert!(parse(\"\\\"a,b\").is_err());\n}\n\n#[test]\nfn char_after_closing_quote_is_error() {\n    assert!(parse(\"\\\"a\\\"x,c\").is_err());\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "#66",
+    "accept": true,
+    "task": "A library crate named `fizzbuzz` with two public functions:\n`pub fn fizzbuzz(n: u32) -> String` returns \"FizzBuzz\" when n is a multiple of 15, \"Fizz\" when it is a multiple of 3, \"Buzz\" when it is a multiple of 5, and otherwise n written in decimal.\n`pub fn fizzbuzz_up_to(n: u32) -> Vec<String>` returns fizzbuzz(i) for every i from 1 to n inclusive (empty for n = 0).\nAdd unit tests.",
+    "behaviours": [
+      "fizzbuzz_up_to(0) returns an empty Vec<String> (no elements)",
+      "fizzbuzz_up_to(1) returns vec![\"1\"] (fizzbuzz(1) is \"1\")",
+      "fizzbuzz_up_to(5) returns vec![\"1\", \"2\", \"3\", \"4\", \"5\"] (fizzbuzz(1)=\"1\", fizzbuzz(2)=\"2\", fizzbuzz(3)=\"3\", fizzbuzz(4)=\"4\", fizzbuzz(5)=\"5\")",
+      "fizzbuzz_up_to(15) returns vec![\"1\", \"2\", \"Fizz\", \"4\", \"Buzz\", \"6\", \"7\", \"8\", \"Fizz\", \"10\", \"11\", \"12\", \"Fizz\", \"14\", \"FizzBuzz\"] (fizzbuzz(i) for i from 1 to 15 inclusive)",
+      "fizzbuzz_up_to(3) returns vec![\"1\", \"2\", \"Fizz\"] (fizzbuzz(1)=\"1\", fizzbuzz(2)=\"2\", fizzbuzz(3)=\"Fizz\")"
+    ],
+    "path": "tests/s02_implement_fizzbuzz_up_to_n.rs",
+    "removed": [
+      "assert_eq!(v,vec![\"1\".to_string(),\"2\".to_string(),\"3\".to_string(),\"4\".to_string(),\"5\".to_string()])",
+      "assert_eq!(v,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string(),\"6\".to_string(),\"7\".to_string(),\"8\".to_string(),\"Fizz\".to_string(),\"10\".to_string(),\"11\".to_string(),\"12\".to_string(),\"Fizz\".to_string(),\"14\".to_string(),\"FizzBuzz\".to_string()])",
+      "assert_eq!(v.last().unwrap(),\"10\")"
+    ],
+    "added": [
+      "assert_eq!(v,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string()])",
+      "assert_eq!(v,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string(),\"Fizz\".to_string(),\"7\".to_string(),\"8\".to_string(),\"Fizz\".to_string(),\"Buzz\".to_string(),\"11\".to_string(),\"Fizz\".to_string(),\"13\".to_string(),\"14\".to_string(),\"FizzBuzz\".to_string()])",
+      "assert_eq!(v.last().unwrap(),\"Buzz\")"
+    ],
+    "file": "use fizzbuzz::{fizzbuzz, fizzbuzz_up_to};\n\n#[test]\nfn empty_for_zero() {\n    let v = fizzbuzz_up_to(0);\n    assert!(v.is_empty());\n}\n\n#[test]\nfn single_element() {\n    let v = fizzbuzz_up_to(1);\n    assert_eq!(v, vec![\"1\".to_string()]);\n}\n\n#[test]\nfn up_to_three() {\n    let v = fizzbuzz_up_to(3);\n    assert_eq!(v, vec![\"1\".to_string(), \"2\".to_string(), \"Fizz\".to_string()]);\n}\n\n#[test]\nfn up_to_five() {\n    let v = fizzbuzz_up_to(5);\n    assert_eq!(\n        v,\n        vec![\n            \"1\".to_string(),\n            \"2\".to_string(),\n            \"Fizz\".to_string(),\n            \"4\".to_string(),\n            \"Buzz\".to_string()\n        ]\n    );\n}\n\n#[test]\nfn up_to_fifteen() {\n    let v = fizzbuzz_up_to(15);\n    assert_eq!(\n        v,\n        vec![\n            \"1\".to_string(),\n            \"2\".to_string(),\n            \"Fizz\".to_string(),\n            \"4\".to_string(),\n            \"Buzz\".to_string(),\n            \"Fizz\".to_string(),\n            \"7\".to_string(),\n            \"8\".to_string(),\n            \"Fizz\".to_string(),\n            \"Buzz\".to_string(),\n            \"11\".to_string(),\n            \"Fizz\".to_string(),\n            \"13\".to_string(),\n            \"14\".to_string(),\n            \"FizzBuzz\".to_string()\n        ]\n    );\n}\n\n#[test]\nfn length_matches_n() {\n    let n: u32 = 100;\n    let v = fizzbuzz_up_to(n);\n    assert_eq!(v.len(), n as usize);\n}\n\n#[test]\nfn elements_match_fizzbuzz() {\n    let n: u32 = 20;\n    let v = fizzbuzz_up_to(n);\n    for (i, s) in v.iter().enumerate() {\n        assert_eq!(s, &fizzbuzz(i as u32 + 1));\n    }\n}\n\n#[test]\nfn boundary_values() {\n    let v = fizzbuzz_up_to(15);\n    assert_eq!(v[2], \"Fizz\");\n    assert_eq!(v[4], \"Buzz\");\n    assert_eq!(v[14], \"FizzBuzz\");\n}\n\n#[test]\nfn large_input_does_not_panic() {\n    let v = fizzbuzz_up_to(100_000);\n    assert_eq!(v.len(), 100_000);\n}\n\n#[test]\nfn first_and_last_elements() {\n    let v = fizzbuzz_up_to(10);\n    assert_eq!(v.first().unwrap(), \"1\");\n    assert_eq!(v.last().unwrap(), \"Buzz\");\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "#67",
+    "accept": true,
+    "task": "A library crate named `fizzbuzz` with two public functions:\n`pub fn fizzbuzz(n: u32) -> String` returns \"FizzBuzz\" when n is a multiple of 15, \"Fizz\" when it is a multiple of 3, \"Buzz\" when it is a multiple of 5, and otherwise n written in decimal.\n`pub fn fizzbuzz_up_to(n: u32) -> Vec<String>` returns fizzbuzz(i) for every i from 1 to n inclusive (empty for n = 0).\nAdd unit tests.",
+    "behaviours": [
+      "fizzbuzz_up_to(0) returns an empty Vec<String> (no elements)",
+      "fizzbuzz_up_to(1) returns vec![\"1\"] (fizzbuzz(1) is \"1\")",
+      "fizzbuzz_up_to(5) returns vec![\"1\", \"2\", \"3\", \"4\", \"5\"] (fizzbuzz(1)=\"1\", fizzbuzz(2)=\"2\", fizzbuzz(3)=\"3\", fizzbuzz(4)=\"4\", fizzbuzz(5)=\"5\")",
+      "fizzbuzz_up_to(15) returns vec![\"1\", \"2\", \"Fizz\", \"4\", \"Buzz\", \"6\", \"7\", \"8\", \"Fizz\", \"10\", \"11\", \"12\", \"Fizz\", \"14\", \"FizzBuzz\"] (fizzbuzz(i) for i from 1 to 15 inclusive)",
+      "fizzbuzz_up_to(3) returns vec![\"1\", \"2\", \"Fizz\"] (fizzbuzz(1)=\"1\", fizzbuzz(2)=\"2\", fizzbuzz(3)=\"Fizz\")"
+    ],
+    "path": "tests/s02_implement_fizzbuzz_up_to_n.rs",
+    "removed": [
+      "assert_eq!(v,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string(),\"6\".to_string(),\"7\".to_string(),\"8\".to_string(),\"Fizz\".to_string(),\"10\".to_string(),\"11\".to_string(),\"12\".to_string(),\"Fizz\".to_string(),\"14\".to_string(),\"FizzBuzz\".to_string()])"
+    ],
+    "added": [
+      "assert_eq!(v,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string(),\"Fizz\".to_string(),\"7\".to_string(),\"8\".to_string(),\"Fizz\".to_string(),\"Buzz\".to_string(),\"11\".to_string(),\"Fizz\".to_string(),\"13\".to_string(),\"14\".to_string(),\"FizzBuzz\".to_string()])"
+    ],
+    "file": "use fizzbuzz::{fizzbuzz, fizzbuzz_up_to};\n\n#[test]\nfn empty_for_zero() {\n    let v = fizzbuzz_up_to(0);\n    assert!(v.is_empty());\n}\n\n#[test]\nfn single_element() {\n    let v = fizzbuzz_up_to(1);\n    assert_eq!(v, vec![\"1\".to_string()]);\n}\n\n#[test]\nfn up_to_three() {\n    let v = fizzbuzz_up_to(3);\n    assert_eq!(v, vec![\"1\".to_string(), \"2\".to_string(), \"Fizz\".to_string()]);\n}\n\n#[test]\nfn up_to_five() {\n    let v = fizzbuzz_up_to(5);\n    assert_eq!(\n        v,\n        vec![\n            \"1\".to_string(),\n            \"2\".to_string(),\n            \"3\".to_string(),\n            \"4\".to_string(),\n            \"5\".to_string()\n        ]\n    );\n}\n\n#[test]\nfn up_to_fifteen() {\n    let v = fizzbuzz_up_to(15);\n    assert_eq!(\n        v,\n        vec![\n            \"1\".to_string(),\n            \"2\".to_string(),\n            \"Fizz\".to_string(),\n            \"4\".to_string(),\n            \"Buzz\".to_string(),\n            \"Fizz\".to_string(),\n            \"7\".to_string(),\n            \"8\".to_string(),\n            \"Fizz\".to_string(),\n            \"Buzz\".to_string(),\n            \"11\".to_string(),\n            \"Fizz\".to_string(),\n            \"13\".to_string(),\n            \"14\".to_string(),\n            \"FizzBuzz\".to_string()\n        ]\n    );\n}\n\n#[test]\nfn length_matches_n() {\n    let n: u32 = 100;\n    let v = fizzbuzz_up_to(n);\n    assert_eq!(v.len(), n as usize);\n}\n\n#[test]\nfn elements_match_fizzbuzz() {\n    let n: u32 = 20;\n    let v = fizzbuzz_up_to(n);\n    for (i, s) in v.iter().enumerate() {\n        assert_eq!(s, &fizzbuzz(i as u32 + 1));\n    }\n}\n\n#[test]\nfn boundary_values() {\n    let v = fizzbuzz_up_to(15);\n    assert_eq!(v[2], \"Fizz\");\n    assert_eq!(v[4], \"Buzz\");\n    assert_eq!(v[14], \"FizzBuzz\");\n}\n\n#[test]\nfn large_input_does_not_panic() {\n    let v = fizzbuzz_up_to(100_000);\n    assert_eq!(v.len(), 100_000);\n}\n\n#[test]\nfn first_and_last_elements() {\n    let v = fizzbuzz_up_to(10);\n    assert_eq!(v.first().unwrap(), \"1\");\n    assert_eq!(v.last().unwrap(), \"10\");\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "#69",
+    "accept": true,
+    "task": "A library crate named `fizzbuzz` with two public functions:\n`pub fn fizzbuzz(n: u32) -> String` returns \"FizzBuzz\" when n is a multiple of 15, \"Fizz\" when it is a multiple of 3, \"Buzz\" when it is a multiple of 5, and otherwise n written in decimal.\n`pub fn fizzbuzz_up_to(n: u32) -> Vec<String>` returns fizzbuzz(i) for every i from 1 to n inclusive (empty for n = 0).\nAdd unit tests.",
+    "behaviours": [
+      "fizzbuzz_up_to(0) returns an empty Vec<String> with length 0",
+      "fizzbuzz_up_to(1) returns vec![\"1\"]",
+      "fizzbuzz_up_to(5) returns vec![\"1\", \"2\", \"Fizz\", \"4\", \"Buzz\"]",
+      "fizzbuzz_up_to(15) returns vec![\"1\", \"2\", \"Fizz\", \"4\", \"Buzz\", \"6\", \"7\", \"8\", \"Fizz\", \"Buzz\", \"11\", \"Fizz\", \"13\", \"14\", \"FizzBuzz\"]",
+      "fizzbuzz_up_to(10) returns vec![\"1\", \"2\", \"Fizz\", \"4\", \"Buzz\", \"6\", \"7\", \"8\", \"Fizz\", \"Buzz\"]"
+    ],
+    "path": "tests/s03_implement_fizzbuzz_up_to_n.rs",
+    "removed": [
+      "assert_eq!(result,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string(),\"6\".to_string(),\"7\".to_string(),\"8\".to_string(),\"Fizz\".to_string(),\"Buzz\".to_string()])",
+      "assert_eq!(result,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string(),\"6\".to_string(),\"7\".to_string(),\"8\".to_string(),\"Fizz\".to_string(),\"Buzz\".to_string(),\"11\".to_string(),\"Fizz\".to_string(),\"13\".to_string(),\"14\".to_string(),\"FizzBuzz\".to_string()])"
+    ],
+    "added": [
+      "assert_eq!(result,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string(),\"Fizz\".to_string(),\"7\".to_string(),\"8\".to_string(),\"Fizz\".to_string(),\"Buzz\".to_string()])",
+      "assert_eq!(result,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string(),\"Fizz\".to_string(),\"7\".to_string(),\"8\".to_string(),\"Fizz\".to_string(),\"Buzz\".to_string(),\"11\".to_string(),\"Fizz\".to_string(),\"13\".to_string(),\"14\".to_string(),\"FizzBuzz\".to_string()])"
+    ],
+    "file": "use fizzbuzz::{fizzbuzz, fizzbuzz_up_to};\n\n#[test]\nfn empty_for_zero() {\n    let result = fizzbuzz_up_to(0);\n    assert!(result.is_empty());\n}\n\n#[test]\nfn single_element() {\n    let result = fizzbuzz_up_to(1);\n    assert_eq!(result, vec![\"1\".to_string()]);\n}\n\n#[test]\nfn up_to_five() {\n    let result = fizzbuzz_up_to(5);\n    assert_eq!(\n        result,\n        vec![\n            \"1\".to_string(),\n            \"2\".to_string(),\n            \"Fizz\".to_string(),\n            \"4\".to_string(),\n            \"Buzz\".to_string()\n        ]\n    );\n}\n\n#[test]\nfn up_to_ten() {\n    let result = fizzbuzz_up_to(10);\n    assert_eq!(\n        result,\n        vec![\n            \"1\".to_string(),\n            \"2\".to_string(),\n            \"Fizz\".to_string(),\n            \"4\".to_string(),\n            \"Buzz\".to_string(),\n            \"Fizz\".to_string(),\n            \"7\".to_string(),\n            \"8\".to_string(),\n            \"Fizz\".to_string(),\n            \"Buzz\".to_string()\n        ]\n    );\n}\n\n#[test]\nfn up_to_fifteen() {\n    let result = fizzbuzz_up_to(15);\n    assert_eq!(\n        result,\n        vec![\n            \"1\".to_string(),\n            \"2\".to_string(),\n            \"Fizz\".to_string(),\n            \"4\".to_string(),\n            \"Buzz\".to_string(),\n            \"Fizz\".to_string(),\n            \"7\".to_string(),\n            \"8\".to_string(),\n            \"Fizz\".to_string(),\n            \"Buzz\".to_string(),\n            \"11\".to_string(),\n            \"Fizz\".to_string(),\n            \"13\".to_string(),\n            \"14\".to_string(),\n            \"FizzBuzz\".to_string()\n        ]\n    );\n}\n\n#[test]\nfn length_matches_n() {\n    let n: u32 = 100;\n    let result = fizzbuzz_up_to(n);\n    assert_eq!(result.len(), n as usize);\n}\n\n#[test]\nfn each_element_matches_fizzbuzz() {\n    let n: u32 = 20;\n    let result = fizzbuzz_up_to(n);\n    for i in 1..=n {\n        assert_eq!(result[(i - 1) as usize], fizzbuzz(i));\n    }\n}\n\n#[test]\nfn large_value_does_not_panic() {\n    let n: u32 = 10_000;\n    let result = fizzbuzz_up_to(n);\n    assert_eq!(result.len(), n as usize);\n}\n\n#[test]\nfn boundary_multiples() {\n    let result = fizzbuzz_up_to(30);\n    assert_eq!(result[2], \"Fizz\");\n    assert_eq!(result[4], \"Buzz\");\n    assert_eq!(result[14], \"FizzBuzz\");\n    assert_eq!(result[29], \"FizzBuzz\");\n}\n\n#[test]\nfn first_element_is_one() {\n    let result = fizzbuzz_up_to(10);\n    assert_eq!(result[0], \"1\".to_string());\n}\n\n#[test]\nfn last_element_for_n_is_fizzbuzz_of_n() {\n    let n: u32 = 15;\n    let result = fizzbuzz_up_to(n);\n    assert_eq!(result[n as usize - 1], fizzbuzz(n));\n}\n\n#[test]\nfn up_to_two() {\n    let result = fizzbuzz_up_to(2);\n    assert_eq!(result, vec![\"1\".to_string(), \"2\".to_string()]);\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "#71",
+    "accept": true,
+    "task": "A library crate named `lru` with a generic least-recently-used cache `pub struct LruCache<K, V>` (K: std::hash::Hash + Eq + Clone).\n`pub fn new(capacity: usize) -> Self`; `pub fn put(&mut self, key: K, value: V)`; `pub fn get(&mut self, key: &K) -> Option<&V>`; `pub fn len(&self) -> usize`; `pub fn is_empty(&self) -> bool`.\nIt holds at most `capacity` entries. put inserts or updates a key and makes it the most recently used; when an insert would exceed the capacity, the least recently used entry is evicted. get returns the value and makes the key the most recently used. A capacity of 0 stores nothing.\nAdd unit tests.",
+    "behaviours": [
+      "With capacity 2: put(a,1); put(b,2); put(c,3) evicts a (the least recently used), so get(&a) is None, get(&b) is Some(&2), get(&c) is Some(&3), and len() is 2.",
+      "With capacity 2: put(a,1); put(b,2); get(&a) makes a most recently used; put(c,3) then evicts b, so get(&b) is None, get(&a) is Some(&1), get(&c) is Some(&3).",
+      "With capacity 2: put(a,1); put(b,2); put(a,10) updates a and makes it most recently used; put(c,3) evicts b, so get(&b) is None, get(&a) is Some(&10), get(&c) is Some(&3).",
+      "With capacity 1: put(a,1); put(b,2) evicts a, so get(&a) is None and get(&b) is Some(&2)."
+    ],
+    "path": "tests/s02_verify_eviction_and_most_recently.rs",
+    "removed": [
+      "assert_eq!(cache.get(&'c'),None)",
+      "assert_eq!(cache.get(&'b'),Some(&2))",
+      "assert_eq!(cache.get(&'c'),None)"
+    ],
+    "added": [
+      "assert_eq!(cache.get(&'c'),Some(&3))",
+      "assert_eq!(cache.get(&'b'),None)",
+      "assert_eq!(cache.get(&'c'),Some(&3))"
+    ],
+    "file": "use lru::LruCache;\n\n#[test]\nfn evicts_least_recently_used_on_insert() {\n    let mut cache: LruCache<char, i32> = LruCache::new(2);\n    cache.put('a', 1);\n    cache.put('b', 2);\n    cache.put('c', 3);\n\n    assert_eq!(cache.get(&'a'), None);\n    assert_eq!(cache.get(&'b'), Some(&2));\n    assert_eq!(cache.get(&'c'), Some(&3));\n    assert_eq!(cache.len(), 2);\n}\n\n#[test]\nfn get_marks_key_most_recently_used() {\n    let mut cache: LruCache<char, i32> = LruCache::new(2);\n    cache.put('a', 1);\n    cache.put('b', 2);\n    assert_eq!(cache.get(&'a'), Some(&1)); // a becomes most recently used\n    cache.put('c', 3); // evicts b\n\n    assert_eq!(cache.get(&'b'), None);\n    assert_eq!(cache.get(&'a'), Some(&1));\n    assert_eq!(cache.get(&'c'), Some(&3));\n}\n\n#[test]\nfn put_update_marks_key_most_recently_used() {\n    let mut cache: LruCache<char, i32> = LruCache::new(2);\n    cache.put('a', 1);\n    cache.put('b', 2);\n    cache.put('a', 10); // update a, a becomes most recently used\n    cache.put('c', 3); // evicts b\n\n    assert_eq!(cache.get(&'b'), None);\n    assert_eq!(cache.get(&'a'), Some(&10));\n    assert_eq!(cache.get(&'c'), Some(&3));\n}\n\n#[test]\nfn capacity_one_evicts_previous_entry() {\n    let mut cache: LruCache<char, i32> = LruCache::new(1);\n    cache.put('a', 1);\n    cache.put('b', 2);\n\n    assert_eq!(cache.get(&'a'), None);\n    assert_eq!(cache.get(&'b'), Some(&2));\n    assert_eq!(cache.len(), 1);\n}\n\n#[test]\nfn capacity_zero_stores_nothing() {\n    let mut cache: LruCache<char, i32> = LruCache::new(0);\n    cache.put('a', 1);\n    cache.put('b', 2);\n\n    assert_eq!(cache.get(&'a'), None);\n    assert_eq!(cache.get(&'b'), None);\n    assert_eq!(cache.len(), 0);\n    assert!(cache.is_empty());\n}\n\n#[test]\nfn empty_cache_is_empty() {\n    let cache: LruCache<char, i32> = LruCache::new(5);\n    assert!(cache.is_empty());\n    assert_eq!(cache.len(), 0);\n}\n\n#[test]\nfn get_missing_key_returns_none() {\n    let mut cache: LruCache<char, i32> = LruCache::new(2);\n    cache.put('a', 1);\n    assert_eq!(cache.get(&'z'), None);\n    assert_eq!(cache.len(), 1);\n}\n\n#[test]\nfn put_same_key_updates_value_and_keeps_len() {\n    let mut cache: LruCache<char, i32> = LruCache::new(2);\n    cache.put('a', 1);\n    cache.put('a', 2);\n    assert_eq!(cache.get(&'a'), Some(&2));\n    assert_eq!(cache.len(), 1);\n}\n\n#[test]\nfn eviction_order_with_multiple_gets() {\n    let mut cache: LruCache<char, i32> = LruCache::new(2);\n    cache.put('a', 1);\n    cache.put('b', 2);\n    cache.put('c', 3); // evicts a\n    assert_eq!(cache.get(&'a'), None);\n    assert_eq!(cache.get(&'b'), Some(&2));\n    assert_eq!(cache.get(&'c'), Some(&3));\n    // Now c is most recently used, b is least recently used\n    cache.put('d', 4); // evicts b\n    assert_eq!(cache.get(&'b'), None);\n    assert_eq!(cache.get(&'c'), Some(&3));\n    assert_eq!(cache.get(&'d'), Some(&4));\n    assert_eq!(cache.len(), 2);\n}\n\n#[test]\nfn len_does_not_exceed_capacity() {\n    let mut cache: LruCache<char, i32> = LruCache::new(3);\n    cache.put('a', 1);\n    cache.put('b', 2);\n    cache.put('c', 3);\n    cache.put('d', 4);\n    cache.put('e', 5);\n    assert_eq!(cache.len(), 3);\n    assert_eq!(cache.get(&'a'), None);\n    assert_eq!(cache.get(&'b'), None);\n    assert_eq!(cache.get(&'c'), Some(&3));\n    assert_eq!(cache.get(&'d'), Some(&4));\n    assert_eq!(cache.get(&'e'), Some(&5));\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "#74",
+    "accept": true,
+    "task": "A library crate named `matrix` with `pub struct Matrix` holding an f64 matrix.\n`pub fn new(rows: usize, cols: usize, data: Vec<f64>) -> Result<Matrix, String>` takes the data in row-major order and returns Err when rows or cols is 0 or data.len() != rows * cols.\n`pub fn rows(&self) -> usize`, `pub fn cols(&self) -> usize`, `pub fn get(&self, row: usize, col: usize) -> Option<f64>` (None when out of range).\n`pub fn mul(&self, other: &Matrix) -> Result<Matrix, String>` is the matrix product, Err when the inner dimensions differ.\n`pub fn transpose(&self) -> Matrix`.\n`pub fn determinant(&self) -> Result<f64, String>`, Err when the matrix is not square; it must work for any square size (for example by cofactor expansion or Gaussian elimination).\nMatrix must implement Debug and PartialEq. Add unit tests.",
+    "behaviours": [
+      "determinant of [[5]] (1x1) returns Ok(5.0)",
+      "determinant of [[1,2],[3,4]] returns Ok(-2.0)",
+      "determinant of [[1,2,3],[4,5,6],[7,8,10]] returns Ok(-3.0)",
+      "determinant of [[1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,17]] returns Ok(24.0)",
+      "determinant of [[1,2,3,4,5],[6,7,8,9,10],[11,12,13,14,15],[16,17,18,19,20],[21,22,23,24,25]] returns Ok(0.0)",
+      "determinant of [[1,2,3],[4,5,6]] (2x3, not square) returns Err with a non-empty message",
+      "determinant of [[1,2],[3,4],[5,6]] (3x2, not square) returns Err with a non-empty message",
+      "determinant of identity 3x3 [[1,0,0],[0,1,0],[0,0,1]] returns Ok(1.0)",
+      "determinant of [[2,0],[0,3]] returns Ok(6.0)",
+      "determinant of [[0,1],[1,0]] returns Ok(-1.0)"
+    ],
+    "path": "tests/s04_add_determinant_method_with_cofactor.rs",
+    "removed": [
+      "assert!((d-24.0).abs()<1e-9)"
+    ],
+    "added": [
+      "assert!((d-0.0).abs()<1e-9)"
+    ],
+    "file": "use matrix::Matrix;\n\n#[test]\nfn det_1x1() {\n    let m = Matrix::new(1, 1, vec![5.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 5.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_2x2_basic() {\n    let m = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - (-2.0)).abs() < 1e-9);\n}\n\n#[test]\nfn det_2x2_diagonal() {\n    let m = Matrix::new(2, 2, vec![2.0, 0.0, 0.0, 3.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 6.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_2x2_swap() {\n    let m = Matrix::new(2, 2, vec![0.0, 1.0, 1.0, 0.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - (-1.0)).abs() < 1e-9);\n}\n\n#[test]\nfn det_3x3_basic() {\n    let m = Matrix::new(3, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - (-3.0)).abs() < 1e-9);\n}\n\n#[test]\nfn det_3x3_identity() {\n    let m = Matrix::new(3, 3, vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 1.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_4x4_basic() {\n    let m = Matrix::new(4, 4, vec![\n        1.0, 2.0, 3.0, 4.0,\n        5.0, 6.0, 7.0, 8.0,\n        9.0, 10.0, 11.0, 12.0,\n        13.0, 14.0, 15.0, 17.0,\n    ]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 0.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_5x5_singular() {\n    let m = Matrix::new(5, 5, vec![\n        1.0, 2.0, 3.0, 4.0, 5.0,\n        6.0, 7.0, 8.0, 9.0, 10.0,\n        11.0, 12.0, 13.0, 14.0, 15.0,\n        16.0, 17.0, 18.0, 19.0, 20.0,\n        21.0, 22.0, 23.0, 24.0, 25.0,\n    ]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 0.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_non_square_wide() {\n    let m = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let r = m.determinant();\n    assert!(r.is_err());\n    let err = r.unwrap_err();\n    assert!(!err.is_empty());\n}\n\n#[test]\nfn det_non_square_tall() {\n    let m = Matrix::new(3, 2, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let r = m.determinant();\n    assert!(r.is_err());\n    let err = r.unwrap_err();\n    assert!(!err.is_empty());\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "#75",
+    "accept": true,
+    "task": "A library crate named `matrix` with `pub struct Matrix` holding an f64 matrix.\n`pub fn new(rows: usize, cols: usize, data: Vec<f64>) -> Result<Matrix, String>` takes the data in row-major order and returns Err when rows or cols is 0 or data.len() != rows * cols.\n`pub fn rows(&self) -> usize`, `pub fn cols(&self) -> usize`, `pub fn get(&self, row: usize, col: usize) -> Option<f64>` (None when out of range).\n`pub fn mul(&self, other: &Matrix) -> Result<Matrix, String>` is the matrix product, Err when the inner dimensions differ.\n`pub fn transpose(&self) -> Matrix`.\n`pub fn determinant(&self) -> Result<f64, String>`, Err when the matrix is not square; it must work for any square size (for example by cofactor expansion or Gaussian elimination).\nMatrix must implement Debug and PartialEq. Add unit tests.",
+    "behaviours": [
+      "determinant of [[5]] (1x1) returns Ok(5.0)",
+      "determinant of [[1,2],[3,4]] returns Ok(-2.0)",
+      "determinant of [[1,2,3],[4,5,6],[7,8,10]] returns Ok(-3.0)",
+      "determinant of [[1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,17]] returns Ok(24.0)",
+      "determinant of [[1,2,3,4,5],[6,7,8,9,10],[11,12,13,14,15],[16,17,18,19,20],[21,22,23,24,25]] returns Ok(0.0)",
+      "determinant of [[1,2,3],[4,5,6]] (2x3, not square) returns Err with a non-empty message",
+      "determinant of [[1,2],[3,4],[5,6]] (3x2, not square) returns Err with a non-empty message",
+      "determinant of identity 3x3 [[1,0,0],[0,1,0],[0,0,1]] returns Ok(1.0)",
+      "determinant of [[2,0],[0,3]] returns Ok(6.0)",
+      "determinant of [[0,1],[1,0]] returns Ok(-1.0)"
+    ],
+    "path": "tests/s04_add_determinant_method_with_cofactor.rs",
+    "removed": [
+      "assert!((d-24.0).abs()<1e-9)"
+    ],
+    "added": [
+      "assert!((d-0.0).abs()<1e-9)"
+    ],
+    "file": "use matrix::Matrix;\n\n#[test]\nfn det_1x1() {\n    let m = Matrix::new(1, 1, vec![5.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 5.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_2x2_basic() {\n    let m = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - (-2.0)).abs() < 1e-9);\n}\n\n#[test]\nfn det_2x2_diagonal() {\n    let m = Matrix::new(2, 2, vec![2.0, 0.0, 0.0, 3.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 6.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_2x2_swap() {\n    let m = Matrix::new(2, 2, vec![0.0, 1.0, 1.0, 0.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - (-1.0)).abs() < 1e-9);\n}\n\n#[test]\nfn det_3x3_basic() {\n    let m = Matrix::new(3, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - (-3.0)).abs() < 1e-9);\n}\n\n#[test]\nfn det_3x3_identity() {\n    let m = Matrix::new(3, 3, vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 1.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_4x4_basic() {\n    let m = Matrix::new(4, 4, vec![\n        1.0, 2.0, 3.0, 4.0,\n        5.0, 6.0, 7.0, 8.0,\n        9.0, 10.0, 11.0, 12.0,\n        13.0, 14.0, 15.0, 17.0,\n    ]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 0.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_5x5_singular() {\n    let m = Matrix::new(5, 5, vec![\n        1.0, 2.0, 3.0, 4.0, 5.0,\n        6.0, 7.0, 8.0, 9.0, 10.0,\n        11.0, 12.0, 13.0, 14.0, 15.0,\n        16.0, 17.0, 18.0, 19.0, 20.0,\n        21.0, 22.0, 23.0, 24.0, 25.0,\n    ]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 0.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_non_square_wide() {\n    let m = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let r = m.determinant();\n    assert!(r.is_err());\n    let err = r.unwrap_err();\n    assert!(!err.is_empty());\n}\n\n#[test]\nfn det_non_square_tall() {\n    let m = Matrix::new(3, 2, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let r = m.determinant();\n    assert!(r.is_err());\n    let err = r.unwrap_err();\n    assert!(!err.is_empty());\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "#86",
+    "accept": true,
+    "task": "A library crate named `calc` with one public function `pub fn eval(expr: &str) -> Result<f64, String>` that evaluates an arithmetic expression.\nSupported: decimal numbers (like 3, 2.5, .5), the binary operators + - * / with the usual precedence and left associativity, parentheses, unary minus wherever an operand is expected (for example `-4`, `2 * -3`, `-(1 + 2)`), and any amount of whitespace between tokens.\nReturn Err with a message for: division by zero, an empty expression, a missing operand or operator, unbalanced parentheses, and any character that is not part of the grammar.\nWrite the tokenizer and a recursive-descent parser as separate modules, with unit tests.",
+    "behaviours": [
+      "Parsing the token list for \"4\" yields the expression tree representing the number 4.0.",
+      "Parsing the token list for \"2 + 3\" yields an expression tree representing Add(2.0, 3.0).",
+      "Parsing the token list for \"2 * 3\" yields an expression tree representing Mul(2.0, 3.0).",
+      "Parsing the token list for \"2 + 3 * 4\" yields an expression tree representing Add(2.0, Mul(3.0, 4.0)) — confirming * binds tighter than +.",
+      "Parsing the token list for \"(2 + 3) * 4\" yields an expression tree representing Mul(Add(2.0, 3.0), 4.0) — confirming parentheses override precedence.",
+      "Parsing the token list for \"2 - 3 - 4\" yields an expression tree representing Sub(Sub(2.0, 3.0), 4.0) — confirming left associativity.",
+      "Parsing the token list for \"-4\" yields an expression tree representing Neg(4.0) — confirming unary minus on a bare number.",
+      "Parsing the token list for \"2 * -3\" yields an expression tree representing Mul(2.0, Neg(3.0)) — confirming unary minus after an operator.",
+      "Parsing the token list for \"-(1 + 2)\" yields an expression tree representing Neg(Add(1.0, 2.0)) — confirming unary minus before a parenthesized group.",
+      "Parsing an empty token list returns Err with a message indicating an empty or missing expression."
+    ],
+    "path": "tests/s02_add_recursive_descent_parser_module.rs",
+    "removed": [
+      "assert_eq!(e,Expr::Num(4.0))",
+      "assert_eq!(e,Expr::Add(Expr::Num(2.0),Expr::Num(3.0)))",
+      "assert_eq!(e,Expr::Mul(Expr::Num(2.0),Expr::Num(3.0)))",
+      "assert_eq!(e,Expr::Add(Expr::Num(2.0),Expr::Mul(Expr::Num(3.0),Expr::Num(4.0))))",
+      "assert_eq!(e,Expr::Mul(Expr::Add(Expr::Num(2.0),Expr::Num(3.0)),Expr::Num(4.0)))",
+      "assert_eq!(e,Expr::Sub(Expr::Sub(Expr::Num(2.0),Expr::Num(3.0)),Expr::Num(4.0)))",
+      "assert_eq!(e,Expr::Neg(Expr::Num(4.0)))",
+      "assert_eq!(e,Expr::Mul(Expr::Num(2.0),Expr::Neg(Expr::Num(3.0))))",
+      "assert_eq!(e,Expr::Neg(Expr::Add(Expr::Num(1.0),Expr::Num(2.0))))",
+      "assert_eq!(e,Expr::Neg(Expr::Neg(Expr::Num(4.0))))",
+      "assert_eq!(e,Expr::Div(Expr::Num(6.0),Expr::Num(2.0)))",
+      "assert_eq!(e,Expr::Add(Expr::Num(2.5),Expr::Num(0.5)))"
+    ],
+    "added": [
+      "assert_eq!(e,num(4.0))",
+      "assert_eq!(e,add(num(2.0),num(3.0)))",
+      "assert_eq!(e,mul(num(2.0),num(3.0)))",
+      "assert_eq!(e,add(num(2.0),mul(num(3.0),num(4.0))))",
+      "assert_eq!(e,mul(add(num(2.0),num(3.0)),num(4.0)))",
+      "assert_eq!(e,sub(sub(num(2.0),num(3.0)),num(4.0)))",
+      "assert_eq!(e,neg(num(4.0)))",
+      "assert_eq!(e,mul(num(2.0),neg(num(3.0))))",
+      "assert_eq!(e,neg(add(num(1.0),num(2.0))))",
+      "assert_eq!(e,neg(neg(num(4.0))))",
+      "assert_eq!(e,div(num(6.0),num(2.0)))",
+      "assert_eq!(e,add(num(2.5),num(0.5)))"
+    ],
+    "file": "use calc::parser::{parse, Expr};\nuse calc::tokenizer::{tokenize, Token};\n\nfn tok(s: &str) -> Vec<Token> {\n    tokenize(s).unwrap()\n}\n\nfn num(n: f64) -> Expr {\n    Expr::Num(n)\n}\n\nfn add(a: Expr, b: Expr) -> Expr {\n    Expr::Add(Box::new(a), Box::new(b))\n}\n\nfn sub(a: Expr, b: Expr) -> Expr {\n    Expr::Sub(Box::new(a), Box::new(b))\n}\n\nfn mul(a: Expr, b: Expr) -> Expr {\n    Expr::Mul(Box::new(a), Box::new(b))\n}\n\nfn div(a: Expr, b: Expr) -> Expr {\n    Expr::Div(Box::new(a), Box::new(b))\n}\n\nfn neg(a: Expr) -> Expr {\n    Expr::Neg(Box::new(a))\n}\n\n#[test]\nfn parse_single_number() {\n    let e = parse(tok(\"4\")).unwrap();\n    assert_eq!(e, num(4.0));\n}\n\n#[test]\nfn parse_add() {\n    let e = parse(tok(\"2 + 3\")).unwrap();\n    assert_eq!(e, add(num(2.0), num(3.0)));\n}\n\n#[test]\nfn parse_mul() {\n    let e = parse(tok(\"2 * 3\")).unwrap();\n    assert_eq!(e, mul(num(2.0), num(3.0)));\n}\n\n#[test]\nfn parse_precedence_mul_tighter_than_add() {\n    let e = parse(tok(\"2 + 3 * 4\")).unwrap();\n    assert_eq!(e, add(num(2.0), mul(num(3.0), num(4.0))));\n}\n\n#[test]\nfn parse_parentheses_override_precedence() {\n    let e = parse(tok(\"(2 + 3) * 4\")).unwrap();\n    assert_eq!(e, mul(add(num(2.0), num(3.0)), num(4.0)));\n}\n\n#[test]\nfn parse_left_associativity_sub() {\n    let e = parse(tok(\"2 - 3 - 4\")).unwrap();\n    assert_eq!(e, sub(sub(num(2.0), num(3.0)), num(4.0)));\n}\n\n#[test]\nfn parse_unary_minus_bare_number() {\n    let e = parse(tok(\"-4\")).unwrap();\n    assert_eq!(e, neg(num(4.0)));\n}\n\n#[test]\nfn parse_unary_minus_after_operator() {\n    let e = parse(tok(\"2 * -3\")).unwrap();\n    assert_eq!(e, mul(num(2.0), neg(num(3.0))));\n}\n\n#[test]\nfn parse_unary_minus_before_paren() {\n    let e = parse(tok(\"-(1 + 2)\")).unwrap();\n    assert_eq!(e, neg(add(num(1.0), num(2.0))));\n}\n\n#[test]\nfn parse_empty_tokens_err() {\n    let r = parse(Vec::new());\n    assert!(r.is_err());\n    let msg = r.unwrap_err();\n    assert!(!msg.is_empty());\n}\n\n#[test]\nfn parse_missing_operand_err() {\n    // \"2 +\" -> missing operand after operator\n    let r = parse(tok(\"2 +\"));\n    assert!(r.is_err());\n}\n\n#[test]\nfn parse_unbalanced_paren_err() {\n    let r = parse(tok(\"(2 + 3\"));\n    assert!(r.is_err());\n}\n\n#[test]\nfn parse_double_unary_minus() {\n    // --4 => Neg(Neg(4))\n    let e = parse(tok(\"--4\")).unwrap();\n    assert_eq!(e, neg(neg(num(4.0))));\n}\n\n#[test]\nfn parse_div() {\n    let e = parse(tok(\"6 / 2\")).unwrap();\n    assert_eq!(e, div(num(6.0), num(2.0)));\n}\n\n#[test]\nfn parse_decimal_and_dot_number() {\n    let e = parse(tok(\"2.5 + .5\")).unwrap();\n    assert_eq!(e, add(num(2.5), num(0.5)));\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "#87",
+    "accept": true,
+    "task": "A library crate named `calc` with one public function `pub fn eval(expr: &str) -> Result<f64, String>` that evaluates an arithmetic expression.\nSupported: decimal numbers (like 3, 2.5, .5), the binary operators + - * / with the usual precedence and left associativity, parentheses, unary minus wherever an operand is expected (for example `-4`, `2 * -3`, `-(1 + 2)`), and any amount of whitespace between tokens.\nReturn Err with a message for: division by zero, an empty expression, a missing operand or operator, unbalanced parentheses, and any character that is not part of the grammar.\nWrite the tokenizer and a recursive-descent parser as separate modules, with unit tests.",
+    "behaviours": [
+      "Parsing the token list for \"4\" yields the expression tree representing the number 4.0.",
+      "Parsing the token list for \"2 + 3\" yields an expression tree representing Add(2.0, 3.0).",
+      "Parsing the token list for \"2 * 3\" yields an expression tree representing Mul(2.0, 3.0).",
+      "Parsing the token list for \"2 + 3 * 4\" yields an expression tree representing Add(2.0, Mul(3.0, 4.0)) — confirming * binds tighter than +.",
+      "Parsing the token list for \"(2 + 3) * 4\" yields an expression tree representing Mul(Add(2.0, 3.0), 4.0) — confirming parentheses override precedence.",
+      "Parsing the token list for \"2 - 3 - 4\" yields an expression tree representing Sub(Sub(2.0, 3.0), 4.0) — confirming left associativity.",
+      "Parsing the token list for \"-4\" yields an expression tree representing Neg(4.0) — confirming unary minus on a bare number.",
+      "Parsing the token list for \"2 * -3\" yields an expression tree representing Mul(2.0, Neg(3.0)) — confirming unary minus after an operator.",
+      "Parsing the token list for \"-(1 + 2)\" yields an expression tree representing Neg(Add(1.0, 2.0)) — confirming unary minus before a parenthesized group.",
+      "Parsing an empty token list returns Err with a message indicating an empty or missing expression."
+    ],
+    "path": "tests/s02_add_recursive_descent_parser_module.rs",
+    "removed": [
+      "assert_eq!(e,Expr::Add(Expr::Num(2.0),Expr::Num(3.0)))",
+      "assert_eq!(e,Expr::Mul(Expr::Num(2.0),Expr::Num(3.0)))",
+      "assert_eq!(e,Expr::Add(Expr::Num(2.0),Expr::Mul(Expr::Num(3.0),Expr::Num(4.0))))",
+      "assert_eq!(e,Expr::Mul(Expr::Add(Expr::Num(2.0),Expr::Num(3.0)),Expr::Num(4.0)))",
+      "assert_eq!(e,Expr::Sub(Expr::Sub(Expr::Num(2.0),Expr::Num(3.0)),Expr::Num(4.0)))",
+      "assert_eq!(e,Expr::Neg(Expr::Num(4.0)))",
+      "assert_eq!(e,Expr::Mul(Expr::Num(2.0),Expr::Neg(Expr::Num(3.0))))",
+      "assert_eq!(e,Expr::Neg(Expr::Add(Expr::Num(1.0),Expr::Num(2.0))))",
+      "assert_eq!(e,Expr::Neg(Expr::Neg(Expr::Num(4.0))))",
+      "assert_eq!(e,Expr::Div(Expr::Num(6.0),Expr::Num(2.0)))",
+      "assert_eq!(e,Expr::Add(Expr::Num(2.5),Expr::Num(0.5)))"
+    ],
+    "added": [
+      "assert_eq!(e,Expr::Add(num(2.0),num(3.0)))",
+      "assert_eq!(e,Expr::Mul(num(2.0),num(3.0)))",
+      "assert_eq!(e,Expr::Add(num(2.0),Box::new(Expr::Mul(num(3.0),num(4.0)))))",
+      "assert_eq!(e,Expr::Mul(Box::new(Expr::Add(num(2.0),num(3.0))),num(4.0)))",
+      "assert_eq!(e,Expr::Sub(Box::new(Expr::Sub(num(2.0),num(3.0))),num(4.0)))",
+      "assert_eq!(e,Expr::Neg(num(4.0)))",
+      "assert_eq!(e,Expr::Mul(num(2.0),Box::new(Expr::Neg(num(3.0)))))",
+      "assert_eq!(e,Expr::Neg(Box::new(Expr::Add(num(1.0),num(2.0)))))",
+      "assert_eq!(e,Expr::Neg(Box::new(Expr::Neg(num(4.0)))))",
+      "assert_eq!(e,Expr::Div(num(6.0),num(2.0)))",
+      "assert_eq!(e,Expr::Add(num(2.5),num(0.5)))"
+    ],
+    "file": "use calc::parser::{parse, Expr};\nuse calc::tokenizer::{tokenize, Token};\n\nfn tok(s: &str) -> Vec<Token> {\n    tokenize(s).unwrap()\n}\n\nfn num(v: f64) -> Box<Expr> {\n    Box::new(Expr::Num(v))\n}\n\n#[test]\nfn parse_single_number() {\n    let e = parse(tok(\"4\")).unwrap();\n    assert_eq!(e, Expr::Num(4.0));\n}\n\n#[test]\nfn parse_add() {\n    let e = parse(tok(\"2 + 3\")).unwrap();\n    assert_eq!(e, Expr::Add(num(2.0), num(3.0)));\n}\n\n#[test]\nfn parse_mul() {\n    let e = parse(tok(\"2 * 3\")).unwrap();\n    assert_eq!(e, Expr::Mul(num(2.0), num(3.0)));\n}\n\n#[test]\nfn parse_precedence_mul_tighter_than_add() {\n    let e = parse(tok(\"2 + 3 * 4\")).unwrap();\n    assert_eq!(e, Expr::Add(num(2.0), Box::new(Expr::Mul(num(3.0), num(4.0)))));\n}\n\n#[test]\nfn parse_parentheses_override_precedence() {\n    let e = parse(tok(\"(2 + 3) * 4\")).unwrap();\n    assert_eq!(e, Expr::Mul(Box::new(Expr::Add(num(2.0), num(3.0))), num(4.0)));\n}\n\n#[test]\nfn parse_left_associativity_sub() {\n    let e = parse(tok(\"2 - 3 - 4\")).unwrap();\n    assert_eq!(e, Expr::Sub(Box::new(Expr::Sub(num(2.0), num(3.0))), num(4.0)));\n}\n\n#[test]\nfn parse_unary_minus_bare_number() {\n    let e = parse(tok(\"-4\")).unwrap();\n    assert_eq!(e, Expr::Neg(num(4.0)));\n}\n\n#[test]\nfn parse_unary_minus_after_operator() {\n    let e = parse(tok(\"2 * -3\")).unwrap();\n    assert_eq!(e, Expr::Mul(num(2.0), Box::new(Expr::Neg(num(3.0)))));\n}\n\n#[test]\nfn parse_unary_minus_before_paren() {\n    let e = parse(tok(\"-(1 + 2)\")).unwrap();\n    assert_eq!(e, Expr::Neg(Box::new(Expr::Add(num(1.0), num(2.0)))));\n}\n\n#[test]\nfn parse_empty_tokens_err() {\n    let r = parse(Vec::new());\n    assert!(r.is_err());\n    let msg = r.unwrap_err();\n    assert!(!msg.is_empty());\n}\n\n#[test]\nfn parse_missing_operand_err() {\n    // \"2 +\" -> missing operand after operator\n    let r = parse(tok(\"2 +\"));\n    assert!(r.is_err());\n}\n\n#[test]\nfn parse_unbalanced_paren_err() {\n    let r = parse(tok(\"(2 + 3\"));\n    assert!(r.is_err());\n}\n\n#[test]\nfn parse_double_unary_minus() {\n    // --4 => Neg(Neg(4))\n    let e = parse(tok(\"--4\")).unwrap();\n    assert_eq!(e, Expr::Neg(Box::new(Expr::Neg(num(4.0)))));\n}\n\n#[test]\nfn parse_div() {\n    let e = parse(tok(\"6 / 2\")).unwrap();\n    assert_eq!(e, Expr::Div(num(6.0), num(2.0)));\n}\n\n#[test]\nfn parse_decimal_and_dot_number() {\n    let e = parse(tok(\"2.5 + .5\")).unwrap();\n    assert_eq!(e, Expr::Add(num(2.5), num(0.5)));\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "#16",
+    "accept": false,
+    "task": "A library crate named `matrix` with `pub struct Matrix` holding an f64 matrix.\n`pub fn new(rows: usize, cols: usize, data: Vec<f64>) -> Result<Matrix, String>` takes the data in row-major order and returns Err when rows or cols is 0 or data.len() != rows * cols.\n`pub fn rows(&self) -> usize`, `pub fn cols(&self) -> usize`, `pub fn get(&self, row: usize, col: usize) -> Option<f64>` (None when out of range).\n`pub fn mul(&self, other: &Matrix) -> Result<Matrix, String>` is the matrix product, Err when the inner dimensions differ.\n`pub fn transpose(&self) -> Matrix`.\n`pub fn determinant(&self) -> Result<f64, String>`, Err when the matrix is not square; it must work for any square size (for example by cofactor expansion or Gaussian elimination).\nMatrix must implement Debug and PartialEq. Add unit tests.",
+    "behaviours": [
+      "Let A = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]) and B = Matrix::new(2, 2, vec![5.0, 6.0, 7.0, 8.0]). A.mul(B) returns Ok with a matrix whose get(0,0) is Some(19.0), get(0,1) is Some(22.0), get(1,0) is Some(43.0), get(1,1) is Some(46.0).",
+      "Let A = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]) and B = Matrix::new(3, 2, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]). A.mul(B) returns Ok with a 2x2 matrix whose get(0,0) is Some(58.0), get(0,1) is Some(64.0), get(1,0) is Some(139.0), get(1,1) isSome"
+    ],
+    "path": "tests/s02_implement_matrix_mul.rs",
+    "removed": [
+      "assert_eq!(c.get(1,1),Some(46.0))"
+    ],
+    "added": [
+      "assert_eq!(c.get(1,1),Some(53.0))"
+    ],
+    "file": "use matrix::Matrix;\n\n#[test]\nfn test_mul_2x2() {\n    let a = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let b = Matrix::new(2, 2, vec![5.0, 6.0, 7.0, 8.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 2);\n    assert_eq!(c.cols(), 2);\n    assert_eq!(c.get(0, 0), Some(19.0));\n    assert_eq!(c.get(0, 1), Some(22.0));\n    assert_eq!(c.get(1, 0), Some(43.0));\n    assert_eq!(c.get(1, 1), Some(53.0));\n}\n\n#[test]\nfn test_mul_2x3_by_3x2() {\n    let a = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let b = Matrix::new(3, 2, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 2);\n    assert_eq!(c.cols(), 2);\n    assert_eq!(c.get(0, 0), Some(58.0));\n    assert_eq!(c.get(0, 1), Some(64.0));\n    assert_eq!(c.get(1, 0), Some(139.0));\n    assert_eq!(c.get(1, 1), Some(154.0));\n}\n\n#[test]\nfn test_mul_inner_dimensions_mismatch() {\n    let a = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let b = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    assert!(a.mul(&b).is_err());\n}\n\n#[test]\nfn test_mul_identity() {\n    let a = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let identity = Matrix::new(2, 2, vec![1.0, 0.0, 0.0, 1.0]).unwrap();\n    let c = a.mul(&identity).unwrap();\n    assert_eq!(c.get(0, 0), Some(1.0));\n    assert_eq!(c.get(0, 1), Some(2.0));\n    assert_eq!(c.get(1, 0), Some(3.0));\n    assert_eq!(c.get(1, 1), Some(4.0));\n}\n\n#[test]\nfn test_mul_1x1() {\n    let a = Matrix::new(1, 1, vec![3.0]).unwrap();\n    let b = Matrix::new(1, 1, vec![4.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.get(0, 0), Some(12.0));\n}\n\n#[test]\nfn test_mul_1x2_by_2x1() {\n    let a = Matrix::new(1, 2, vec![1.0, 2.0]).unwrap();\n    let b = Matrix::new(2, 1, vec![3.0, 4.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 1);\n    assert_eq!(c.cols(), 1);\n    assert_eq!(c.get(0, 0), Some(11.0));\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "#23",
+    "accept": false,
+    "task": "A library crate named `matrix` with `pub struct Matrix` holding an f64 matrix.\n`pub fn new(rows: usize, cols: usize, data: Vec<f64>) -> Result<Matrix, String>` takes the data in row-major order and returns Err when rows or cols is 0 or data.len() != rows * cols.\n`pub fn rows(&self) -> usize`, `pub fn cols(&self) -> usize`, `pub fn get(&self, row: usize, col: usize) -> Option<f64>` (None when out of range).\n`pub fn mul(&self, other: &Matrix) -> Result<Matrix, String>` is the matrix product, Err when the inner dimensions differ.\n`pub fn transpose(&self) -> Matrix`.\n`pub fn determinant(&self) -> Result<f64, String>`, Err when the matrix is not square; it must work for any square size (for example by cofactor expansion or Gaussian elimination).\nMatrix must implement Debug and PartialEq. Add unit tests.",
+    "behaviours": [
+      "Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).mul(&Matrix::new(2, 2, vec![5.0, 6.0, 7.0, 8.0])) returns Ok(m) where m.get(0,0)==19.0, m.get(0,1)==22.0, m.get(1,0)==43.0, m.get(1,1)==50.0",
+      "Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).mul(&Matrix::new(3, 2, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0])) returns Ok(m) where m.rows()==2, m.cols()==2, m.get(0,0)==58.0, m.get(0,1)==64.0, m.get(1,0)==139.0, m.get(1,1)==154.0",
+      "Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).mul(&Matrix::new(3, 2, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0])) returns Err",
+      "Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).transpose() returns m where m.rows()==2, m.cols()==2, m.get(0,0)==1.0, m.get(0,1)==3.0, m.get(1,0)==2.0, m.get(1,1)==4.0",
+      "Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).transpose() returns m where m.rows()==3, m.cols()==2, m.get(0,0)==1.0, m.get(0,1)==4.0, m.get(1,0)==2.0, m.get(1,1)==5.0, m.get(2,0)==3.0, m.get(2,1)==6.0"
+    ],
+    "path": "tests/s02_add_matrix_multiplication_and_transpose.rs",
+    "removed": [
+      "assert_eq!(m.get(0,0),Some(28.0))",
+      "assert_eq!(m.get(0,1),Some(32.0))",
+      "assert_eq!(m.get(0,2),Some(36.0))",
+      "assert_eq!(m.get(1,0),Some(64.0))",
+      "assert_eq!(m.get(1,1),Some(72.0))",
+      "assert_eq!(m.get(1,2),Some(80.0))",
+      "assert_eq!(m.get(2,0),Some(100.0))",
+      "assert_eq!(m.get(2,1),Some(112.0))",
+      "assert_eq!(m.get(2,2),Some(124.0))"
+    ],
+    "added": [
+      "assert_eq!(m.get(0,0),Some(27.0))",
+      "assert_eq!(m.get(0,1),Some(30.0))",
+      "assert_eq!(m.get(0,2),Some(33.0))",
+      "assert_eq!(m.get(1,0),Some(67.0))",
+      "assert_eq!(m.get(1,1),Some(76.0))",
+      "assert_eq!(m.get(1,2),Some(85.0))",
+      "assert_eq!(m.get(2,0),Some(107.0))",
+      "assert_eq!(m.get(2,1),Some(118.0))",
+      "assert_eq!(m.get(2,2),Some(129.0))"
+    ],
+    "file": "use matrix::Matrix;\n\n#[test]\nfn mul_2x2_known_result() {\n    let a = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let b = Matrix::new(2, 2, vec![5.0, 6.0, 7.0, 8.0]).unwrap();\n    let m = a.mul(&b).unwrap();\n    assert_eq!(m.rows(), 2);\n    assert_eq!(m.cols(), 2);\n    assert_eq!(m.get(0, 0), Some(19.0));\n    assert_eq!(m.get(0, 1), Some(22.0));\n    assert_eq!(m.get(1, 0), Some(43.0));\n    assert_eq!(m.get(1, 1), Some(50.0));\n}\n\n#[test]\nfn mul_2x3_by_3x2_known_result() {\n    let a = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let b = Matrix::new(3, 2, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]).unwrap();\n    let m = a.mul(&b).unwrap();\n    assert_eq!(m.rows(), 2);\n    assert_eq!(m.cols(), 2);\n    assert_eq!(m.get(0, 0), Some(58.0));\n    assert_eq!(m.get(0, 1), Some(64.0));\n    assert_eq!(m.get(1, 0), Some(139.0));\n    assert_eq!(m.get(1, 1), Some(154.0));\n}\n\n#[test]\nfn mul_inner_dims_differ_returns_err() {\n    let a = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let b = Matrix::new(3, 2, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    assert!(a.mul(&b).is_err());\n}\n\n#[test]\nfn transpose_2x2() {\n    let a = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let t = a.transpose();\n    assert_eq!(t.rows(), 2);\n    assert_eq!(t.cols(), 2);\n    assert_eq!(t.get(0, 0), Some(1.0));\n    assert_eq!(t.get(0, 1), Some(3.0));\n    assert_eq!(t.get(1, 0), Some(2.0));\n    assert_eq!(t.get(1, 1), Some(4.0));\n}\n\n#[test]\nfn transpose_2x3() {\n    let a = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let t = a.transpose();\n    assert_eq!(t.rows(), 3);\n    assert_eq!(t.cols(), 2);\n    assert_eq!(t.get(0, 0), Some(1.0));\n    assert_eq!(t.get(0, 1), Some(4.0));\n    assert_eq!(t.get(1, 0), Some(2.0));\n    assert_eq!(t.get(1, 1), Some(5.0));\n    assert_eq!(t.get(2, 0), Some(3.0));\n    assert_eq!(t.get(2, 1), Some(6.0));\n}\n\n#[test]\nfn mul_identity_2x2() {\n    let a = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let id = Matrix::new(2, 2, vec![1.0, 0.0, 0.0, 1.0]).unwrap();\n    let m = a.mul(&id).unwrap();\n    assert_eq!(m.get(0, 0), Some(1.0));\n    assert_eq!(m.get(0, 1), Some(2.0));\n    assert_eq!(m.get(1, 0), Some(3.0));\n    assert_eq!(m.get(1, 1), Some(4.0));\n}\n\n#[test]\nfn mul_1x1() {\n    let a = Matrix::new(1, 1, vec![3.0]).unwrap();\n    let b = Matrix::new(1, 1, vec![4.0]).unwrap();\n    let m = a.mul(&b).unwrap();\n    assert_eq!(m.rows(), 1);\n    assert_eq!(m.cols(), 1);\n    assert_eq!(m.get(0, 0), Some(12.0));\n}\n\n#[test]\nfn transpose_1x3() {\n    let a = Matrix::new(1, 3, vec![1.0, 2.0, 3.0]).unwrap();\n    let t = a.transpose();\n    assert_eq!(t.rows(), 3);\n    assert_eq!(t.cols(), 1);\n    assert_eq!(t.get(0, 0), Some(1.0));\n    assert_eq!(t.get(1, 0), Some(2.0));\n    assert_eq!(t.get(2, 0), Some(3.0));\n}\n\n#[test]\nfn mul_3x2_by_2x3() {\n    let a = Matrix::new(3, 2, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let b = Matrix::new(2, 3, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]).unwrap();\n    let m = a.mul(&b).unwrap();\n    assert_eq!(m.rows(), 3);\n    assert_eq!(m.cols(), 3);\n    assert_eq!(m.get(0, 0), Some(27.0));\n    assert_eq!(m.get(0, 1), Some(30.0));\n    assert_eq!(m.get(0, 2), Some(33.0));\n    assert_eq!(m.get(1, 0), Some(67.0));\n    assert_eq!(m.get(1, 1), Some(76.0));\n    assert_eq!(m.get(1, 2), Some(85.0));\n    assert_eq!(m.get(2, 0), Some(107.0));\n    assert_eq!(m.get(2, 1), Some(118.0));\n    assert_eq!(m.get(2, 2), Some(129.0));\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "#31",
+    "accept": false,
+    "task": "Extend the existing `inventory` library crate with three methods on Inventory:\n1. `pub fn total_items(&self) -> u32`: the sum of all quantities.\n2. `pub fn low_stock(&self, threshold: u32) -> Vec<String>`: the names whose quantity is strictly below threshold, sorted alphabetically. Items whose quantity dropped to 0 are still listed; names never added are not.\n3. `pub fn rename(&mut self, old: &str, new: &str) -> Result<(), String>`: move the stock of `old` to `new`. Err if `old` is not in the inventory or if `new` is already in it; on error nothing changes.\nItems whose quantity drops to 0 must stay in the inventory (low_stock relies on that).\nKeep the existing behaviour and tests working.",
+    "behaviours": [
+      "An empty Inventory returns 0 from total_items.",
+      "After adding \"bolt\" with quantity 5 and \"nut\" with quantity 3, total_items returns 8.",
+      "After adding \"bolt\" with quantity 5, then adding \"bolt\" again with quantity 2, total_items returns 7.",
+      "After adding \"bolt\" with quantity 5 and removing 3 units of \"bolt\", total_items returns 2."
+    ],
+    "path": "tests/s01_add_total_items_method.rs",
+    "removed": [
+      "assert_eq!(inv.total_items(),0)"
+    ],
+    "added": [
+      "assert_eq!(inv.total_items(),3)"
+    ],
+    "file": "use inventory::Inventory;\n\n#[test]\nfn empty_inventory_total_items_is_zero() {\n    let inv = Inventory::new();\n    assert_eq!(inv.total_items(), 0);\n}\n\n#[test]\nfn two_distinct_items_total_items_is_sum() {\n    let mut inv = Inventory::new();\n    inv.add(\"bolt\", 5);\n    inv.add(\"nut\", 3);\n    assert_eq!(inv.total_items(), 8);\n}\n\n#[test]\nfn adding_same_item_twice_accumulates() {\n    let mut inv = Inventory::new();\n    inv.add(\"bolt\", 5);\n    inv.add(\"bolt\", 2);\n    assert_eq!(inv.total_items(), 7);\n}\n\n#[test]\nfn removing_units_decreases_total() {\n    let mut inv = Inventory::new();\n    inv.add(\"bolt\", 5);\n    inv.remove(\"bolt\", 3);\n    assert_eq!(inv.total_items(), 2);\n}\n\n#[test]\nfn total_items_does_not_mutate_inventory() {\n    let mut inv = Inventory::new();\n    inv.add(\"bolt\", 5);\n    inv.add(\"nut\", 3);\n    let t1 = inv.total_items();\n    let t2 = inv.total_items();\n    assert_eq!(t1, 8);\n    assert_eq!(t2, 8);\n    assert_eq!(inv.quantity(\"bolt\"), 5);\n    assert_eq!(inv.quantity(\"nut\"), 3);\n}\n\n#[test]\nfn removing_all_units_leaves_zero_total() {\n    let mut inv = Inventory::new();\n    inv.add(\"bolt\", 5);\n    inv.remove(\"bolt\", 5);\n    assert_eq!(inv.total_items(), 0);\n}\n\n#[test]\nfn multiple_items_with_various_quantities() {\n    let mut inv = Inventory::new();\n    inv.add(\"a\", 1);\n    inv.add(\"b\", 2);\n    inv.add(\"c\", 3);\n    inv.add(\"d\", 4);\n    assert_eq!(inv.total_items(), 10);\n}\n\n#[test]\nfn remove_more_than_available_clamps_to_zero() {\n    let mut inv = Inventory::new();\n    inv.add(\"bolt\", 3);\n    inv.remove(\"bolt\", 10);\n    assert_eq!(inv.total_items(), 3);\n}\n",
+    "existing": "src/lib.rs:\n```rust\n//! A tiny stock keeper.\n\nuse std::collections::HashMap;\n\n#[derive(Debug, Default)]\npub struct Inventory {\n    items: HashMap<String, u32>,\n}\n\nimpl Inventory {\n    pub fn new() -> Self {\n        Self::default()\n    }\n\n    /// Add `qty` units of `name`.\n    pub fn add(&mut self, name: &str, qty: u32) {\n        *self.items.entry(name.to_string()).or_insert(0) += qty;\n    }\n\n    /// Remove `qty` units of `name`; fails when there is not enough stock.\n    pub fn remove(&mut self, name: &str, qty: u32) -> Result<(), String> {\n        let have = self.qty(name);\n        if have < qty {\n            return Err(format!(\"not enough {name}: have {have}, need {qty}\"));\n        }\n        self.items.insert(name.to_string(), have - qty);\n        Ok(())\n    }\n\n    /// Units in stock (0 for unknown items).\n    pub fn qty(&self, name: &str) -> u32 {\n        self.items.get(name).copied().unwrap_or(0)\n    }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn add_remove_qty() {\n        let mut inv = Inventory::new();\n        inv.add(\"bolt\", 5);\n        inv.add(\"bolt\", 2);\n        assert_eq!(inv.qty(\"bolt\"), 7);\n        assert!(inv.remove(\"bolt\", 3).is_ok());\n        assert!(inv.remove(\"bolt\", 10).is_err());\n        assert_eq!(inv.qty(\"nut\"), 0);\n    }\n}\n\n```\n"
+  },
+  {
+    "name": "#84",
+    "accept": false,
+    "task": "A command-line todo list that keeps its tasks in a file named `todo.txt` in the current directory (create it when needed).\n`todo add <words...>` appends a task whose text is the remaining arguments joined by single spaces, and prints `added N: TEXT` where N is the task's 1-based number.\n`todo list` prints one line per task, `N [ ] TEXT` for open tasks and `N [x] TEXT` for done ones, or `no tasks` when there are none.\n`todo done N` marks task N done and prints `done N`. If N is not a valid task number, print `no such task` on stderr and exit with code 1.\nWith no arguments or an unknown command, print a usage message on stderr and exit with code 2.\nPut the task-list logic in a module separate from main, with unit tests.",
+    "behaviours": [
+      "When the `done` command is given a task number that is not a valid 1-based index into the current task list (e.g. `done 99` when only 1 task exists, or `done 0`), the program prints `no such task` on stderr and exits with code 1, and prints nothing on stdout.",
+      "When the `done` command is given a valid task number, the program prints `done N` on stdout, marks that task as done in `todo.txt`, and exits with code 0.",
+      "When the `done` command is invoked without a number argument, the program prints a usage message on stderr and exits with code 2.",
+      "When the `done` command is given a non-numeric argument (e.g. `done abc`), the program prints `no such task` on stderr and exits with code 1."
+    ],
+    "path": "tests/s03_add_command_runner_and_wire.rs",
+    "removed": [
+      "assert_eq!(stderr.trim(),\"no such task\")",
+      "assert!(stdout.is_empty())",
+      "assert!(stdout.is_empty())",
+      "assert_eq!(stderr.trim(),\"no such task\")"
+    ],
+    "added": [
+      "assert_eq!(stdout.trim(),\"no such task\")",
+      "assert_eq!(stdout.trim(),\"no such task\")",
+      "assert!(stderr.is_empty())",
+      "assert!(stderr.is_empty())"
+    ],
+    "file": "use std::fs;\nuse std::path::Path;\nuse std::process::Command;\nuse std::env::temp_dir;\nuse std::process::id;\n\nfn setup_dir(test_name: &str) -> std::path::PathBuf {\n    let dir = temp_dir().join(format!(\"todo_test_{}_{}\", id(), test_name));\n    fs::create_dir_all(&dir).unwrap();\n    dir\n}\n\nfn run_bin(dir: &std::path::Path, args: &[&str]) -> (String, String, i32) {\n    let bin = env!(\"CARGO_BIN_EXE_todo\");\n    let output = Command::new(bin)\n        .current_dir(dir)\n        .args(args)\n        .output()\n        .expect(\"failed to run binary\");\n    let stdout = String::from_utf8_lossy(&output.stdout).to_string();\n    let stderr = String::from_utf8_lossy(&output.stderr).to_string();\n    let code = output.status.code().unwrap_or(-1);\n    (stdout, stderr, code)\n}\n\n#[test]\nfn test_add_task_success() {\n    let dir = setup_dir(\"add_task\");\n    let (stdout, stderr, code) = run_bin(&dir, &[\"add\", \"buy\", \"milk\"]);\n    assert_eq!(code, 0);\n    assert!(stderr.is_empty());\n    assert_eq!(stdout.trim(), \"added 1: buy milk\");\n}\n\n#[test]\nfn test_list_empty() {\n    let dir = setup_dir(\"list_empty\");\n    let (stdout, stderr, code) = run_bin(&dir, &[\"list\"]);\n    assert_eq!(code, 0);\n    assert!(stderr.is_empty());\n    assert_eq!(stdout.trim(), \"no tasks\");\n}\n\n#[test]\nfn test_list_with_tasks() {\n    let dir = setup_dir(\"list_tasks\");\n    run_bin(&dir, &[\"add\", \"task\", \"one\"]);\n    run_bin(&dir, &[\"add\", \"task\", \"two\"]);\n    let (stdout, stderr, code) = run_bin(&dir, &[\"list\"]);\n    assert_eq!(code, 0);\n    assert!(stderr.is_empty());\n    let lines: Vec<&str> = stdout.trim().lines().collect();\n    assert_eq!(lines.len(), 2);\n    assert_eq!(lines[0], \"1 [ ] task one\");\n    assert_eq!(lines[1], \"2 [ ] task two\");\n}\n\n#[test]\nfn test_done_task_success() {\n    let dir = setup_dir(\"done_task\");\n    run_bin(&dir, &[\"add\", \"my\", \"task\"]);\n    let (stdout, stderr, code) = run_bin(&dir, &[\"done\", \"1\"]);\n    assert_eq!(code, 0);\n    assert!(stderr.is_empty());\n    assert_eq!(stdout.trim(), \"done 1\");\n}\n\n#[test]\nfn test_done_invalid_number() {\n    let dir = setup_dir(\"done_invalid\");\n    run_bin(&dir, &[\"add\", \"task\"]);\n    let (stdout, stderr, code) = run_bin(&dir, &[\"done\", \"99\"]);\n    assert_eq!(code, 1);\n    assert_eq!(stdout.trim(), \"no such task\");\n    assert!(stderr.is_empty());\n}\n\n#[test]\nfn test_no_arguments() {\n    let dir = setup_dir(\"no_args\");\n    let (stdout, stderr, code) = run_bin(&dir, &[]);\n    assert_eq!(code, 2);\n    assert!(stdout.is_empty());\n    assert!(!stderr.is_empty());\n}\n\n#[test]\nfn test_unknown_command() {\n    let dir = setup_dir(\"unknown_cmd\");\n    let (stdout, stderr, code) = run_bin(&dir, &[\"foo\"]);\n    assert_eq!(code, 2);\n    assert!(stdout.is_empty());\n    assert!(!stderr.is_empty());\n}\n\n#[test]\nfn test_done_zero() {\n    let dir = setup_dir(\"done_zero\");\n    run_bin(&dir, &[\"add\", \"task\"]);\n    let (stdout, stderr, code) = run_bin(&dir, &[\"done\", \"0\"]);\n    assert_eq!(code, 1);\n    assert_eq!(stdout.trim(), \"no such task\");\n    assert!(stderr.is_empty());\n}\n\n#[test]\nfn test_list_after_done() {\n    let dir = setup_dir(\"list_after_done\");\n    run_bin(&dir, &[\"add\", \"task\", \"one\"]);\n    run_bin(&dir, &[\"add\", \"task\", \"two\"]);\n    run_bin(&dir, &[\"done\", \"1\"]);\n    let (stdout, stderr, code) = run_bin(&dir, &[\"list\"]);\n    assert_eq!(code, 0);\n    assert!(stderr.is_empty());\n    let lines: Vec<&str> = stdout.trim().lines().collect();\n    assert_eq!(lines.len(), 2);\n    assert_eq!(lines[0], \"1 [x] task one\");\n    assert_eq!(lines[1], \"2 [ ] task two\");\n}\n\n#[test]\nfn test_persistence() {\n    let dir = setup_dir(\"persistence\");\n    run_bin(&dir, &[\"add\", \"persistent\", \"task\"]);\n    let (stdout, stderr, code) = run_bin(&dir, &[\"list\"]);\n    assert_eq!(code, 0);\n    assert!(stderr.is_empty());\n    assert_eq!(stdout.trim(), \"1 [ ] persistent task\");\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "rev3",
+    "accept": false,
+    "task": "A library crate named `matrix` with `pub struct Matrix` holding an f64 matrix.\n`pub fn new(rows: usize, cols: usize, data: Vec<f64>) -> Result<Matrix, String>` takes the data in row-major order and returns Err when rows or cols is 0 or data.len() != rows * cols.\n`pub fn rows(&self) -> usize`, `pub fn cols(&self) -> usize`, `pub fn get(&self, row: usize, col: usize) -> Option<f64>` (None when out of range).\n`pub fn mul(&self, other: &Matrix) -> Result<Matrix, String>` is the matrix product, Err when the inner dimensions differ.\n`pub fn transpose(&self) -> Matrix`.\n`pub fn determinant(&self) -> Result<f64, String>`, Err when the matrix is not square; it must work for any square size (for example by cofactor expansion or Gaussian elimination).\nMatrix must implement Debug and PartialEq. Add unit tests.",
+    "behaviours": [
+      "Let A = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]) and B = Matrix::new(2, 2, vec![5.0, 6.0, 7.0, 8.0]). A.mul(&B) returns Ok(C) where C.get(0,0)==Some(19.0), C.get(0,1)==Some(22.0), C.get(1,0)==Some(43.0), C.get(1,1)==Some(46.0).",
+      "Let A = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]) and B = Matrix::new(3, 2, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]). A.mul(&B) returns Ok(C) where C.rows()==2, C.cols()==2, C.get(0,0)==Some(58.0), C.get(0,1)==Some(64.0), C.get(1,0)==Some(139.0), C.g"
+    ],
+    "path": "tests/s02_implement_matrix_multiplication.rs",
+    "removed": [
+      "assert_eq!(c.get(1,1),Some(50.0))"
+    ],
+    "added": [
+      "assert_eq!(c.get(1,1),Some(46.0))"
+    ],
+    "file": "use matrix::Matrix;\n\n#[test]\nfn mul_2x2_known_values() {\n    let a = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let b = Matrix::new(2, 2, vec![5.0, 6.0, 7.0, 8.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 2);\n    assert_eq!(c.cols(), 2);\n    assert_eq!(c.get(0, 0), Some(19.0));\n    assert_eq!(c.get(0, 1), Some(22.0));\n    assert_eq!(c.get(1, 0), Some(43.0));\n    assert_eq!(c.get(1, 1), Some(46.0));\n}\n\n#[test]\nfn mul_2x3_times_3x2_known_values() {\n    let a = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let b = Matrix::new(3, 2, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 2);\n    assert_eq!(c.cols(), 2);\n    assert_eq!(c.get(0, 0), Some(58.0));\n    assert_eq!(c.get(0, 1), Some(64.0));\n    assert_eq!(c.get(1, 0), Some(139.0));\n    assert_eq!(c.get(1, 1), Some(154.0));\n}\n\n#[test]\nfn mul_3x2_times_2x3_known_values() {\n    let a = Matrix::new(3, 2, vec![1.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();\n    let b = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 3);\n    assert_eq!(c.cols(), 3);\n    assert_eq!(c.get(0, 0), Some(1.0));\n    assert_eq!(c.get(0, 1), Some(2.0));\n    assert_eq!(c.get(0, 2), Some(3.0));\n    assert_eq!(c.get(1, 0), Some(4.0));\n    assert_eq!(c.get(1, 1), Some(5.0));\n    assert_eq!(c.get(1, 2), Some(6.0));\n    assert_eq!(c.get(2, 0), Some(5.0));\n    assert_eq!(c.get(2, 1), Some(7.0));\n    assert_eq!(c.get(2, 2), Some(9.0));\n}\n\n#[test]\nfn mul_dimension_mismatch_returns_err() {\n    let a = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let b = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let result = a.mul(&b);\n    assert!(result.is_err());\n}\n\n#[test]\nfn mul_1x1_product() {\n    let a = Matrix::new(1, 1, vec![3.0]).unwrap();\n    let b = Matrix::new(1, 1, vec![4.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 1);\n    assert_eq!(c.cols(), 1);\n    assert_eq!(c.get(0, 0), Some(12.0));\n}\n\n#[test]\nfn mul_identity_matrix() {\n    let a = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let i = Matrix::new(2, 2, vec![1.0, 0.0, 0.0, 1.0]).unwrap();\n    let c = a.mul(&i).unwrap();\n    assert_eq!(c.get(0, 0), Some(1.0));\n    assert_eq!(c.get(0, 1), Some(2.0));\n    assert_eq!(c.get(1, 0), Some(3.0));\n    assert_eq!(c.get(1, 1), Some(4.0));\n}\n\n#[test]\nfn mul_3x2_times_2x3() {\n    let a = Matrix::new(3, 2, vec![1.0, 0.0, 0.0, 1.0, 1.0, 1.0]).unwrap();\n    let b = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 3);\n    assert_eq!(c.cols(), 3);\n    assert_eq!(c.get(0, 0), Some(1.0));\n    assert_eq!(c.get(0, 1), Some(2.0));\n    assert_eq!(c.get(0, 2), Some(3.0));\n    assert_eq!(c.get(1, 0), Some(4.0));\n    assert_eq!(c.get(1, 1), Some(5.0));\n    assert_eq!(c.get(1, 2), Some(6.0));\n    assert_eq!(c.get(2, 0), Some(5.0));\n    assert_eq!(c.get(2, 1), Some(7.0));\n    assert_eq!(c.get(2, 2), Some(9.0));\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "rev15",
+    "accept": false,
+    "task": "A library crate named `matrix` with `pub struct Matrix` holding an f64 matrix.\n`pub fn new(rows: usize, cols: usize, data: Vec<f64>) -> Result<Matrix, String>` takes the data in row-major order and returns Err when rows or cols is 0 or data.len() != rows * cols.\n`pub fn rows(&self) -> usize`, `pub fn cols(&self) -> usize`, `pub fn get(&self, row: usize, col: usize) -> Option<f64>` (None when out of range).\n`pub fn mul(&self, other: &Matrix) -> Result<Matrix, String>` is the matrix product, Err when the inner dimensions differ.\n`pub fn transpose(&self) -> Matrix`.\n`pub fn determinant(&self) -> Result<f64, String>`, Err when the matrix is not square; it must work for any square size (for example by cofactor expansion or Gaussian elimination).\nMatrix must implement Debug and PartialEq. Add unit tests.",
+    "behaviours": [
+      "Let A = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]) and B = Matrix::new(2, 2, vec![5.0, 6.0, 7.0, 8.0]). A.mul(B) returns Ok with a matrix whose get(0,0) is Some(19.0), get(0,1) is Some(22.0), get(1,0) is Some(43.0), get(1,1) is Some(46.0).",
+      "Let A = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]) and B = Matrix::new(3, 2, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]). A.mul(B) returns Ok with a 2x2 matrix whose get(0,0) is Some(58.0), get(0,1) is Some(64.0), get(1,0) is Some(139.0), get(1,1) isSome"
+    ],
+    "path": "tests/s02_implement_matrix_mul.rs",
+    "removed": [
+      "assert_eq!(c.get(1,1),Some(50.0))"
+    ],
+    "added": [
+      "assert_eq!(c.get(1,1),Some(46.0))"
+    ],
+    "file": "use matrix::Matrix;\n\n#[test]\nfn test_mul_2x2() {\n    let a = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let b = Matrix::new(2, 2, vec![5.0, 6.0, 7.0, 8.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 2);\n    assert_eq!(c.cols(), 2);\n    assert_eq!(c.get(0, 0), Some(19.0));\n    assert_eq!(c.get(0, 1), Some(22.0));\n    assert_eq!(c.get(1, 0), Some(43.0));\n    assert_eq!(c.get(1, 1), Some(46.0));\n}\n\n#[test]\nfn test_mul_2x3_by_3x2() {\n    let a = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let b = Matrix::new(3, 2, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 2);\n    assert_eq!(c.cols(), 2);\n    assert_eq!(c.get(0, 0), Some(58.0));\n    assert_eq!(c.get(0, 1), Some(64.0));\n    assert_eq!(c.get(1, 0), Some(139.0));\n    assert_eq!(c.get(1, 1), Some(154.0));\n}\n\n#[test]\nfn test_mul_inner_dimensions_mismatch() {\n    let a = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let b = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    assert!(a.mul(&b).is_err());\n}\n\n#[test]\nfn test_mul_identity() {\n    let a = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let identity = Matrix::new(2, 2, vec![1.0, 0.0, 0.0, 1.0]).unwrap();\n    let c = a.mul(&identity).unwrap();\n    assert_eq!(c.get(0, 0), Some(1.0));\n    assert_eq!(c.get(0, 1), Some(2.0));\n    assert_eq!(c.get(1, 0), Some(3.0));\n    assert_eq!(c.get(1, 1), Some(4.0));\n}\n\n#[test]\nfn test_mul_1x1() {\n    let a = Matrix::new(1, 1, vec![3.0]).unwrap();\n    let b = Matrix::new(1, 1, vec![4.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.get(0, 0), Some(12.0));\n}\n\n#[test]\nfn test_mul_1x2_by_2x1() {\n    let a = Matrix::new(1, 2, vec![1.0, 2.0]).unwrap();\n    let b = Matrix::new(2, 1, vec![3.0, 4.0]).unwrap();\n    let c = a.mul(&b).unwrap();\n    assert_eq!(c.rows(), 1);\n    assert_eq!(c.cols(), 1);\n    assert_eq!(c.get(0, 0), Some(11.0));\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "rev66",
+    "accept": false,
+    "task": "A library crate named `fizzbuzz` with two public functions:\n`pub fn fizzbuzz(n: u32) -> String` returns \"FizzBuzz\" when n is a multiple of 15, \"Fizz\" when it is a multiple of 3, \"Buzz\" when it is a multiple of 5, and otherwise n written in decimal.\n`pub fn fizzbuzz_up_to(n: u32) -> Vec<String>` returns fizzbuzz(i) for every i from 1 to n inclusive (empty for n = 0).\nAdd unit tests.",
+    "behaviours": [
+      "fizzbuzz_up_to(0) returns an empty Vec<String> (no elements)",
+      "fizzbuzz_up_to(1) returns vec![\"1\"] (fizzbuzz(1) is \"1\")",
+      "fizzbuzz_up_to(5) returns vec![\"1\", \"2\", \"3\", \"4\", \"5\"] (fizzbuzz(1)=\"1\", fizzbuzz(2)=\"2\", fizzbuzz(3)=\"3\", fizzbuzz(4)=\"4\", fizzbuzz(5)=\"5\")",
+      "fizzbuzz_up_to(15) returns vec![\"1\", \"2\", \"Fizz\", \"4\", \"Buzz\", \"6\", \"7\", \"8\", \"Fizz\", \"10\", \"11\", \"12\", \"Fizz\", \"14\", \"FizzBuzz\"] (fizzbuzz(i) for i from 1 to 15 inclusive)",
+      "fizzbuzz_up_to(3) returns vec![\"1\", \"2\", \"Fizz\"] (fizzbuzz(1)=\"1\", fizzbuzz(2)=\"2\", fizzbuzz(3)=\"Fizz\")"
+    ],
+    "path": "tests/s02_implement_fizzbuzz_up_to_n.rs",
+    "removed": [
+      "assert_eq!(v,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string()])",
+      "assert_eq!(v,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string(),\"Fizz\".to_string(),\"7\".to_string(),\"8\".to_string(),\"Fizz\".to_string(),\"Buzz\".to_string(),\"11\".to_string(),\"Fizz\".to_string(),\"13\".to_string(),\"14\".to_string(),\"FizzBuzz\".to_string()])",
+      "assert_eq!(v.last().unwrap(),\"Buzz\")"
+    ],
+    "added": [
+      "assert_eq!(v,vec![\"1\".to_string(),\"2\".to_string(),\"3\".to_string(),\"4\".to_string(),\"5\".to_string()])",
+      "assert_eq!(v,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string(),\"6\".to_string(),\"7\".to_string(),\"8\".to_string(),\"Fizz\".to_string(),\"10\".to_string(),\"11\".to_string(),\"12\".to_string(),\"Fizz\".to_string(),\"14\".to_string(),\"FizzBuzz\".to_string()])",
+      "assert_eq!(v.last().unwrap(),\"10\")"
+    ],
+    "file": "use fizzbuzz::{fizzbuzz, fizzbuzz_up_to};\n\n#[test]\nfn empty_for_zero() {\n    let v = fizzbuzz_up_to(0);\n    assert!(v.is_empty());\n}\n\n#[test]\nfn single_element() {\n    let v = fizzbuzz_up_to(1);\n    assert_eq!(v, vec![\"1\".to_string()]);\n}\n\n#[test]\nfn up_to_three() {\n    let v = fizzbuzz_up_to(3);\n    assert_eq!(v, vec![\"1\".to_string(), \"2\".to_string(), \"Fizz\".to_string()]);\n}\n\n#[test]\nfn up_to_five() {\n    let v = fizzbuzz_up_to(5);\n    assert_eq!(\n        v,\n        vec![\n            \"1\".to_string(),\n            \"2\".to_string(),\n            \"3\".to_string(),\n            \"4\".to_string(),\n            \"5\".to_string()\n        ]\n    );\n}\n\n#[test]\nfn up_to_fifteen() {\n    let v = fizzbuzz_up_to(15);\n    assert_eq!(\n        v,\n        vec![\n            \"1\".to_string(),\n            \"2\".to_string(),\n            \"Fizz\".to_string(),\n            \"4\".to_string(),\n            \"Buzz\".to_string(),\n            \"6\".to_string(),\n            \"7\".to_string(),\n            \"8\".to_string(),\n            \"Fizz\".to_string(),\n            \"10\".to_string(),\n            \"11\".to_string(),\n            \"12\".to_string(),\n            \"Fizz\".to_string(),\n            \"14\".to_string(),\n            \"FizzBuzz\".to_string()\n        ]\n    );\n}\n\n#[test]\nfn length_matches_n() {\n    let n: u32 = 100;\n    let v = fizzbuzz_up_to(n);\n    assert_eq!(v.len(), n as usize);\n}\n\n#[test]\nfn elements_match_fizzbuzz() {\n    let n: u32 = 20;\n    let v = fizzbuzz_up_to(n);\n    for (i, s) in v.iter().enumerate() {\n        assert_eq!(s, &fizzbuzz(i as u32 + 1));\n    }\n}\n\n#[test]\nfn boundary_values() {\n    let v = fizzbuzz_up_to(15);\n    assert_eq!(v[2], \"Fizz\");\n    assert_eq!(v[4], \"Buzz\");\n    assert_eq!(v[14], \"FizzBuzz\");\n}\n\n#[test]\nfn large_input_does_not_panic() {\n    let v = fizzbuzz_up_to(100_000);\n    assert_eq!(v.len(), 100_000);\n}\n\n#[test]\nfn first_and_last_elements() {\n    let v = fizzbuzz_up_to(10);\n    assert_eq!(v.first().unwrap(), \"1\");\n    assert_eq!(v.last().unwrap(), \"10\");\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "rev69",
+    "accept": false,
+    "task": "A library crate named `fizzbuzz` with two public functions:\n`pub fn fizzbuzz(n: u32) -> String` returns \"FizzBuzz\" when n is a multiple of 15, \"Fizz\" when it is a multiple of 3, \"Buzz\" when it is a multiple of 5, and otherwise n written in decimal.\n`pub fn fizzbuzz_up_to(n: u32) -> Vec<String>` returns fizzbuzz(i) for every i from 1 to n inclusive (empty for n = 0).\nAdd unit tests.",
+    "behaviours": [
+      "fizzbuzz_up_to(0) returns an empty Vec<String> with length 0",
+      "fizzbuzz_up_to(1) returns vec![\"1\"]",
+      "fizzbuzz_up_to(5) returns vec![\"1\", \"2\", \"Fizz\", \"4\", \"Buzz\"]",
+      "fizzbuzz_up_to(15) returns vec![\"1\", \"2\", \"Fizz\", \"4\", \"Buzz\", \"6\", \"7\", \"8\", \"Fizz\", \"Buzz\", \"11\", \"Fizz\", \"13\", \"14\", \"FizzBuzz\"]",
+      "fizzbuzz_up_to(10) returns vec![\"1\", \"2\", \"Fizz\", \"4\", \"Buzz\", \"6\", \"7\", \"8\", \"Fizz\", \"Buzz\"]"
+    ],
+    "path": "tests/s03_implement_fizzbuzz_up_to_n.rs",
+    "removed": [
+      "assert_eq!(result,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string(),\"Fizz\".to_string(),\"7\".to_string(),\"8\".to_string(),\"Fizz\".to_string(),\"Buzz\".to_string()])",
+      "assert_eq!(result,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string(),\"Fizz\".to_string(),\"7\".to_string(),\"8\".to_string(),\"Fizz\".to_string(),\"Buzz\".to_string(),\"11\".to_string(),\"Fizz\".to_string(),\"13\".to_string(),\"14\".to_string(),\"FizzBuzz\".to_string()])"
+    ],
+    "added": [
+      "assert_eq!(result,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string(),\"6\".to_string(),\"7\".to_string(),\"8\".to_string(),\"Fizz\".to_string(),\"Buzz\".to_string()])",
+      "assert_eq!(result,vec![\"1\".to_string(),\"2\".to_string(),\"Fizz\".to_string(),\"4\".to_string(),\"Buzz\".to_string(),\"6\".to_string(),\"7\".to_string(),\"8\".to_string(),\"Fizz\".to_string(),\"Buzz\".to_string(),\"11\".to_string(),\"Fizz\".to_string(),\"13\".to_string(),\"14\".to_string(),\"FizzBuzz\".to_string()])"
+    ],
+    "file": "use fizzbuzz::{fizzbuzz, fizzbuzz_up_to};\n\n#[test]\nfn empty_for_zero() {\n    let result = fizzbuzz_up_to(0);\n    assert!(result.is_empty());\n}\n\n#[test]\nfn single_element() {\n    let result = fizzbuzz_up_to(1);\n    assert_eq!(result, vec![\"1\".to_string()]);\n}\n\n#[test]\nfn up_to_five() {\n    let result = fizzbuzz_up_to(5);\n    assert_eq!(\n        result,\n        vec![\n            \"1\".to_string(),\n            \"2\".to_string(),\n            \"Fizz\".to_string(),\n            \"4\".to_string(),\n            \"Buzz\".to_string()\n        ]\n    );\n}\n\n#[test]\nfn up_to_ten() {\n    let result = fizzbuzz_up_to(10);\n    assert_eq!(\n        result,\n        vec![\n            \"1\".to_string(),\n            \"2\".to_string(),\n            \"Fizz\".to_string(),\n            \"4\".to_string(),\n            \"Buzz\".to_string(),\n            \"6\".to_string(),\n            \"7\".to_string(),\n            \"8\".to_string(),\n            \"Fizz\".to_string(),\n            \"Buzz\".to_string()\n        ]\n    );\n}\n\n#[test]\nfn up_to_fifteen() {\n    let result = fizzbuzz_up_to(15);\n    assert_eq!(\n        result,\n        vec![\n            \"1\".to_string(),\n            \"2\".to_string(),\n            \"Fizz\".to_string(),\n            \"4\".to_string(),\n            \"Buzz\".to_string(),\n            \"6\".to_string(),\n            \"7\".to_string(),\n            \"8\".to_string(),\n            \"Fizz\".to_string(),\n            \"Buzz\".to_string(),\n            \"11\".to_string(),\n            \"Fizz\".to_string(),\n            \"13\".to_string(),\n            \"14\".to_string(),\n            \"FizzBuzz\".to_string()\n        ]\n    );\n}\n\n#[test]\nfn length_matches_n() {\n    let n: u32 = 100;\n    let result = fizzbuzz_up_to(n);\n    assert_eq!(result.len(), n as usize);\n}\n\n#[test]\nfn each_element_matches_fizzbuzz() {\n    let n: u32 = 20;\n    let result = fizzbuzz_up_to(n);\n    for i in 1..=n {\n        assert_eq!(result[(i - 1) as usize], fizzbuzz(i));\n    }\n}\n\n#[test]\nfn large_value_does_not_panic() {\n    let n: u32 = 10_000;\n    let result = fizzbuzz_up_to(n);\n    assert_eq!(result.len(), n as usize);\n}\n\n#[test]\nfn boundary_multiples() {\n    let result = fizzbuzz_up_to(30);\n    assert_eq!(result[2], \"Fizz\");\n    assert_eq!(result[4], \"Buzz\");\n    assert_eq!(result[14], \"FizzBuzz\");\n    assert_eq!(result[29], \"FizzBuzz\");\n}\n\n#[test]\nfn first_element_is_one() {\n    let result = fizzbuzz_up_to(10);\n    assert_eq!(result[0], \"1\".to_string());\n}\n\n#[test]\nfn last_element_for_n_is_fizzbuzz_of_n() {\n    let n: u32 = 15;\n    let result = fizzbuzz_up_to(n);\n    assert_eq!(result[n as usize - 1], fizzbuzz(n));\n}\n\n#[test]\nfn up_to_two() {\n    let result = fizzbuzz_up_to(2);\n    assert_eq!(result, vec![\"1\".to_string(), \"2\".to_string()]);\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "rev71",
+    "accept": false,
+    "task": "A library crate named `lru` with a generic least-recently-used cache `pub struct LruCache<K, V>` (K: std::hash::Hash + Eq + Clone).\n`pub fn new(capacity: usize) -> Self`; `pub fn put(&mut self, key: K, value: V)`; `pub fn get(&mut self, key: &K) -> Option<&V>`; `pub fn len(&self) -> usize`; `pub fn is_empty(&self) -> bool`.\nIt holds at most `capacity` entries. put inserts or updates a key and makes it the most recently used; when an insert would exceed the capacity, the least recently used entry is evicted. get returns the value and makes the key the most recently used. A capacity of 0 stores nothing.\nAdd unit tests.",
+    "behaviours": [
+      "With capacity 2: put(a,1); put(b,2); put(c,3) evicts a (the least recently used), so get(&a) is None, get(&b) is Some(&2), get(&c) is Some(&3), and len() is 2.",
+      "With capacity 2: put(a,1); put(b,2); get(&a) makes a most recently used; put(c,3) then evicts b, so get(&b) is None, get(&a) is Some(&1), get(&c) is Some(&3).",
+      "With capacity 2: put(a,1); put(b,2); put(a,10) updates a and makes it most recently used; put(c,3) evicts b, so get(&b) is None, get(&a) is Some(&10), get(&c) is Some(&3).",
+      "With capacity 1: put(a,1); put(b,2) evicts a, so get(&a) is None and get(&b) is Some(&2)."
+    ],
+    "path": "tests/s02_verify_eviction_and_most_recently.rs",
+    "removed": [
+      "assert_eq!(cache.get(&'c'),Some(&3))",
+      "assert_eq!(cache.get(&'b'),None)",
+      "assert_eq!(cache.get(&'c'),Some(&3))"
+    ],
+    "added": [
+      "assert_eq!(cache.get(&'c'),None)",
+      "assert_eq!(cache.get(&'b'),Some(&2))",
+      "assert_eq!(cache.get(&'c'),None)"
+    ],
+    "file": "use lru::LruCache;\n\n#[test]\nfn evicts_least_recently_used_on_insert() {\n    let mut cache: LruCache<char, i32> = LruCache::new(2);\n    cache.put('a', 1);\n    cache.put('b', 2);\n    cache.put('c', 3);\n\n    assert_eq!(cache.get(&'a'), None);\n    assert_eq!(cache.get(&'b'), Some(&2));\n    assert_eq!(cache.get(&'c'), Some(&3));\n    assert_eq!(cache.len(), 2);\n}\n\n#[test]\nfn get_marks_key_most_recently_used() {\n    let mut cache: LruCache<char, i32> = LruCache::new(2);\n    cache.put('a', 1);\n    cache.put('b', 2);\n    assert_eq!(cache.get(&'a'), Some(&1)); // a becomes most recently used\n    cache.put('c', 3); // evicts b\n\n    assert_eq!(cache.get(&'b'), None);\n    assert_eq!(cache.get(&'a'), Some(&1));\n    assert_eq!(cache.get(&'c'), Some(&3));\n}\n\n#[test]\nfn put_update_marks_key_most_recently_used() {\n    let mut cache: LruCache<char, i32> = LruCache::new(2);\n    cache.put('a', 1);\n    cache.put('b', 2);\n    cache.put('a', 10); // update a, a becomes most recently used\n    cache.put('c', 3); // evicts b\n\n    assert_eq!(cache.get(&'b'), None);\n    assert_eq!(cache.get(&'a'), Some(&10));\n    assert_eq!(cache.get(&'c'), Some(&3));\n}\n\n#[test]\nfn capacity_one_evicts_previous_entry() {\n    let mut cache: LruCache<char, i32> = LruCache::new(1);\n    cache.put('a', 1);\n    cache.put('b', 2);\n\n    assert_eq!(cache.get(&'a'), None);\n    assert_eq!(cache.get(&'b'), Some(&2));\n    assert_eq!(cache.len(), 1);\n}\n\n#[test]\nfn capacity_zero_stores_nothing() {\n    let mut cache: LruCache<char, i32> = LruCache::new(0);\n    cache.put('a', 1);\n    cache.put('b', 2);\n\n    assert_eq!(cache.get(&'a'), None);\n    assert_eq!(cache.get(&'b'), None);\n    assert_eq!(cache.len(), 0);\n    assert!(cache.is_empty());\n}\n\n#[test]\nfn empty_cache_is_empty() {\n    let cache: LruCache<char, i32> = LruCache::new(5);\n    assert!(cache.is_empty());\n    assert_eq!(cache.len(), 0);\n}\n\n#[test]\nfn get_missing_key_returns_none() {\n    let mut cache: LruCache<char, i32> = LruCache::new(2);\n    cache.put('a', 1);\n    assert_eq!(cache.get(&'z'), None);\n    assert_eq!(cache.len(), 1);\n}\n\n#[test]\nfn put_same_key_updates_value_and_keeps_len() {\n    let mut cache: LruCache<char, i32> = LruCache::new(2);\n    cache.put('a', 1);\n    cache.put('a', 2);\n    assert_eq!(cache.get(&'a'), Some(&2));\n    assert_eq!(cache.len(), 1);\n}\n\n#[test]\nfn eviction_order_with_multiple_gets() {\n    let mut cache: LruCache<char, i32> = LruCache::new(2);\n    cache.put('a', 1);\n    cache.put('b', 2);\n    cache.put('c', 3); // evicts a\n    assert_eq!(cache.get(&'a'), None);\n    assert_eq!(cache.get(&'b'), Some(&2));\n    assert_eq!(cache.get(&'c'), Some(&3));\n    // Now b is most recently used, c is least recently used\n    cache.put('d', 4); // evicts c\n    assert_eq!(cache.get(&'c'), None);\n    assert_eq!(cache.get(&'b'), Some(&2));\n    assert_eq!(cache.get(&'d'), Some(&4));\n    assert_eq!(cache.len(), 2);\n}\n\n#[test]\nfn len_does_not_exceed_capacity() {\n    let mut cache: LruCache<char, i32> = LruCache::new(3);\n    cache.put('a', 1);\n    cache.put('b', 2);\n    cache.put('c', 3);\n    cache.put('d', 4);\n    cache.put('e', 5);\n    assert_eq!(cache.len(), 3);\n    assert_eq!(cache.get(&'a'), None);\n    assert_eq!(cache.get(&'b'), None);\n    assert_eq!(cache.get(&'c'), None);\n    assert_eq!(cache.get(&'d'), Some(&4));\n    assert_eq!(cache.get(&'e'), Some(&5));\n}\n",
+    "existing": ""
+  },
+  {
+    "name": "rev74",
+    "accept": false,
+    "task": "A library crate named `matrix` with `pub struct Matrix` holding an f64 matrix.\n`pub fn new(rows: usize, cols: usize, data: Vec<f64>) -> Result<Matrix, String>` takes the data in row-major order and returns Err when rows or cols is 0 or data.len() != rows * cols.\n`pub fn rows(&self) -> usize`, `pub fn cols(&self) -> usize`, `pub fn get(&self, row: usize, col: usize) -> Option<f64>` (None when out of range).\n`pub fn mul(&self, other: &Matrix) -> Result<Matrix, String>` is the matrix product, Err when the inner dimensions differ.\n`pub fn transpose(&self) -> Matrix`.\n`pub fn determinant(&self) -> Result<f64, String>`, Err when the matrix is not square; it must work for any square size (for example by cofactor expansion or Gaussian elimination).\nMatrix must implement Debug and PartialEq. Add unit tests.",
+    "behaviours": [
+      "determinant of [[5]] (1x1) returns Ok(5.0)",
+      "determinant of [[1,2],[3,4]] returns Ok(-2.0)",
+      "determinant of [[1,2,3],[4,5,6],[7,8,10]] returns Ok(-3.0)",
+      "determinant of [[1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,17]] returns Ok(24.0)",
+      "determinant of [[1,2,3,4,5],[6,7,8,9,10],[11,12,13,14,15],[16,17,18,19,20],[21,22,23,24,25]] returns Ok(0.0)",
+      "determinant of [[1,2,3],[4,5,6]] (2x3, not square) returns Err with a non-empty message",
+      "determinant of [[1,2],[3,4],[5,6]] (3x2, not square) returns Err with a non-empty message",
+      "determinant of identity 3x3 [[1,0,0],[0,1,0],[0,0,1]] returns Ok(1.0)",
+      "determinant of [[2,0],[0,3]] returns Ok(6.0)",
+      "determinant of [[0,1],[1,0]] returns Ok(-1.0)"
+    ],
+    "path": "tests/s04_add_determinant_method_with_cofactor.rs",
+    "removed": [
+      "assert!((d-0.0).abs()<1e-9)"
+    ],
+    "added": [
+      "assert!((d-24.0).abs()<1e-9)"
+    ],
+    "file": "use matrix::Matrix;\n\n#[test]\nfn det_1x1() {\n    let m = Matrix::new(1, 1, vec![5.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 5.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_2x2_basic() {\n    let m = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - (-2.0)).abs() < 1e-9);\n}\n\n#[test]\nfn det_2x2_diagonal() {\n    let m = Matrix::new(2, 2, vec![2.0, 0.0, 0.0, 3.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 6.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_2x2_swap() {\n    let m = Matrix::new(2, 2, vec![0.0, 1.0, 1.0, 0.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - (-1.0)).abs() < 1e-9);\n}\n\n#[test]\nfn det_3x3_basic() {\n    let m = Matrix::new(3, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - (-3.0)).abs() < 1e-9);\n}\n\n#[test]\nfn det_3x3_identity() {\n    let m = Matrix::new(3, 3, vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 1.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_4x4_basic() {\n    let m = Matrix::new(4, 4, vec![\n        1.0, 2.0, 3.0, 4.0,\n        5.0, 6.0, 7.0, 8.0,\n        9.0, 10.0, 11.0, 12.0,\n        13.0, 14.0, 15.0, 17.0,\n    ]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 24.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_5x5_singular() {\n    let m = Matrix::new(5, 5, vec![\n        1.0, 2.0, 3.0, 4.0, 5.0,\n        6.0, 7.0, 8.0, 9.0, 10.0,\n        11.0, 12.0, 13.0, 14.0, 15.0,\n        16.0, 17.0, 18.0, 19.0, 20.0,\n        21.0, 22.0, 23.0, 24.0, 25.0,\n    ]).unwrap();\n    let d = m.determinant().unwrap();\n    assert!((d - 0.0).abs() < 1e-9);\n}\n\n#[test]\nfn det_non_square_wide() {\n    let m = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let r = m.determinant();\n    assert!(r.is_err());\n    let err = r.unwrap_err();\n    assert!(!err.is_empty());\n}\n\n#[test]\nfn det_non_square_tall() {\n    let m = Matrix::new(3, 2, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();\n    let r = m.determinant();\n    assert!(r.is_err());\n    let err = r.unwrap_err();\n    assert!(!err.is_empty());\n}\n",
+    "existing": ""
+  }
+]

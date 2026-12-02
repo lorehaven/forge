@@ -1,0 +1,372 @@
+//! `artificer.toml`.
+
+use quench_core::error::{Context, Result};
+use quench_serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelConfig {
+    /// Base URL including `/v1`.
+    pub url: String,
+    /// Model name sent in requests (llama-server's `--alias`).
+    pub model: String,
+    #[serde(default = "default_temperature")]
+    pub temperature: f32,
+    #[serde(default = "default_max_tokens")]
+    pub max_tokens: u32,
+    /// Let the model emit a thinking block (`enable_thinking` chat-template flag).
+    #[serde(default)]
+    pub thinking: bool,
+    #[serde(default = "default_model_timeout")]
+    pub timeout_secs: u64,
+}
+
+const fn default_temperature() -> f32 {
+    0.2
+}
+const fn default_max_tokens() -> u32 {
+    4096
+}
+const fn default_model_timeout() -> u64 {
+    600
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Models {
+    pub planner: ModelConfig,
+    pub worker: ModelConfig,
+    /// A model of its own for judging changed test expectations (default: the planner).
+    #[serde(default)]
+    pub judge: Option<ModelConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gate {
+    pub commands: Vec<Vec<String>>,
+    #[serde(default = "default_gate_timeout")]
+    pub timeout_secs: u64,
+    #[serde(default)]
+    pub target_dir: Option<String>,
+    /// Memory each process that builds or runs generated code may allocate, in MiB (0: no limit).
+    #[serde(default = "default_gate_memory")]
+    pub memory_mb: u64,
+    /// Whether generated code runs in a sandbox (see `sandbox.rs`).
+    #[serde(default)]
+    pub sandbox: Sandbox,
+    /// Memory everything a sandboxed command starts may use together, in MiB (0: no limit).
+    #[serde(default = "default_tree_memory")]
+    pub tree_memory_mb: u64,
+    /// Further paths sandboxed code may read (it sees the system, the toolchain, the project and its path dependencies).
+    #[serde(default)]
+    pub sandbox_read: Vec<String>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sandbox {
+    /// Sandboxed where bubblewrap works; elsewhere not, and the run says so.
+    #[default]
+    Auto,
+    /// Sandboxed or not at all.
+    On,
+    Off,
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Self {
+            commands: Vec::new(),
+            timeout_secs: default_gate_timeout(),
+            target_dir: None,
+            memory_mb: default_gate_memory(),
+            sandbox: Sandbox::default(),
+            tree_memory_mb: default_tree_memory(),
+            sandbox_read: Vec::new(),
+        }
+    }
+}
+
+const fn default_tree_memory() -> u64 {
+    32_768
+}
+
+const fn default_gate_memory() -> u64 {
+    16_384
+}
+
+const fn default_gate_timeout() -> u64 {
+    900
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    #[serde(default = "default_retries")]
+    pub retries_per_step: u32,
+    /// Replans allowed in a row without a step passing in between; passing a step refills it.
+    #[serde(default = "default_replans")]
+    pub replans: u32,
+    /// Replans allowed in the whole run.
+    #[serde(default = "default_max_replans")]
+    pub max_replans: u32,
+    /// Wall-clock budget of one run in seconds (0: none). When it runs out the step in progress is reverted and the run
+    /// ends with the finished steps kept. `artificer chat` applies 1800 when this is 0.
+    #[serde(default)]
+    pub max_run_secs: u64,
+    /// After this many failed attempts by the worker, the planner model takes the step itself.
+    #[serde(default = "default_escalate_after")]
+    pub escalate_after: u32,
+    #[serde(default = "default_max_steps")]
+    pub max_steps: usize,
+    #[serde(default = "default_context_bytes")]
+    pub context_bytes: usize,
+    /// A plan step estimated above this many new lines is sent back to be split.
+    #[serde(default = "default_max_step_lines")]
+    pub max_step_lines: u32,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            retries_per_step: default_retries(),
+            replans: default_replans(),
+            max_replans: default_max_replans(),
+            max_run_secs: 0,
+            escalate_after: default_escalate_after(),
+            max_steps: default_max_steps(),
+            context_bytes: default_context_bytes(),
+            max_step_lines: default_max_step_lines(),
+        }
+    }
+}
+
+const fn default_retries() -> u32 {
+    2
+}
+const fn default_replans() -> u32 {
+    1
+}
+const fn default_max_replans() -> u32 {
+    4
+}
+const fn default_escalate_after() -> u32 {
+    1
+}
+const fn default_max_steps() -> usize {
+    8
+}
+const fn default_context_bytes() -> usize {
+    40_000
+}
+const fn default_max_step_lines() -> u32 {
+    120
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Reviewer {
+    /// Deterministic checks only (placeholders, removed tests).
+    None,
+    /// Also ask the worker model to compare the diff with the step. Noisy with small models.
+    Model,
+}
+
+/// Which stages of the pipeline run.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct Pipeline {
+    /// The planner writes the acceptance tests of a step before the worker starts on it.
+    #[serde(default = "yes")]
+    pub tdd: bool,
+    /// The coder owns the step's tests: it may edit them (to fix a wrong expectation, never to weaken them), and fixing a
+    /// test is simply part of coding. Off: the tests are read-only and a wrong one goes through a dispute with the planner.
+    #[serde(default = "yes")]
+    pub coder_owns_tests: bool,
+    /// Times per step the planner may be asked whether a failing planner-written test is itself wrong (when the worker
+    /// is out of ideas, when the coder reports a test bug, and when the attempts run out).
+    #[serde(default = "two")]
+    pub disputes: u32,
+    #[serde(default = "default_reviewer")]
+    pub reviewer: Reviewer,
+    /// After the last step the planner checks the product against the task and may add steps.
+    /// Extract the task's requirements as a checklist, hold the plan to covering them, and check them one by one at the end.
+    #[serde(default = "yes")]
+    pub requirements: bool,
+    /// After planning, check that every requirement has a step, and have the plan rewritten once if some have none.
+    #[serde(default = "yes")]
+    pub plan_coverage: bool,
+    /// A coder's change to what a test expects is judged from the specification before it is accepted (see `arbiter`).
+    #[serde(default = "yes")]
+    pub verify_test_changes: bool,
+    /// Apply the compiler's `MachineApplicable` suggestions without spending an attempt (missing imports always are).
+    #[serde(default = "yes")]
+    pub compiler_suggestions: bool,
+    /// For a project that already has code: before changing it, write tests of what it does today and keep those that
+    /// pass on the unchanged code.
+    #[serde(default = "yes")]
+    pub characterize: bool,
+    /// Have the expected values of freshly written tests worked out a second time, blind, and decide differences.
+    #[serde(default)]
+    pub verify_tests: bool,
+    /// After the last step, call a finished library at its edges and report crashes in its own code.
+    #[serde(default = "yes")]
+    pub probe_library: bool,
+    /// After the last step, have tests written that mix a finished library's features, and report those that fail and
+    /// are judged right a second time. They change nothing in the project; a listed failure makes the verdict `done, check these`. About a minute per library.
+    #[serde(default = "yes")]
+    pub mixed_tests: bool,
+    /// Write the next step's tests while the current step is coded. Off when one server with one slot does both: the
+    /// requests would only queue behind each other.
+    #[serde(default = "yes")]
+    pub prefetch_tests: bool,
+    /// Tasks that ask for an equivalent of a real command (`wc`, `sort`...) use that command as the specification.
+    #[serde(default = "yes")]
+    pub reference: bool,
+    #[serde(default = "yes")]
+    pub final_review: bool,
+    #[serde(default = "one")]
+    pub finish_rounds: u32,
+    /// Run `cargo fmt` after every edit, before the gate.
+    #[serde(default = "yes")]
+    pub format: bool,
+    /// Generate README.md for a finished project.
+    #[serde(default = "yes")]
+    pub readme: bool,
+    /// When the planner model takes over a failing step, let it think first (slower, reasons better).
+    #[serde(default = "yes")]
+    pub think_on_escalation: bool,
+    /// Before a changed test expectation is refused, judge the refused assertions again with thinking switched on. On
+    /// the 23 fixed cases this was right in 57 of 69 rulings against 44 without, refusing far fewer right changes and
+    /// letting somewhat more wrong ones through.
+    #[serde(default = "yes")]
+    pub think_on_refusal: bool,
+    /// How many rulings the judge makes on a change; with more than one, each assertion goes with the majority.
+    #[serde(default = "one")]
+    pub judge_votes: u32,
+    /// Show the judge the parts of the test file and the earlier code that the assertions refer to, instead of the
+    /// first 6000 characters of each.
+    #[serde(default)]
+    pub judge_excerpts: bool,
+    /// Remember lessons from steps that needed retries, and show relevant ones to the planner and to retries.
+    #[serde(default = "yes")]
+    pub memory: bool,
+}
+
+impl Default for Pipeline {
+    fn default() -> Self {
+        Self {
+            tdd: true,
+            characterize: true,
+            probe_library: true,
+            mixed_tests: true,
+            verify_tests: false,
+            coder_owns_tests: true,
+            disputes: 2,
+            reviewer: Reviewer::None,
+            requirements: true,
+            plan_coverage: true,
+            reference: true,
+            prefetch_tests: true,
+            verify_test_changes: true,
+            compiler_suggestions: true,
+            final_review: true,
+            finish_rounds: 1,
+            format: true,
+            readme: true,
+            memory: true,
+            think_on_escalation: true,
+            think_on_refusal: true,
+            judge_votes: 1,
+            judge_excerpts: false,
+        }
+    }
+}
+
+const fn yes() -> bool {
+    true
+}
+const fn one() -> u32 {
+    1
+}
+const fn two() -> u32 {
+    2
+}
+const fn default_reviewer() -> Reviewer {
+    Reviewer::None
+}
+
+/// A llama-server that `artificer models up` can start.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Server {
+    pub gguf: String,
+    pub port: u16,
+    /// Context tokens per slot.
+    #[serde(default = "default_context")]
+    pub context: u64,
+    #[serde(default = "one_slot")]
+    pub slots: u32,
+    /// KV-cache type for K and V (`f16`, `q8_0`, `q4_0`).
+    #[serde(default = "default_cache")]
+    pub cache_type: String,
+    #[serde(default)]
+    pub alias: Option<String>,
+    /// Extra llama-server flags.
+    #[serde(default)]
+    pub extra: Vec<String>,
+}
+
+fn default_roots() -> Vec<String> {
+    vec!["/mnt/dev/quantized".to_string()]
+}
+const fn default_context() -> u64 {
+    16_384
+}
+const fn one_slot() -> u32 {
+    1
+}
+fn default_cache() -> String {
+    "q8_0".to_string()
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub models: Models,
+    /// Servers for `artificer models up|down|status`, by name (the names match `[models.*]` aliases).
+    #[serde(default)]
+    pub servers: std::collections::BTreeMap<String, Server>,
+    /// Where `models list` looks for GGUF files.
+    #[serde(default = "default_roots")]
+    pub model_roots: Vec<String>,
+    pub gate: Gate,
+    #[serde(default)]
+    pub limits: Limits,
+    #[serde(default)]
+    pub pipeline: Pipeline,
+}
+
+impl Config {
+    pub fn load(path: &Path) -> Result<Self> {
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let mut config: Self = quench_serde::toml::from_str(&text)
+            .with_context(|| format!("parsing {}", path.display()))?;
+        quench_core::ensure!(
+            config.gate.commands.iter().all(|c| !c.is_empty()),
+            "a gate command is empty"
+        );
+        // cargo reads a relative path from the project's directory, this process from its own: make them agree
+        if let Some(target) = &config.gate.target_dir
+            && Path::new(target).is_relative()
+        {
+            let here = std::env::current_dir().context("finding the current directory")?;
+            config.gate.target_dir = Some(here.join(target).display().to_string());
+        }
+        Ok(config)
+    }
+}

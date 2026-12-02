@@ -1,0 +1,6 @@
+id = "calc"
+kind = "lib"
+prompt = """A library crate named `calc` with one public function `pub fn eval(expr: &str) -> Result<f64, String>` that evaluates an arithmetic expression.
+Supported: decimal numbers (like 3, 2.5, .5), the binary operators + - * / with the usual precedence and left associativity, parentheses, unary minus wherever an operand is expected (for example `-4`, `2 * -3`, `-(1 + 2)`), and any amount of whitespace between tokens.
+Return Err with a message for: division by zero, an empty expression, a missing operand or operator, unbalanced parentheses, and any character that is not part of the grammar.
+Write the tokenizer and a recursive-descent parser as separate modules, with unit tests."""
