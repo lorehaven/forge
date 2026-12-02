@@ -741,3 +741,4 @@ in real runs.
 - Not done, asked for: registration in `forge-toolbox`'s list and in `.anvil/release.toml` (the second would publish the crate on the next release). `forge-shell` is the browser frame and its stylesheet: it has nothing for a terminal tool, `forge-tui` is the library for that.
 - From now on the source to edit is `forge/cli/artificer`; `/mnt/dev/artificer/src` is the older copy.
 - Registered 2026-12-02 (user: "yes, register it"): `forge-toolbox` list (`MONITORED_CRATES`, its docs) and `.anvil/release.toml` (the next release publishes `artificer`).
+- Also in `.anvil/install.toml` (the user: 'so it's not registered in anvil install'), 2026-12-02.

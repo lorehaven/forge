@@ -528,3 +528,32 @@ fn every_listed_command_exists_and_every_command_is_listed() {
         );
     }
 }
+
+#[quench_test::test]
+fn a_chat_opened_in_a_cargo_project_is_about_that_project() {
+    let dir = quench_core::tmp::TempDir::new().unwrap();
+    let plain = chat_in(dir.path());
+    assert!(plain.project.is_none());
+    std::fs::write(
+        dir.path().join("Cargo.toml"),
+        "[package]\nname = \"p\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let mut here = Chat::new(plain.cfg.clone(), dir.path().to_path_buf());
+    assert_eq!(here.project.as_deref(), Some(dir.path()));
+    // a build the assistant hands over without a name is a change to it, not a new project beside it
+    here.code_ok = true;
+    let out = here.turn_done(artificer::assistant::Done {
+        outcome: artificer::assistant::Outcome::Build {
+            name: String::new(),
+            kind: String::new(),
+            task: "add a flag".into(),
+        },
+        steps: Vec::new(),
+    });
+    assert!(
+        out.iter()
+            .any(|e| matches!(e, Effect::Run { dir: d, scaffold: None, .. } if d == dir.path())),
+        "{out:?}"
+    );
+}

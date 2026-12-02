@@ -1,6 +1,7 @@
 [install]
 packages = [
     "anvil",
+    "artificer",
     "conveyor-cli",
     "foreman",
     "forge-toolbox",

@@ -250,11 +250,13 @@ impl Chat {
         }
         let run_dir = root.join(".artificer");
         let places = Places::new(&root);
+        // a chat opened in a Cargo project is about that project: `build` without a name changes it
+        let project = root.join("Cargo.toml").exists().then(|| root.clone());
         Self {
             cfg,
             root,
             run_dir,
-            project: None,
+            project,
             convo: Vec::new(),
             session: None,
             places,
