@@ -279,25 +279,25 @@ async fn crates_versions_lists_active_by_default_and_all_with_flag() {
 async fn files_storages_ls_upload_preview_and_download() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/files/storages"))
+        .and(path("/api/v1/files"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
-                &(quench_serde::json!({
-                    "storages": [{ "name": "default", "root": "/data" }]
-                })),
+                &(quench_serde::json!([
+                    { "name": "default" }
+                ])),
             ),
             "application/json",
         ))
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path_regex(r"^/api/v1/files/default/entries$"))
+        .and(path_regex(r"^/api/v1/files/default$"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
                 &(quench_serde::json!({
                     "storage": "default",
-                    "path": "/",
-                    "entries": [{ "path": "/a.txt", "is_dir": false, "size_bytes": 5 }]
+                    "prefix": "",
+                    "entries": [{ "name": "a.txt", "path": "a.txt", "kind": "file", "size": 5 }]
                 })),
             ),
             "application/json",
@@ -310,23 +310,7 @@ async fn files_storages_ls_upload_preview_and_download() {
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path_regex(r"^/api/v1/files/default/preview$"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(
-            quench_serde::json::to_string(
-                &(quench_serde::json!({
-                    "storage": "default",
-                    "path": "/a.txt",
-                    "kind": "text",
-                    "content": "hello",
-                    "truncated": false
-                })),
-            ),
-            "application/json",
-        ))
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path_regex(r"^/api/v1/files/default/download$"))
+        .and(path_regex(r"^/api/v1/files/default/file$"))
         .respond_with(
             ResponseTemplate::new(200)
                 .insert_header("content-disposition", r#"attachment; filename="a.txt""#)
@@ -363,14 +347,14 @@ async fn files_storages_ls_upload_preview_and_download() {
 
     let mut cmd = Command::cargo_bin("warehouse").unwrap();
     cmd.current_dir(temp.path());
-    cmd.args(["files", "preview", "default", "/a.txt"])
+    cmd.args(["files", "preview", "default", "a.txt"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("hello"));
+        .stdout(predicate::str::contains("contents"));
 
     let mut cmd = Command::cargo_bin("warehouse").unwrap();
     cmd.current_dir(temp.path());
-    cmd.args(["files", "download", "default", "/a.txt"])
+    cmd.args(["files", "download", "default", "a.txt"])
         .assert()
         .success()
         .stdout(predicate::str::contains("saved a.txt"));
@@ -384,12 +368,12 @@ async fn files_storages_ls_upload_preview_and_download() {
 async fn files_ls_reports_an_empty_directory() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path_regex(r"^/api/v1/files/default/entries$"))
+        .and(path_regex(r"^/api/v1/files/default$"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
                 &(quench_serde::json!({
                     "storage": "default",
-                    "path": "/",
+                    "prefix": "",
                     "entries": []
                 })),
             ),
@@ -410,96 +394,23 @@ async fn files_ls_reports_an_empty_directory() {
 }
 
 #[quench_test::test]
-async fn files_mkdir_rmdir_delete_and_bulk_operations() {
+async fn files_delete_one_file() {
     let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path_regex(r"^/api/v1/files/default/folder$"))
-        .respond_with(ResponseTemplate::new(200))
-        .mount(&server)
-        .await;
-    Mock::given(method("DELETE"))
-        .and(path_regex(r"^/api/v1/files/default/folder$"))
-        .respond_with(ResponseTemplate::new(200))
-        .mount(&server)
-        .await;
     Mock::given(method("DELETE"))
         .and(path_regex(r"^/api/v1/files/default/file$"))
         .respond_with(ResponseTemplate::new(200))
         .mount(&server)
         .await;
-    Mock::given(method("DELETE"))
-        .and(path("/api/v1/files/default/bulk"))
-        .respond_with(ResponseTemplate::new(200))
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/api/v1/files/default/bulk-download"))
-        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"zip-bytes".to_vec()))
-        .mount(&server)
-        .await;
 
     let temp = TempDir::new().unwrap();
     add_local_registry(temp.path(), &server);
 
     let mut cmd = Command::cargo_bin("warehouse").unwrap();
     cmd.current_dir(temp.path());
-    cmd.args(["files", "mkdir", "default", "/new"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("folder created"));
-
-    let mut cmd = Command::cargo_bin("warehouse").unwrap();
-    cmd.current_dir(temp.path());
-    cmd.args(["files", "rmdir", "default", "/new"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("folder deleted"));
-
-    let mut cmd = Command::cargo_bin("warehouse").unwrap();
-    cmd.current_dir(temp.path());
-    cmd.args(["files", "delete", "default", "/a.txt"])
+    cmd.args(["files", "delete", "default", "a.txt"])
         .assert()
         .success()
         .stdout(predicate::str::contains("file deleted"));
-
-    let mut cmd = Command::cargo_bin("warehouse").unwrap();
-    cmd.current_dir(temp.path());
-    cmd.args(["files", "bulk-delete", "default", "/a.txt", "/b.txt"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("bulk delete complete"));
-
-    let mut cmd = Command::cargo_bin("warehouse").unwrap();
-    cmd.current_dir(temp.path());
-    cmd.args([
-        "files",
-        "bulk-download",
-        "default",
-        "/a.txt",
-        "/b.txt",
-        "--output",
-        "out.zip",
-    ])
-    .assert()
-    .success()
-    .stdout(predicate::str::contains("saved out.zip"));
-    assert_eq!(
-        fs::read(temp.path().join("out.zip")).unwrap(),
-        b"zip-bytes".to_vec()
-    );
-}
-
-#[quench_test::test]
-async fn files_bulk_delete_requires_at_least_one_path() {
-    let server = MockServer::start().await;
-    let temp = TempDir::new().unwrap();
-    add_local_registry(temp.path(), &server);
-
-    let mut cmd = Command::cargo_bin("warehouse").unwrap();
-    cmd.current_dir(temp.path());
-    cmd.args(["files", "bulk-delete", "default"])
-        .assert()
-        .failure();
 }
 
 #[quench_test::test]

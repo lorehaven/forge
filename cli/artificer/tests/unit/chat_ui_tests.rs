@@ -38,6 +38,7 @@ mod tests {
             models: vec![("planner".into(), 1, true)],
             session: "20261202-100000".into(),
             resumed: false,
+            tokens: 0,
         }
     }
 
@@ -269,6 +270,25 @@ mod tests {
     }
 
     #[quench_test::test]
+    fn the_status_line_counts_the_tokens_of_an_answer_that_is_arriving() {
+        let mut screen = blank();
+        screen.busy_since = Some(Instant::now());
+        screen.status = "thinking".into();
+        let (_, rows) = render(&screen, &skin(), 100, 20);
+        assert!(
+            !rows.iter().any(|r| r.contains("tokens")),
+            "nothing has arrived yet"
+        );
+        screen.tokens = 412;
+        let (_, rows) = render(&screen, &skin(), 100, 20);
+        assert!(
+            rows.iter()
+                .any(|r| r.contains("thinking") && r.contains("412 tokens")),
+            "{rows:?}"
+        );
+    }
+
+    #[quench_test::test]
     fn the_header_reports_each_model_server_and_scrolling_says_how_far() {
         let mut screen = blank();
         screen.models = vec![("planner".into(), 1, true), ("worker".into(), 2, false)];
@@ -411,5 +431,27 @@ mod session_tests {
         assert!(resumed && s.id == old.id);
         let (s, resumed, _) = choose_session(root, &Start::New).unwrap();
         assert!(!resumed && s.id != old.id);
+    }
+}
+
+mod answers {
+    use artificer::chat::{Effect, Line, Role};
+    use artificer::chat_ui::without_echo;
+
+    #[quench_test::test]
+    fn the_echo_of_a_yes_or_no_is_left_out_and_the_rest_stays() {
+        let say = |role, text: &str| {
+            Effect::Say(Line {
+                role,
+                text: text.into(),
+            })
+        };
+        let kept = without_echo(vec![
+            say(Role::You, "y"),
+            say(Role::Agent, "Starting."),
+            Effect::Quit,
+        ]);
+        assert_eq!(kept.len(), 2);
+        assert!(matches!(&kept[0], Effect::Say(l) if l.text == "Starting."));
     }
 }

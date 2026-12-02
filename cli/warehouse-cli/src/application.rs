@@ -6,11 +6,10 @@ use crate::cli::{
     AdminCommands, AdminGcArgs, CatalogArgs, Cli, Commands, CratesCommands, CratesLoginArgs,
     CratesRegistryAddArgs, CratesRegistryCommands, CratesRegistryRemoveArgs, CratesRegistryUseArgs,
     CratesSearchArgs, CratesUnyankArgs, CratesVersionsArgs, CratesYankArgs, DockerCommands,
-    FilesBulkDeleteArgs, FilesBulkDownloadArgs, FilesCommands, FilesDeleteArgs, FilesDownloadArgs,
-    FilesLsArgs, FilesMkdirArgs, FilesPreviewArgs, FilesRegistryAddArgs, FilesRegistryCommands,
-    FilesRegistryRemoveArgs, FilesRegistryUseArgs, FilesRmdirArgs, FilesStoragesArgs,
-    FilesUploadArgs, LoginArgs, RegistryAddArgs, RegistryCommands, RegistryRemoveArgs,
-    RegistryUseArgs, TagsArgs,
+    FilesCommands, FilesDeleteArgs, FilesDownloadArgs, FilesLsArgs, FilesPreviewArgs,
+    FilesRegistryAddArgs, FilesRegistryCommands, FilesRegistryRemoveArgs, FilesRegistryUseArgs,
+    FilesStoragesArgs, FilesUploadArgs, LoginArgs, RegistryAddArgs, RegistryCommands,
+    RegistryRemoveArgs, RegistryUseArgs, TagsArgs,
 };
 use crate::config::{ConfigScope, ConfigStore, RegistrySource};
 use crate::domain::{RegistryConfig, normalize_base_path, validate_registry_name};
@@ -90,11 +89,7 @@ async fn run_files(store: &ConfigStore, command: FilesCommands) -> Result<()> {
         FilesCommands::Upload(args) => cmd_files_upload(store, args).await?,
         FilesCommands::Preview(args) => cmd_files_preview(store, args).await?,
         FilesCommands::Download(args) => cmd_files_download(store, args).await?,
-        FilesCommands::Mkdir(args) => cmd_files_mkdir(store, args).await?,
-        FilesCommands::Rmdir(args) => cmd_files_rmdir(store, args).await?,
         FilesCommands::Delete(args) => cmd_files_delete(store, args).await?,
-        FilesCommands::BulkDelete(args) => cmd_files_bulk_delete(store, args).await?,
-        FilesCommands::BulkDownload(args) => cmd_files_bulk_download(store, args).await?,
     }
     Ok(())
 }
@@ -655,7 +650,7 @@ async fn cmd_files_storages(store: &ConfigStore, args: FilesStoragesArgs) -> Res
     }
 
     for storage in storages {
-        qprintln!("{} -> {}", storage.name, storage.root);
+        qprintln!("{}", storage.name);
     }
     Ok(())
 }
@@ -668,7 +663,7 @@ async fn cmd_files_ls(store: &ConfigStore, args: FilesLsArgs) -> Result<()> {
 
     qprintln!("registry: {}", registry_name);
     qprintln!("storage: {}", result.storage);
-    qprintln!("path: /{}", result.path);
+    qprintln!("prefix: /{}", result.prefix);
     qprintln!();
 
     if result.entries.is_empty() {
@@ -677,11 +672,17 @@ async fn cmd_files_ls(store: &ConfigStore, args: FilesLsArgs) -> Result<()> {
     }
 
     for entry in result.entries {
-        let kind = if entry.is_dir { "dir " } else { "file" };
-        let size = if entry.is_dir {
+        let kind = if entry.kind == "directory" {
+            "dir "
+        } else {
+            "file"
+        };
+        let size = if entry.kind == "directory" {
             "-".to_string()
         } else {
-            entry.size_bytes.to_string()
+            entry
+                .size
+                .map_or_else(|| "-".to_string(), |s| s.to_string())
         };
         qprintln!("{} {:>10} {}", kind, size, entry.path);
     }
@@ -713,14 +714,12 @@ async fn cmd_files_preview(store: &ConfigStore, args: FilesPreviewArgs) -> Resul
     let registry_name = store.resolve_files_registry_name(args.registry)?;
     let registry = store.load_effective_registry(&registry_name)?.config;
     let api = FilesApi::new(&registry)?;
-    let preview = api.preview(&registry, &args.storage, &args.path).await?;
+    let bytes = api.preview(&registry, &args.storage, &args.path).await?;
 
-    qprintln!("storage: {}", preview.storage);
-    qprintln!("path: {}", preview.path);
-    qprintln!("kind: {}", preview.kind);
-    qprintln!("truncated: {}", preview.truncated);
+    qprintln!("storage: {}", args.storage);
+    qprintln!("path: {}", args.path);
     qprintln!();
-    qprintln!("{}", preview.content);
+    qprintln!("{}", String::from_utf8_lossy(&bytes));
     Ok(())
 }
 
@@ -739,24 +738,6 @@ async fn cmd_files_download(store: &ConfigStore, args: FilesDownloadArgs) -> Res
     Ok(())
 }
 
-async fn cmd_files_mkdir(store: &ConfigStore, args: FilesMkdirArgs) -> Result<()> {
-    let registry_name = store.resolve_files_registry_name(args.registry)?;
-    let registry = store.load_effective_registry(&registry_name)?.config;
-    let api = FilesApi::new(&registry)?;
-    api.mkdir(&registry, &args.storage, &args.path).await?;
-    ui::ok(format!("folder created: {}", args.path));
-    Ok(())
-}
-
-async fn cmd_files_rmdir(store: &ConfigStore, args: FilesRmdirArgs) -> Result<()> {
-    let registry_name = store.resolve_files_registry_name(args.registry)?;
-    let registry = store.load_effective_registry(&registry_name)?.config;
-    let api = FilesApi::new(&registry)?;
-    api.rmdir(&registry, &args.storage, &args.path).await?;
-    ui::ok(format!("folder deleted: {}", args.path));
-    Ok(())
-}
-
 async fn cmd_files_delete(store: &ConfigStore, args: FilesDeleteArgs) -> Result<()> {
     let registry_name = store.resolve_files_registry_name(args.registry)?;
     let registry = store.load_effective_registry(&registry_name)?.config;
@@ -764,34 +745,6 @@ async fn cmd_files_delete(store: &ConfigStore, args: FilesDeleteArgs) -> Result<
     api.delete_file(&registry, &args.storage, &args.path)
         .await?;
     ui::ok(format!("file deleted: {}", args.path));
-    Ok(())
-}
-
-async fn cmd_files_bulk_delete(store: &ConfigStore, args: FilesBulkDeleteArgs) -> Result<()> {
-    if args.paths.is_empty() {
-        bail!("at least one path is required");
-    }
-    let registry_name = store.resolve_files_registry_name(args.registry)?;
-    let registry = store.load_effective_registry(&registry_name)?.config;
-    let api = FilesApi::new(&registry)?;
-    api.bulk_delete(&registry, &args.storage, &args.paths)
-        .await?;
-    ui::ok("bulk delete complete");
-    Ok(())
-}
-
-async fn cmd_files_bulk_download(store: &ConfigStore, args: FilesBulkDownloadArgs) -> Result<()> {
-    if args.paths.is_empty() {
-        bail!("at least one path is required");
-    }
-    let registry_name = store.resolve_files_registry_name(args.registry)?;
-    let registry = store.load_effective_registry(&registry_name)?.config;
-    let api = FilesApi::new(&registry)?;
-    let bytes = api
-        .bulk_download(&registry, &args.storage, &args.paths)
-        .await?;
-    std::fs::write(&args.output, bytes)?;
-    ui::ok(format!("saved {}", args.output));
     Ok(())
 }
 

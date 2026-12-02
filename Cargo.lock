@@ -42,15 +42,15 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
 name = "bytes"
-version = "1.12.1"
+version = "1.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
+checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cc"
-version = "1.11.1"
+version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ff2a8126fff0f8c839080d619675a585e61720bb12d2baceae45769fd66f155"
+checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
 dependencies = [
  "find-msvc-tools",
  "shlex",
@@ -282,9 +282,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.15"
+version = "0.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
+checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 
 [[package]]
 name = "foreman"
@@ -980,9 +980,9 @@ dependencies = [
 
 [[package]]
 name = "mio"
-version = "1.2.4"
+version = "1.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1788edb87fdc09c7e26304471e2f5be8cdefb1b6930d6e3985fc02ff53bf86ee"
+checksum = "20521a903f02b0a573cd6840e9d0a5a0cc043d361fe924092cd70f8556cc9c4a"
 dependencies = [
  "libc",
  "wasi",
@@ -1020,9 +1020,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
 name = "proc-macro2"
@@ -1048,9 +1048,9 @@ dependencies = [
 
 [[package]]
 name = "quench-android-surface"
-version = "0.1.12"
+version = "0.1.14"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "4a958fd64582c784d8c7f3e8e4e46712acda26b90c98b412b81cafc523fa28db"
+checksum = "dbb77831294574ef63bed4abc7ad37b9e9b934d0519572fb9b127d1a5ba4afa1"
 dependencies = [
  "quench-raster",
  "quench-serde",
@@ -1086,9 +1086,9 @@ dependencies = [
 
 [[package]]
 name = "quench-auth"
-version = "0.4.21"
+version = "0.4.22"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "ab8a56b4d3812b3e1a1e58201adaeb9b8141922d1eb95889a8bb5e153cb8417e"
+checksum = "981b2d2732e373dd7cab30ccb590fe1f0bb8953813cb0a40bd76f2a5a0a6b634"
 dependencies = [
  "quench-cache",
  "quench-client",
@@ -1124,9 +1124,9 @@ dependencies = [
 
 [[package]]
 name = "quench-client"
-version = "0.2.20"
+version = "0.2.21"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "3713922d269efa57c45fb286d51443b626bbf55886b4f783d489e6904aad469a"
+checksum = "b250e96d4a3153a272e9d8d04ec6fb42a41a80835d786133ac597550229b6a8b"
 dependencies = [
  "quench-core",
  "quench-log",
@@ -1207,18 +1207,18 @@ dependencies = [
 
 [[package]]
 name = "quench-desktop-atspi"
-version = "0.1.12"
+version = "0.1.14"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "39efe856e01ea0aaf41878550eaf7483fa4e3c4b2035bb7a977d7d5cc33ccbb3"
+checksum = "858a7b7fd998f608cafaa88b7e168537676e0719771592d20c9a2c830086a2cf"
 dependencies = [
  "quench-ui-native",
 ]
 
 [[package]]
 name = "quench-desktop-native"
-version = "0.1.14"
+version = "0.1.16"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "3221fb892160a21c8dbe508c941a907a47e0745e3f32bf0d29a80fd832aecc81"
+checksum = "d027beb01893753819f7e186f200911bf8ecc28119c521ed01640f7b4ecc40a6"
 dependencies = [
  "quench-desktop-atspi",
  "quench-desktop-wayland",
@@ -1238,9 +1238,9 @@ dependencies = [
 
 [[package]]
 name = "quench-fullstack"
-version = "0.1.14"
+version = "0.1.16"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "118dfba861328178f35c845e80f478bc70d524d3980102a45e64facc8fafc9d0"
+checksum = "5bd37737de1fc57296fd2510ff4cb26ca4dadf6a75d6ae1c63439d4b7a51a302"
 dependencies = [
  "quench-archive",
  "quench-auth",
@@ -1309,9 +1309,9 @@ dependencies = [
 
 [[package]]
 name = "quench-k8s"
-version = "0.1.8"
+version = "0.1.9"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "b099c7de85842d29af0710699d10c4f0e9c5f9304ed30931bb54148961fb39ea"
+checksum = "c77293372cbe0f53e026251aeaeaab8159a0078746243787418734879fc3491b"
 dependencies = [
  "quench-client",
  "quench-core",
@@ -1373,9 +1373,9 @@ dependencies = [
 
 [[package]]
 name = "quench-paint"
-version = "0.1.9"
+version = "0.1.11"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "0b449d4a3346599f4d32775747d8fe499751be7d68e96922e7722b78b87bb691"
+checksum = "7173e687ecb00adff2ee1f4ec7181f3e4a93b4e51f9fcc730312f5531b5614ac"
 dependencies = [
  "quench-css",
  "quench-layout",
@@ -1384,9 +1384,9 @@ dependencies = [
 
 [[package]]
 name = "quench-pdf"
-version = "0.1.5"
+version = "0.1.7"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "ea1061e90e69eee701a02ba40aa1ab21ad5e42d5bfea454dc7e62d2b95242b4c"
+checksum = "79bd96fcc5641cbd6c8fd34d2b8505bfbabefac194b7b844f4da5e5dedbccdc8"
 dependencies = [
  "quench-archive",
 ]
@@ -1485,9 +1485,9 @@ checksum = "de62e24ddc73a7099e29abb21dac915b306730716baac29b6bd0c921249ec376"
 
 [[package]]
 name = "quench-starter"
-version = "0.4.24"
+version = "0.4.25"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "2501ddc00dc8b89d4e675bdcdb5135b34a8ee346c15cde6f6cc74103e99198a3"
+checksum = "b3549b018d96ca8f3b954056581b7cf471709ff5b4f83a2f3f9d38dd4ce9ae5e"
 dependencies = [
  "quench-auth",
  "quench-cli",
@@ -1593,9 +1593,9 @@ dependencies = [
 
 [[package]]
 name = "quench-text"
-version = "0.1.7"
+version = "0.1.8"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "5340cc9afc8ea6faf0f55eb19c44ac7a5d5f4af7350328a90b5e87496c945051"
+checksum = "9f0bb70d5e3945fc929424812f69a6f379a71fafa3ac7870dbd1498bdb85295b"
 dependencies = [
  "quench-raster",
 ]
@@ -1623,15 +1623,15 @@ dependencies = [
 
 [[package]]
 name = "quench-ui"
-version = "0.1.8"
+version = "0.1.9"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "e9afff609145e06b48f430160768e99863f45edb3608812c2d4494d2196ec198"
+checksum = "1cdadc84d4bda68d19c7298fa17115211e0eadd04b4e6c7fe227f2e5df32fd4b"
 
 [[package]]
 name = "quench-ui-native"
-version = "0.1.12"
+version = "0.1.14"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "ce189271af370d595c885067ddb00632d9d8aac67644b3ef77f4544a728ac99f"
+checksum = "00809174e6c34057fe545ecf1c672e5292b9e7f8e3a885e72301d48ffdb047cc"
 dependencies = [
  "quench-core",
  "quench-css",
@@ -1645,9 +1645,9 @@ dependencies = [
 
 [[package]]
 name = "quench-ui-web"
-version = "0.1.12"
+version = "0.1.13"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "3aa4bfd5d3f0b4f3cca3925f777aee0ba52ce81ef98834387c73154939423136"
+checksum = "dbb802d38ff4757f8e088eacd1864d7a1307369a75989026d17bd49d413a611b"
 dependencies = [
  "quench-serde",
  "quench-ui",
@@ -1748,9 +1748,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.46"
+version = "0.23.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
+checksum = "4ac0e747c10d93d873fd4c50b26ef47ad92d1bfb48f6922003bb514070f6e88c"
 dependencies = [
  "log",
  "once_cell",
@@ -1863,9 +1863,9 @@ dependencies = [
 
 [[package]]
 name = "smallvec"
-version = "1.16.5"
+version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "149309498a5f7334b12ddae0cad8aba81ce785fe91755068867e017cf98fee46"
+checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "socket2"
@@ -2328,6 +2328,6 @@ dependencies = [
 
 [[package]]
 name = "zeroize"
-version = "1.9.1"
+version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
+checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"

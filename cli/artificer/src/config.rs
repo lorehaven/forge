@@ -369,7 +369,7 @@ const fn default_assistant_explore() -> usize {
     16
 }
 const fn default_assistant_steps() -> usize {
-    48
+    64
 }
 const fn default_assistant_result() -> usize {
     24_000

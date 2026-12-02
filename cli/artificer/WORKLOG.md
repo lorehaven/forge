@@ -742,3 +742,20 @@ in real runs.
 - From now on the source to edit is `forge/cli/artificer`; `/mnt/dev/artificer/src` is the older copy.
 - Registered 2026-12-02 (user: "yes, register it"): `forge-toolbox` list (`MONITORED_CRATES`, its docs) and `.anvil/release.toml` (the next release publishes `artificer`).
 - Also in `.anvil/install.toml` (the user: 'so it's not registered in anvil install'), 2026-12-02.
+
+## 2026-12-02: first real run, `warehouse files` fixed by artificer
+
+- Task, ticket and decision: `/mnt/dev/artificer/TICKET-warehouse-cli-files.md`; nine attempts, records in `/mnt/dev/artificer/run/bench/warehouse-trial/` (sessions, task texts, driver, final diff, the crate before). Ninth attempt: the assistant edited five files of `cli/warehouse-cli` itself; I checked 60 tests, clippy, fmt, the untouched crates/docker/admin code, `--help`, no git; docs written by me (`commands-files.md`, `index.md`, `recipes.md`).
+- Changes to artificer made on the way (all in the forge copy, tests added, released as 0.1.3 by the owner): `[assistant]` limits in the config (`max_steps`, `result_chars`, `budget_chars`, `explore_steps`); the default global config written on the first run; prompt rules (no re-reading, act, `build` for several files); streamed completions (30 s response-head limit of `quench-proto`); a chat in a Cargo project is about it. Also `.anvil/install.toml`, `.anvil/release.toml`, the toolbox list.
+- Open: the pipeline's plan for a coupled change (see `docs/cli/artificer/chat.md#the-first-real-run`, item 5); the quench client cannot set its response-head timeout; `models::bench` still reads a whole answer in one piece (30 s).
+
+## 2026-12-02: the small fixes, quench-client, and the old checkout removed
+
+- On the owner's word ("do the small fixes, 4-7. /mnt/dev/artificer can be removed. update quench-client as well"): `explore_steps` documented; `models bench` streams (and `llm::whole_reply` is public, carrying the server's `timings`); the echo of `y`/`n` after a question is left out (`chat_ui::without_echo`); the status line counts the tokens of the answer that is arriving (`llm::streamed_tokens`, `Screen::tokens`). 204 unit, 37 pipeline, 3 command-line tests; clippy and fmt clean.
+- `quench-client` (in `quench/`, not released, version still 0.2.20): `transport::ClientBuilder::response_head_timeout(Duration)` for the 30 s that `quench-proto` gives a server to start its answer; test, docs (`api-transport.md`, `configuration.md`). artificer keeps its streamed answers; with the release it could ask for a longer head time instead.
+- `/mnt/dev/artificer` (16 GB `run/` with the benchmark data, 11 GB shared build directory, 3.4 GB `target/`, an empty-history `.git`, the older `src/`) removed after: source, tests, evals, scripts and docs were all in forge; the trial's task texts, sessions, final diff and driver went to `forge/plans/artificer-warehouse-trial/`; the shared build directory of the configs is now `~/.cache/artificer/target` (the shipped configs and the global `~/.config/artificer/artificer.toml`). Not kept: the raw runs behind the benchmark numbers in `evaluation.md`, the 20 backups of the source, `projects/` (outputs of example runs).
+
+## 2026-12-02: forge on the released quench crates
+
+- `cargo upgrade` of the twelve quench crates that had newer releases (quench-client 0.2.21, auth 0.4.22, ui 0.1.9, ui-native 0.1.14, ui-web 0.1.13, fullstack 0.1.16, desktop-native 0.1.16, android-surface 0.1.14, k8s 0.1.9, pdf 0.1.7, starter 0.4.25, text 0.1.8); the lock file also moved two quench crates by dependency and eight third-party patch versions. `cargo check --workspace --all-targets` clean, `cargo test --workspace`: 6033 passed, 0 failed, 9 ignored (the conveyor tests that need `CONVEYOR_TEST_DATABASE_URL` skip themselves). No code change was needed.
+- artificer sets `response_head_timeout` (quench-client 0.2.21) to its model timeout; the streamed answers stay for the token count.

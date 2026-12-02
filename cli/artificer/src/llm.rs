@@ -6,6 +6,7 @@ use quench_core::bail;
 use quench_core::error::{Context, Result};
 use quench_core::stream::StreamExt;
 use quench_serde::{Serialize, Value, json};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize)]
@@ -53,6 +54,9 @@ impl Client {
     pub fn new(config: ModelConfig) -> Result<Self> {
         let http = transport::Client::builder()
             .timeout(Duration::from_secs(config.timeout_secs))
+            // a server that answers in one piece starts its answer when it is done: it has as long as the whole exchange
+            // (quench-client 0.2.21; the streamed answers do not need it, a server that ignores `stream` does)
+            .response_head_timeout(Duration::from_secs(config.timeout_secs))
             .build()
             .context("building the HTTP client")?;
         Ok(Self { http, config })
@@ -118,6 +122,7 @@ impl Client {
                 "json_schema": { "name": name, "strict": true, "schema": sorted(schema) },
             });
         }
+        STREAMED.store(0, Ordering::Relaxed);
         let url = format!("{}/chat/completions", self.config.url.trim_end_matches('/'));
         // A model server that is starting (503 "loading") or briefly unreachable is retried before the run is given up.
         let mut last = String::new();
@@ -208,10 +213,22 @@ pub fn sorted(value: &Value) -> Value {
     }
 }
 
-/// The answer of a chat completion as one value of the shape of a plain answer, whether the server sent it as one JSON
-/// document or as server-sent events (`data: {...}` lines, the text in `choices[0].delta.content`, the numbers in the
-/// last event, `data: [DONE]` at the end). The whole answer has `limit` to arrive.
-async fn whole_reply(
+/// Events (about one token each) received of the answer being streamed now; `chat` sets it to 0 when a request starts.
+/// The screen shows it, so that a long answer does not look like a hang.
+static STREAMED: AtomicU64 = AtomicU64::new(0);
+
+/// How much of the answer being streamed has arrived, in events (about tokens).
+#[must_use]
+pub fn streamed_tokens() -> u64 {
+    STREAMED.load(Ordering::Relaxed)
+}
+
+/// The answer of a chat completion as one value of the shape of a plain answer.
+///
+/// The server may have sent it as one JSON document or as server-sent events (`data: {...}` lines, the text in
+/// `choices[0].delta.content`, the numbers in the last event, `data: [DONE]` at the end). The whole answer has `limit` to
+/// arrive.
+pub async fn whole_reply(
     response: quench_client::transport::Response,
     limit: Duration,
 ) -> Result<Value> {
@@ -260,6 +277,8 @@ struct Folded {
     text: String,
     finish: Option<String>,
     usage: Value,
+    /// The server's own timings of the answer (llama.cpp sends them in the last event).
+    timings: Value,
     error: Option<Value>,
 }
 
@@ -280,8 +299,16 @@ impl Folded {
             self.error = Some(event["error"].clone());
         }
         let choice = &event["choices"][0];
+        if choice["delta"]["content"].is_string()
+            || choice["delta"]["reasoning_content"].is_string()
+        {
+            STREAMED.fetch_add(1, Ordering::Relaxed);
+        }
         if let Some(piece) = choice["delta"]["content"].as_str() {
             self.text.push_str(piece);
+        }
+        if event["timings"].is_object() {
+            self.timings = event["timings"].clone();
         }
         if let Some(reason) = choice["finish_reason"].as_str() {
             self.finish = Some(reason.to_string());
@@ -300,6 +327,7 @@ impl Folded {
         json!({
             "choices": [{ "message": { "content": self.text }, "finish_reason": self.finish.unwrap_or_default() }],
             "usage": self.usage,
+            "timings": self.timings,
         })
     }
 }

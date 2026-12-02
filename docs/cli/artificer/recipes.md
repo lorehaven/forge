@@ -10,9 +10,9 @@ Verified: everything in the first three blocks was run on the dev host. The late
 ## Bring the models up
 
 ```bash
-cd /mnt/dev/artificer
+cd forge/cli/artificer        # where foreman.toml is
 foreman                       # the model on :8101
-./target/release/artificer ping
+artificer ping
 artificer models status       # what runs, estimated memory, free VRAM
 ```
 
@@ -24,7 +24,7 @@ or without foreman: `artificer models up` (the eval runs of 2026-11-28 started t
 artificer new projects/roman "A library crate named roman with to_roman(n: u32) -> Option<String> for 1..=3999 and from_roman(s: &str) -> Option<u32> that only accepts canonical numerals."
 cat projects/roman/README.md
 cd projects/roman && cargo test
-cat /mnt/dev/artificer/run/runs/r*/REPORT.md      # what happened, per step
+cat run/runs/r*/REPORT.md      # what happened, per step (run/ is the --run-dir)
 ```
 
 `--kind lib` or `--kind bin` skips the planner's choice. The project directory must not exist or be empty. Progress goes to stderr; the log of the run, with every edit and gate output, is `run/runs/<id>/log.jsonl`.

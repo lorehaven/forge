@@ -2142,4 +2142,111 @@ async fn a_wrong_expectation_is_corrected_by_a_second_working_out() {
     }
 }
 
+/// A change the plan cut in two, the second half owning the file that the first half breaks: the first step cannot pass,
+/// the steps are merged without asking the planner again, and the merged step does.
+#[quench_test::test]
+async fn steps_that_cannot_compile_apart_are_merged_and_then_pass() {
+    let root = quench_core::tmp::TempDir::new().unwrap();
+    let project = root.path().join("demo");
+    scaffold(&project);
+    let file =
+        |name: &str, text: &str| std::fs::write(project.join("src").join(name), text).unwrap();
+    file(
+        "lib.rs",
+        "pub mod report;\npub mod util;\n\npub fn double(n: i32) -> i32 {\n    n * 2\n}\n",
+    );
+    file(
+        "util.rs",
+        "pub fn label(n: i32) -> String {\n    format!(\"n={n}\")\n}\n",
+    );
+    file(
+        "report.rs",
+        "pub fn report(n: i32) -> String {\n    crate::util::label(n)\n}\n",
+    );
+    let rewrite = |path: &str, body: &str| {
+        format!("{path}\n<<<<<<< SEARCH\n=======\n{body}>>>>>>> REPLACE\n")
+    };
+    let util = rewrite(
+        "src/util.rs",
+        "pub fn label(n: i32) -> Option<String> {\n    Some(format!(\"n={n}\"))\n}\n",
+    );
+    let report_text =
+        "pub fn report(n: i32) -> String {\n    crate::util::label(n).unwrap_or_default()\n}\n";
+    let both = format!("{util}{}", rewrite("src/report.rs", report_text));
+    let script = Arc::new(Script {
+        plan: json!({
+            "summary": "A label that can be missing.",
+            "steps": [
+                { "title": "Make label optional", "files": ["src/util.rs"], "context_files": [], "instructions": "label returns an Option.", "behaviors": ["double(4) is 8"], "public_api": ["pub fn label(n: i32) -> Option<String>"], "size_estimate": 5 },
+                { "title": "Use it in report", "files": ["src/report.rs"], "context_files": [], "instructions": "Unwrap the label.", "behaviors": ["report(4) is n=4"], "public_api": [], "size_estimate": 40 }
+            ]
+        }),
+        tests: vec![TESTS.to_string()],
+        dispute: json!({ "test_is_wrong": false, "reason": "" }),
+        requirements: Vec::new(),
+        // the five attempts at the first step (three, and the two more it is granted) touch only util.rs, so report.rs
+        // no longer compiles; the first attempt of the merged step changes both
+        worker: vec![
+            util.clone(),
+            util.clone(),
+            util.clone(),
+            util.clone(),
+            util,
+            both,
+        ],
+        calls: Mutex::new(Vec::new()),
+    });
+    let port = serve(script.clone());
+    let mut cfg = config(port, &root.path().join("target"));
+    cfg.limits.replans = 1;
+    let report = run::run(&cfg, plain_run(&project, root.path().join("run")))
+        .await
+        .unwrap();
+    assert!(report.ok, "{report:?}");
+    assert_eq!(
+        std::fs::read_to_string(project.join("src/report.rs")).unwrap(),
+        report_text
+    );
+    let events: Vec<Value> = std::fs::read_to_string(&report.log)
+        .unwrap()
+        .lines()
+        .map(|l| quench_serde::json::from_str::<Value>(l).unwrap())
+        .collect();
+    let merged: Vec<&Value> = events
+        .iter()
+        .filter(|e| e["kind"] == "replan-merged")
+        .collect();
+    assert_eq!(
+        merged.len(),
+        1,
+        "one merge; events: {:?}",
+        events
+            .iter()
+            .map(|e| e["kind"].to_string())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        merged[0]["data"]["into"],
+        "Make label optional + Use it in report"
+    );
+    let plans = script
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.0 == "plan")
+        .count();
+    assert_eq!(
+        plans, 1,
+        "the planner was asked once, for the first plan: the merge did not ask it again"
+    );
+    assert_eq!(
+        report.steps.iter().filter(|s| s.ok).count(),
+        1,
+        "{:?}",
+        report.steps
+    );
+    assert_eq!(report.steps.iter().filter(|s| !s.ok).count(), 1);
+}
+
 quench_test::main!();

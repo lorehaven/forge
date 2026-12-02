@@ -59,7 +59,7 @@ fn the_shipped_configs_parse() {
 fn the_assistant_has_limits_of_its_own_and_the_budget_follows_the_servers_context() {
     let c: Config = quench_serde::toml::from_str(MINIMAL).unwrap();
     let limits = c.assistant_limits();
-    assert_eq!((limits.max_steps, limits.result_chars), (48, 24_000));
+    assert_eq!((limits.max_steps, limits.result_chars), (64, 24_000));
     assert_eq!(limits.explore_steps, 16);
     assert_eq!(
         limits.budget_chars, 100_000,
@@ -93,7 +93,7 @@ fn the_default_configuration_is_valid_and_is_written_once() {
     let c = Config::load(&written).unwrap();
     assert_eq!(c.models.planner.url, "http://127.0.0.1:8101/v1");
     assert_eq!(c.gate.commands.len(), 2);
-    assert_eq!(c.assistant_limits().max_steps, 48);
+    assert_eq!(c.assistant_limits().max_steps, 64);
     // what a person edited is not written over
     std::fs::write(&written, "# mine\n").unwrap();
     assert!(create_default_in(&home).unwrap().is_none());

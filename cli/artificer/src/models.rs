@@ -395,22 +395,22 @@ pub async fn bench(url: &str, model: &str) -> Result<Bench> {
         "messages": [{ "role": "user", "content": BENCH_PROMPT }],
         "max_tokens": 400,
         "temperature": 0.2,
-        "stream": false,
+        "stream": true,
         "chat_template_kwargs": { "enable_thinking": false },
         "cache_prompt": false,
     });
     let endpoint = format!("{}/chat/completions", url.trim_end_matches('/'));
-    let reply: Value = quench_client::transport::Client::new()
+    // streamed: the head arrives at once, so the client's 30 seconds for it cannot end a slow benchmark
+    let response = quench_client::transport::Client::new()
         .post(&endpoint)
         .json(&body)
-        .timeout(Duration::from_secs(300))
-        .send()
+        .send_streaming()
         .await
         .map_err(quench_core::error::Error::from)
-        .with_context(|| format!("calling {endpoint}"))?
-        .json()
+        .with_context(|| format!("calling {endpoint}"))?;
+    let reply = crate::llm::whole_reply(response, Duration::from_secs(300))
         .await
-        .map_err(quench_core::error::Error::from)?;
+        .with_context(|| format!("reading the answer of {endpoint}"))?;
     let t = &reply["timings"];
     quench_core::ensure!(
         t.is_object(),

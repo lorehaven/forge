@@ -544,3 +544,63 @@ async fn too_much_looking_in_a_row_is_answered_with_the_order_to_act() {
     let seen = brain.1.lock().unwrap().last().unwrap().clone();
     assert!(!seen.iter().any(|m| m.content.contains("Act now")));
 }
+
+#[quench_test::test]
+fn a_chain_of_harmless_commands_is_harmless_and_anything_else_in_it_is_not() {
+    for yes in [
+        "cargo fmt --check && cargo clippy --all-targets && cargo test",
+        "ls && cat Cargo.toml",
+        "cargo check --all-targets&&cargo test",
+    ] {
+        assert!(is_harmless(yes), "{yes}");
+    }
+    for no in [
+        "cargo test && rm -rf target",
+        "ls && ls ../x",
+        "ls && cargo run",
+        "ls && ",
+        "ls || ls",
+        "ls & ls",
+        "cargo test && cat /etc/passwd",
+        "ls && ls; rm x",
+        "ls && cargo test --manifest-path /tmp/x/Cargo.toml",
+    ] {
+        assert!(!is_harmless(no), "{no}");
+    }
+    assert_eq!(chain("a &&  b&&c"), ["a", "b", "c"]);
+    assert_eq!(chain("a"), ["a"]);
+}
+
+#[quench_test::test]
+async fn a_chain_runs_one_command_after_the_other_and_stops_at_the_first_that_fails() {
+    let dir = quench_core::tmp::TempDir::new().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "one\ntwo\n").unwrap();
+    let e = env(dir.path());
+    let (tx, mut rx) = unbounded_channel();
+    let out = tool_run(&e, "wc -l a.txt && cat missing.txt && ls", &tx).await;
+    assert!(out.contains("$ wc -l a.txt\nexit 0\n2 a.txt"), "{out}");
+    assert!(out.contains("$ cat missing.txt\nexit 1"), "{out}");
+    assert!(
+        !out.contains("$ ls"),
+        "the third command was not started: {out}"
+    );
+    assert!(
+        rx.try_recv().is_err(),
+        "a chain of harmless commands is not asked about"
+    );
+    // one command keeps the shape it had
+    let one = tool_run(&e, "wc -l a.txt", &tx).await;
+    assert!(one.starts_with("exit 0\n"), "{one}");
+}
+
+#[quench_test::test]
+fn the_prompt_says_to_edit_directly_and_to_keep_build_for_new_programs() {
+    let dir = quench_core::tmp::TempDir::new().unwrap();
+    let prompt = system_prompt(&env(dir.path()));
+    assert!(
+        prompt.contains("Make changes yourself with `edit` and `write`"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("Use `build` only to create a new program or library"));
+    assert!(!prompt.contains("is a job for `build`"));
+}

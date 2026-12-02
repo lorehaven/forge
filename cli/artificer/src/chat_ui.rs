@@ -69,11 +69,23 @@ pub struct Screen {
     /// The conversation, for the welcome card: its name and whether it was taken up again.
     pub session: String,
     pub resumed: bool,
+    /// Tokens of the model's answer that have arrived so far, for the status line.
+    pub tokens: u64,
 }
 
 /// `row` filled with `fill` up to `width` columns (cut when longer).
 fn fill_to(row: Row, width: usize, fill: Style) -> Row {
     row.pad_to(width, fill)
+}
+
+/// What an answer to a question adds to the screen without the echo of the answer itself: the question list already shows
+/// "question → Yes", so the core's echo of `y` as a message of the person is left out.
+#[must_use]
+pub fn without_echo(effects: Vec<Effect>) -> Vec<Effect> {
+    effects
+        .into_iter()
+        .filter(|e| !matches!(e, Effect::Say(line) if line.role == Role::You))
+        .collect()
 }
 
 /// The commands of the chat with a few words each, for the list under the input.
@@ -424,6 +436,9 @@ pub fn frame(screen: &Screen, skin: &Skin, root: &str, width: usize, height: usi
             .push(SPINNER[spin], skin.accent())
             .push(format!(" {}", screen.status), skin.secondary())
             .push(format!("  {}s", t.elapsed().as_secs()), skin.faint());
+        if screen.tokens > 0 {
+            left = left.push(format!(" · {} tokens", screen.tokens), skin.faint());
+        }
         keys = keys.append(skin.hint("Esc", "stop"));
     } else {
         left = left
@@ -786,6 +801,7 @@ pub async fn run_chat(cfg: Config, root: PathBuf, start: Start) -> Result<()> {
         models,
         session: session_id,
         resumed,
+        tokens: 0,
     };
     // whether the model servers answer, for the header (a quick look every few seconds, off the screen's thread)
     let (health_tx, mut health_rx) = mpsc::unbounded_channel::<Vec<bool>>();
@@ -922,7 +938,7 @@ pub async fn run_chat(cfg: Config, root: PathBuf, start: Start) -> Result<()> {
                                 next_picker(&mut screen);
                                 screen.push(Line { role: Role::System, text: format!("{question} → No") });
                                 if from_assistant { if let Some(r) = agent_ask.take() { let _ = r.send(false); } }
-                                else if chat.has_pending() && let Submit::Done(e) = chat.submit("n") { pending.extend(e) }
+                                else if chat.has_pending() && let Submit::Done(e) = chat.submit("n") { pending.extend(without_echo(e)) }
                             }
                             Outcome::Cancelled => {
                                 next_picker(&mut screen);
@@ -933,7 +949,7 @@ pub async fn run_chat(cfg: Config, root: PathBuf, start: Start) -> Result<()> {
                                 let yes = answers.first().is_some_and(|a| a.1 == "Yes");
                                 screen.push(Line { role: Role::System, text: format!("{question} → {}", if yes { "Yes" } else { "No" }) });
                                 if from_assistant { if let Some(r) = agent_ask.take() { let _ = r.send(yes); } }
-                                else if chat.has_pending() && let Submit::Done(e) = chat.submit(if yes { "y" } else { "n" }) { pending.extend(e) }
+                                else if chat.has_pending() && let Submit::Done(e) = chat.submit(if yes { "y" } else { "n" }) { pending.extend(without_echo(e)) }
                             }
                             Outcome::Done(answers) => {
                                 next_picker(&mut screen);
@@ -1046,7 +1062,7 @@ pub async fn run_chat(cfg: Config, root: PathBuf, start: Start) -> Result<()> {
                         Err(e) => screen.push(Line { role: Role::System, text: format!("the run crashed: {e}") }),
                     }
                 }
-                _ = tick.tick() => {}
+                _ = tick.tick() => { screen.tokens = crate::llm::streamed_tokens(); }
             }
         }
         Ok(())

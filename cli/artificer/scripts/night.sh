@@ -6,7 +6,7 @@
 # Usage: scripts/night.sh --check OUT                  prepare OUT and verify everything that needs no model
 #        scripts/night.sh OUT "YYYY-MM-DD HH:MM"       run until done or that time; the model is stopped on exit
 #
-#   base     the build evaluated on 2026-11-28 (run/bench/night-2026-11-28/final), its own configuration
+#   base     an older build to compare with: BASE=DIR holding its `artificer` and `own.toml` (none is kept now)
 #   new      the current build, shipped configuration
 #   verify   new, with verify_tests = true
 #
@@ -23,17 +23,22 @@ cd "$(dirname "$0")/.."
 check=0
 [ "${1:-}" = --check ] && { check=1; shift; }
 OUT=${1:?usage: night.sh [--check] OUT [DEADLINE]}
-BASE=run/bench/night-2026-11-28/final
+BASE=${BASE-}
 say() { echo "$(date '+%F %T') $*" | tee -a "$OUT/night.log"; }
 
 mkdir -p "$OUT/judge"
 # frozen copies: rebuilding or editing the project during the session must not change what is measured
+# (the crate is a member of the forge workspace: the binary is in the workspace's target directory)
 if [ ! -x "$OUT/new" ]; then
-    cargo build --release --quiet || exit 1
-    cp target/release/artificer "$OUT/new"
+    cargo build --release --quiet -p artificer || exit 1
+    target=$(cargo metadata --offline --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])') || exit 1
+    cp "$target/release/artificer" "$OUT/new"
 fi
-[ -x "$OUT/base" ] || cp "$BASE/artificer" "$OUT/base" || exit 1
-[ -f "$OUT/base.toml" ] || cp "$BASE/own.toml" "$OUT/base.toml"
+# the older build to compare with exists only where somebody keeps one: BASE=DIR with its `artificer` and `own.toml`
+if [[ " ${ARMS-new} " == *" base "* ]]; then
+    [ -x "$OUT/base" ] || cp "${BASE:?the base arm needs BASE=DIR}/artificer" "$OUT/base" || exit 1
+    [ -f "$OUT/base.toml" ] || cp "$BASE/own.toml" "$OUT/base.toml"
+fi
 [ -f "$OUT/new.toml" ] || cp artificer.toml "$OUT/new.toml"
 variant() { # NAME KEY VALUE
     [ -f "$OUT/$1.toml" ] || sed -E "s/^$2 = [^ #]+/$2 = $3/" "$OUT/new.toml" >"$OUT/$1.toml"
@@ -47,7 +52,7 @@ for set in tasks tasks-extra tasks-existing judge; do
 done
 
 # the plan: judge first (minutes), then eval rounds in turn
-ARMS=${ARMS-new base verify}
+ARMS=${ARMS-new}
 ROUNDS=${ROUNDS-4}
 JUDGE=${JUDGE-new quick votes}
 for arm in $ARMS; do
@@ -76,7 +81,7 @@ if [ "$check" = 1 ]; then
     for c in new verify votes quick; do
         need "configuration $c.toml" "$OUT/new" --config "$OUT/$c.toml" memory --run-dir "$OUT/check" --project x list
     done
-    need "configuration base.toml" "$OUT/base" --config "$OUT/base.toml" memory --run-dir "$OUT/check" --project x list
+    [ -x "$OUT/base" ] && need "configuration base.toml" "$OUT/base" --config "$OUT/base.toml" memory --run-dir "$OUT/check" --project x list
     need "model file" test -f "$(sed -n 's/^gguf = "\(.*\)"/\1/p' "$OUT/new.toml" | head -1)"
     rm -rf "$OUT/check"
     echo "GPU power cap: $(($(cat /sys/class/drm/card1/device/hwmon/hwmon0/power1_cap) / 1000000)) W"
@@ -96,13 +101,13 @@ if pgrep -x llama-server >/dev/null; then
     exit 1
 fi
 cleanup() {
-    "$OUT/new" --config "$OUT/new.toml" models down >>"$OUT/servers.log" 2>&1
+    "$OUT/new" --config "$OUT/new.toml" models --run-dir "$OUT/run" down >>"$OUT/servers.log" 2>&1
     python3 scripts/night-summary.py "$OUT" >"$OUT/SUMMARY.md" 2>>"$OUT/night.log"
     say "ended; model stopped; llama-server running: $(pgrep -x llama-server >/dev/null && echo YES || echo no)"
 }
 trap cleanup EXIT
 say "session until $end; GPU power cap $(($(cat /sys/class/drm/card1/device/hwmon/hwmon0/power1_cap) / 1000000)) W"
-"$OUT/new" --config "$OUT/new.toml" models up >>"$OUT/servers.log" 2>&1 \
+"$OUT/new" --config "$OUT/new.toml" models --run-dir "$OUT/run" up >>"$OUT/servers.log" 2>&1 \
     && "$OUT/new" --config "$OUT/new.toml" ping >>"$OUT/servers.log" 2>&1 \
     || { say "FAIL: the model server did not come up (see servers.log)"; exit 1; }
 

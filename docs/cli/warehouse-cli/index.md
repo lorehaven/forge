@@ -24,8 +24,7 @@ No external tools are needed. The commands are async (tokio) and use `quench-cli
 ```text
 warehouse docker   registry <add|list|use|remove>   login   catalog   tags
 warehouse crates   registry <add|list|use|remove>   login   search   versions   yank   unyank
-warehouse files    registry <add|list|use|remove>   storages  ls  upload  preview  download
-                   mkdir  rmdir  delete  bulk-delete  bulk-download
+warehouse files    registry <add|list|use|remove>   storages  ls  upload  preview  download  delete
 warehouse admin    gc
 ```
 

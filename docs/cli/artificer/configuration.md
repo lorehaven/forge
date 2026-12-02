@@ -106,8 +106,9 @@ What the [chat](chat.md#a-conversation) assistant may spend on one message.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `max_steps` | integer | `48` | Tool calls before it has to answer with what it has. |
+| `max_steps` | integer | `64` | Tool calls before it has to answer with what it has. |
 | `result_chars` | integer | `24000` | What one tool result may add to the conversation, in characters; a longer file is read in parts. |
+| `explore_steps` | integer | `16` | Looking steps (`list`, `read`, `search`) in a row before it has to act: the next look is answered with the order to change a file or to hand the job to `build`; any change resets the count. `0` for no limit. Added because the 27B model read and searched 47 of 48 steps and then asked whether to continue. |
 | `budget_chars` | integer | `0` | What the messages of one request may hold together before the oldest tool results are dropped from it. `0`: two characters for every token of the smallest `[servers.*] context`, and `100000` when no server is configured. (With `90000` fixed, the assistant lost what it had read and read it again until its steps ran out: see [the first real run](chat.md#the-first-real-run).) |
 
 ## [servers.NAME]

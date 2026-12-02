@@ -35,7 +35,7 @@ memory_mb = 16384   # what each process that builds or runs generated code may a
 sandbox = "auto"        # "auto": generated code runs in bubblewrap where that works; "on": there or not at all; "off"
 tree_memory_mb = 32768  # sandboxed: what a command and everything it starts may use together (0: no limit)
 sandbox_read = []       # further paths sandboxed code may read (it sees the system, toolchain, project, path dependencies)
-target_dir = "/mnt/dev/artificer/run/target"   # shared by all worktrees so builds are cached
+target_dir = "/home/losseheil/.cache/artificer/target"   # shared by all worktrees so builds are cached
 
 # Which stages run. Each can be switched off to see what it contributes.
 [pipeline]

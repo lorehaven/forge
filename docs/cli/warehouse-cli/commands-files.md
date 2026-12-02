@@ -5,24 +5,22 @@ grand_parent: Command-line tools
 nav_order: 3
 ---
 
-`warehouse files ...`: plain file storage on the Warehouse. Unverified (not run: they talk to a Warehouse); documented from `application.rs` and `api/files_api.rs`.
+`warehouse files ...`: plain file storage on the Warehouse. Checked against the service's routes (`services/warehouse/service/src/routers/files/`, equal to its `openapi.yaml`) and by the crate's mock-server tests; not run against a live Warehouse. Since 2026-12-02 the commands use only routes the service has (the first version was written against a different file API; the change was made by `artificer`, see [Chat](../artificer/chat.md#the-first-real-run)).
 
 Registry selection: `--registry <NAME>`, else the active **files** registry (`resolve_files_registry_name`). The `--help` texts of these options say "defaults to active docker registry"; the code uses the files one (see `docs/_reports/cli.md` in the repository). The service URL is `[files] url`, else `[docker] url`, else `[crates] url`, followed by the registry's `base_path`. **No Authorization header is sent** by any `files` command.
 
-Endpoints are under `/api/v1/files/<storage>/...`; paths are percent-encoded.
+Endpoints are under `/api/v1/files`; paths are percent-encoded.
 
 | Command | Request |
 |---|---|
-| `storages` | `GET /api/v1/files/storages` |
-| `ls` | `GET /api/v1/files/<storage>/entries?path=<path>` |
+| `storages` | `GET /api/v1/files` (a JSON array of `{name, owner?, quota_bytes?, used_bytes?, sync_enabled?}`; only the storages the caller may see) |
+| `ls` | `GET /api/v1/files/<storage>?prefix=<folder>` (`{storage, prefix, entries: [{name, path, kind: "file" or "directory", size?}]}`, one level) |
 | `upload` | `PUT /api/v1/files/<storage>/file?path=<remote path>` (`application/octet-stream`) |
-| `preview` | `GET /api/v1/files/<storage>/preview?path=<path>` |
-| `download` | `GET /api/v1/files/<storage>/download?path=<path>` |
-| `mkdir` | `POST /api/v1/files/<storage>/folder?path=<path>` |
-| `rmdir` | `DELETE /api/v1/files/<storage>/folder?path=<path>` |
+| `preview` | `GET /api/v1/files/<storage>/file?path=<path>&disposition=inline` |
+| `download` | `GET /api/v1/files/<storage>/file?path=<path>` (one file) |
 | `delete` | `DELETE /api/v1/files/<storage>/file?path=<path>` |
-| `bulk-delete` | `DELETE /api/v1/files/<storage>/bulk` (JSON body of paths) |
-| `bulk-download` | `POST /api/v1/files/<storage>/bulk-download` (JSON body of paths) |
+
+The service has no routes for folders, bulk operations or zip downloads, so the commands `mkdir`, `rmdir`, `bulk-delete` and `bulk-download` of the first version were removed: a folder exists while a file is under it.
 
 ## storages
 
@@ -30,7 +28,7 @@ Endpoints are under `/api/v1/files/<storage>/...`; paths are percent-encoded.
 warehouse files storages [--registry <NAME>]
 ```
 
-Prints `registry: <name>` and `<storage> -> <root>` per storage, or `warehouse no storages configured`.
+Prints `registry: <name>` and one storage name per line, or `warehouse no storages configured`.
 
 ## ls
 
@@ -38,7 +36,7 @@ Prints `registry: <name>` and `<storage> -> <root>` per storage, or `warehouse n
 warehouse files ls <STORAGE> [--path <PATH>] [--registry <NAME>]
 ```
 
-`--path` default `""` (root). Output: `registry:`, `storage:`, `path: /<path>`, blank line, then `dir  `/`file` rows `<kind> <size right-aligned to 10> <path>` (size `-` for directories), or `(empty)`.
+`--path` is the folder, sent as the `prefix`; default `""` (root). Output: `registry:`, `storage:`, `prefix: /<prefix>`, blank line, then `dir  `/`file` rows `<kind> <size right-aligned to 10> <path>` (size `-` for directories), or `(empty)`.
 
 ## upload
 
@@ -54,7 +52,7 @@ At least one file (`at least one local file is required`). Each file is read who
 warehouse files preview <STORAGE> <PATH> [--registry <NAME>]
 ```
 
-Prints `storage:`, `path:`, `kind:`, `truncated: true|false`, a blank line and the content.
+Prints `storage:`, `path:`, a blank line and the file's content (as text, invalid UTF-8 replaced).
 
 ## download
 
@@ -62,30 +60,10 @@ Prints `storage:`, `path:`, `kind:`, `truncated: true|false`, a blank line and t
 warehouse files download <STORAGE> <PATH> [--output <FILE>] [--registry <NAME>]
 ```
 
-A folder is downloaded as a zip. The output name is `--output`, else the server's `Content-Disposition` file name, else `download.bin`. Prints `warehouse saved <file>`.
+Downloads one file. The output name is `--output`, else the server's `Content-Disposition` file name, else `download.bin`. Prints `warehouse saved <file>`.
 
-## mkdir / rmdir / delete
+## delete
 
 ```text
-warehouse files mkdir  <STORAGE> <PATH> [--registry <NAME>]       -> folder created: <path>
-warehouse files rmdir  <STORAGE> <PATH> [--registry <NAME>]       -> folder deleted: <path>   (recursive)
 warehouse files delete <STORAGE> <PATH> [--registry <NAME>]       -> file deleted: <path>
 ```
-
-There is no confirmation prompt.
-
-## bulk-delete
-
-```text
-warehouse files bulk-delete <STORAGE> <PATH>... [--registry <NAME>]
-```
-
-At least one path (`at least one path is required`). Prints `warehouse bulk delete complete`.
-
-## bulk-download
-
-```text
-warehouse files bulk-download <STORAGE> <PATH>... [--output <ZIP>] [--registry <NAME>]
-```
-
-`--output` default `files-bulk.zip`. At least one path required. Prints `warehouse saved <zip>`.

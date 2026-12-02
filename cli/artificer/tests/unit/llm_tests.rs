@@ -164,3 +164,24 @@ async fn an_answer_that_never_ends_is_given_up_after_the_configured_time() {
     );
     assert!(result.is_err());
 }
+
+#[quench_test::test]
+async fn the_benchmark_reads_a_streamed_answer_and_the_servers_timings() {
+    let last = r#"{"choices":[],"timings":{"prompt_n":21,"prompt_per_second":1500.5,"predicted_n":400,"predicted_per_second":42.25}}"#;
+    let (port, server) = serve(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n",
+        vec![
+            event(r#"{"choices":[{"delta":{"content":"fn merge_sorted"},"finish_reason":null}]}"#),
+            event(last),
+            "data: [DONE]\n\n".to_string(),
+        ],
+        Duration::from_millis(10),
+    )
+    .await;
+    let bench = artificer::models::bench(&format!("http://127.0.0.1:{port}/v1"), "p")
+        .await
+        .unwrap();
+    assert_eq!((bench.prompt_tokens, bench.generated_tokens), (21, 400));
+    assert!((bench.generation_per_second - 42.25).abs() < 1e-9);
+    assert!(server.await.unwrap().contains("\"stream\":true"));
+}

@@ -40,5 +40,5 @@ warehouse admin gc --crates              # remove yanked tarballs
 warehouse files storages
 warehouse files upload backups db.sql.gz --remote-dir 2026/10
 warehouse files ls backups --path 2026/10
-warehouse files download backups 2026/10 --output october.zip   # a folder arrives as zip
+warehouse files download backups 2026/10/report.pdf --output report.pdf   # one file
 ```

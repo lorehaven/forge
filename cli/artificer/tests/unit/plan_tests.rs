@@ -180,3 +180,99 @@ fn steps_from_older_plans_without_the_new_fields_still_parse() {
     .unwrap();
     assert!(step.behaviors.is_empty() && step.size_estimate == 0);
 }
+
+fn titled(title: &str, files: &[&str], size: u32) -> Step {
+    Step {
+        title: title.into(),
+        files: files.iter().map(|f| (*f).to_string()).collect(),
+        context_files: vec!["src/lib.rs".into()],
+        instructions: format!("do {title}"),
+        behaviors: vec![format!("{title} works")],
+        public_api: Vec::new(),
+        size_estimate: size,
+    }
+}
+
+const BROKEN_CALLER: &str = "`cargo check --all-targets --quiet` fails:\nerror[E0609]: no field `root` on type `FileStorageInfo`\n  --> src/application.rs:650:35\n   |\n650 |         println!(\"{}\", s.root);\nerror[E0609]: no field `root`\n  --> src/application.rs:700:9\nerror: could not compile\n  --> tests/cli.rs:4:1\n";
+
+#[quench_test::test]
+fn the_files_a_build_error_names_are_listed_once_in_order() {
+    assert_eq!(
+        error_files(BROKEN_CALLER),
+        ["src/application.rs", "tests/cli.rs"]
+    );
+    assert!(
+        error_files("error: could not compile\n  --> /rustc/x/library/core.rs:1:1\n").is_empty()
+    );
+    assert!(error_files("no diagnostics here").is_empty());
+}
+
+#[quench_test::test]
+fn a_step_that_broke_a_file_of_a_later_step_is_merged_with_it() {
+    let plan = Plan {
+        summary: "s".into(),
+        steps: vec![
+            titled("types and api", &["src/api/files_api.rs"], 80),
+            titled("cli", &["src/cli.rs"], 30),
+            titled("handlers", &["src/application.rs", "src/cli.rs"], 90),
+            titled("tests", &["tests/cli.rs"], 20),
+        ],
+        folded: Vec::new(),
+    };
+    let merged = merge_for_compile(&plan, 0, BROKEN_CALLER).expect("merged");
+    // the failed step takes the owners of the two files that its errors are in, the step it has nothing to do with stays
+    assert_eq!(
+        merged.steps.len(),
+        2,
+        "{:?}",
+        merged.steps.iter().map(|s| &s.title).collect::<Vec<_>>()
+    );
+    let first = &merged.steps[0];
+    assert_eq!(first.title, "types and api + handlers + tests");
+    assert_eq!(
+        first.files,
+        [
+            "src/api/files_api.rs",
+            "src/application.rs",
+            "src/cli.rs",
+            "tests/cli.rs"
+        ]
+    );
+    assert_eq!(
+        first.size_estimate, 190,
+        "the sum, and not sent back to be split"
+    );
+    assert_eq!(first.behaviors.len(), 3);
+    assert!(first.instructions.contains("do handlers"));
+    assert!(
+        !first.context_files.iter().any(|f| first.files.contains(f)),
+        "{:?}",
+        first.context_files
+    );
+    assert_eq!(merged.steps[1].title, "cli");
+    // steps before the failed one are not part of what remains
+    let later = merge_for_compile(&plan, 1, "  --> src/application.rs:1:1\n").unwrap();
+    assert_eq!(later.steps[0].title, "cli + handlers");
+    assert_eq!(later.steps.len(), 2);
+}
+
+#[quench_test::test]
+fn a_failure_with_another_cause_is_not_merged() {
+    let plan = Plan {
+        summary: "s".into(),
+        steps: vec![
+            titled("a", &["src/a.rs"], 10),
+            titled("b", &["src/b.rs"], 10),
+        ],
+        folded: Vec::new(),
+    };
+    // the error is in the step's own file
+    assert!(merge_for_compile(&plan, 0, "  --> src/a.rs:3:1\n").is_none());
+    // in a file no later step owns
+    assert!(merge_for_compile(&plan, 0, "  --> src/old.rs:3:1\n").is_none());
+    // no file at all, or a step that does not exist
+    assert!(merge_for_compile(&plan, 0, "assertion failed: left == right").is_none());
+    assert!(merge_for_compile(&plan, 5, "  --> src/b.rs:3:1\n").is_none());
+    // a merge needs a later step: the last step cannot be merged forward
+    assert!(merge_for_compile(&plan, 1, "  --> src/a.rs:3:1\n").is_none());
+}

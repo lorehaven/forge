@@ -2408,6 +2408,18 @@ need no change).";
                     }
                     state.replans_left -= 1;
                     state.replans_total += 1;
+                    match self.merge_failed_step(state, idx, &step.title, &why).await {
+                        Some(true) => {
+                            idx = 0;
+                            continue;
+                        }
+                        Some(false) => {
+                            state.ok = false;
+                            state.reports.push(declined());
+                            return Ok(());
+                        }
+                        None => {}
+                    }
                     let progress = format!(
                         "Done: {}\nThe step \"{}\" ({}) could not be made to pass, so ALL of its changes were reverted: its code is NOT in the repository. \
                          Plan it again from scratch, in smaller steps or with clearer instructions; never plan a step that \"fixes\" code that is not there. \
@@ -2448,6 +2460,35 @@ need no change).";
         }
         state.ok = true;
         Ok(())
+    }
+
+    /// A step that failed on the build of a file it may not edit, a file that a later step owns, cannot pass however often
+    /// it is tried, and the planner cuts the change the same way again: the steps are merged, without asking it
+    /// ([`plan::merge_for_compile`]). `None`: nothing to merge; `Some(true)`: the merged plan is the plan now;
+    /// `Some(false)`: it was declined.
+    async fn merge_failed_step(
+        &self,
+        state: &mut State,
+        idx: usize,
+        title: &str,
+        why: &str,
+    ) -> Option<bool> {
+        let merged = plan::merge_for_compile(state.plan.as_ref()?, idx, why)?;
+        self.stage(
+            "replan",
+            &format!("merging the steps that cannot compile apart: {title}"),
+        );
+        self.log.event("replan", quench_serde::to_value(&merged));
+        self.log.event(
+            "replan-merged",
+            json!({ "after": title, "into": merged.steps[0].title }),
+        );
+        if !self.approve(&merged).await {
+            return Some(false);
+        }
+        state.plan = Some(merged);
+        state.plan_id += 1;
+        Some(true)
     }
 
     async fn replan(&self, progress: &str) -> Result<Plan> {

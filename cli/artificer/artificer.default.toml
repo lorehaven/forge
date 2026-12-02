@@ -41,7 +41,7 @@ tree_memory_mb = 32768
 # What the chat assistant may spend on one message.
 [assistant]
 # Steps (tool calls) before it has to answer with what it has.
-max_steps = 48
+max_steps = 64
 # What one tool result may add to the conversation, in characters; a longer file is read in parts.
 result_chars = 24000
 # What a request may hold in characters before the oldest tool results are dropped from it. 0: two characters for every

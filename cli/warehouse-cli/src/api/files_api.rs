@@ -8,35 +8,30 @@ use std::path::Path;
 #[derive(Debug, Deserialize)]
 pub struct FileStorageInfo {
     pub name: String,
-    pub root: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct StoragesResponse {
-    storages: Vec<FileStorageInfo>,
+    #[serde(default)]
+    pub owner: Option<String>,
+    #[serde(default)]
+    pub quota_bytes: Option<u64>,
+    #[serde(default)]
+    pub used_bytes: Option<u64>,
+    #[serde(default)]
+    pub sync_enabled: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct DirectoryEntry {
+    pub name: String,
     pub path: String,
-    pub is_dir: bool,
-    pub size_bytes: u64,
+    pub kind: String,
+    #[serde(default)]
+    pub size: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct ListResponse {
     pub storage: String,
-    pub path: String,
+    pub prefix: String,
     pub entries: Vec<DirectoryEntry>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct PreviewResponse {
-    pub storage: String,
-    pub path: String,
-    pub kind: String,
-    pub content: String,
-    pub truncated: bool,
 }
 
 #[derive(Debug)]
@@ -55,24 +50,23 @@ impl FilesApi {
     }
 
     pub async fn storages(&self, registry: &RegistryConfig) -> Result<Vec<FileStorageInfo>> {
-        let url = base_url(registry, "/api/v1/files/storages")?;
+        let url = base_url(registry, "/api/v1/files")?;
         let response = self.client.get(&url).send().await?;
         ensure_success(&response, &url)?;
-        let body: StoragesResponse = response.json().await?;
-        Ok(body.storages)
+        Ok(response.json().await?)
     }
 
     pub async fn list(
         &self,
         registry: &RegistryConfig,
         storage: &str,
-        path: &str,
+        prefix: &str,
     ) -> Result<ListResponse> {
         let url = base_url(
             registry,
             &format!(
-                "/api/v1/files/{storage}/entries?path={}",
-                url_encode(path, true)
+                "/api/v1/files/{storage}?prefix={}",
+                url_encode(prefix, true)
             ),
         )?;
         let response = self.client.get(&url).send().await?;
@@ -109,41 +103,17 @@ impl FilesApi {
         registry: &RegistryConfig,
         storage: &str,
         path: &str,
-    ) -> Result<PreviewResponse> {
+    ) -> Result<Vec<u8>> {
         let url = base_url(
             registry,
             &format!(
-                "/api/v1/files/{storage}/preview?path={}",
+                "/api/v1/files/{storage}/file?path={}&disposition=inline",
                 url_encode(path, false)
             ),
         )?;
         let response = self.client.get(&url).send().await?;
         ensure_success(&response, &url)?;
-        Ok(response.json().await?)
-    }
-
-    pub async fn mkdir(&self, registry: &RegistryConfig, storage: &str, path: &str) -> Result<()> {
-        let url = base_url(
-            registry,
-            &format!(
-                "/api/v1/files/{storage}/folder?path={}",
-                url_encode(path, false)
-            ),
-        )?;
-        let response = self.client.post(&url).send().await?;
-        ensure_success(&response, &url)
-    }
-
-    pub async fn rmdir(&self, registry: &RegistryConfig, storage: &str, path: &str) -> Result<()> {
-        let url = base_url(
-            registry,
-            &format!(
-                "/api/v1/files/{storage}/folder?path={}",
-                url_encode(path, false)
-            ),
-        )?;
-        let response = self.client.delete(&url).send().await?;
-        ensure_success(&response, &url)
+        Ok(response.bytes().await?.to_vec())
     }
 
     pub async fn delete_file(
@@ -163,22 +133,6 @@ impl FilesApi {
         ensure_success(&response, &url)
     }
 
-    pub async fn bulk_delete(
-        &self,
-        registry: &RegistryConfig,
-        storage: &str,
-        paths: &[String],
-    ) -> Result<()> {
-        let url = base_url(registry, &format!("/api/v1/files/{storage}/bulk"))?;
-        let response = self
-            .client
-            .delete(&url)
-            .json(&quench_serde::json!({ "paths": paths }))
-            .send()
-            .await?;
-        ensure_success(&response, &url)
-    }
-
     pub async fn download(
         &self,
         registry: &RegistryConfig,
@@ -188,7 +142,7 @@ impl FilesApi {
         let url = base_url(
             registry,
             &format!(
-                "/api/v1/files/{storage}/download?path={}",
+                "/api/v1/files/{storage}/file?path={}",
                 url_encode(path, false)
             ),
         )?;
@@ -202,23 +156,6 @@ impl FilesApi {
         );
         let data = response.bytes().await?.to_vec();
         Ok((data, filename))
-    }
-
-    pub async fn bulk_download(
-        &self,
-        registry: &RegistryConfig,
-        storage: &str,
-        paths: &[String],
-    ) -> Result<Vec<u8>> {
-        let url = base_url(registry, &format!("/api/v1/files/{storage}/bulk-download"))?;
-        let response = self
-            .client
-            .post(&url)
-            .json(&quench_serde::json!({ "paths": paths }))
-            .send()
-            .await?;
-        ensure_success(&response, &url)?;
-        Ok(response.bytes().await?.to_vec())
     }
 }
 

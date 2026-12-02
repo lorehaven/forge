@@ -92,18 +92,10 @@ pub enum FilesCommands {
     Upload(FilesUploadArgs),
     /// Preview a file
     Preview(FilesPreviewArgs),
-    /// Download a file or folder (folder is downloaded as zip)
+    /// Download a file
     Download(FilesDownloadArgs),
-    /// Create a folder
-    Mkdir(FilesMkdirArgs),
-    /// Delete a folder recursively
-    Rmdir(FilesRmdirArgs),
     /// Delete one file
     Delete(FilesDeleteArgs),
-    /// Bulk delete files/folders
-    BulkDelete(FilesBulkDeleteArgs),
-    /// Bulk download files/folders as zip
-    BulkDownload(FilesBulkDownloadArgs),
 }
 
 // ---------------------------------------------------------------------------
@@ -439,33 +431,11 @@ pub struct FilesPreviewArgs {
 pub struct FilesDownloadArgs {
     /// Storage name
     pub storage: String,
-    /// File or folder path inside storage
+    /// File path inside storage
     pub path: String,
     /// Output file path; if omitted, use server filename
     #[arg(long)]
     pub output: Option<String>,
-    /// Registry name; defaults to active docker registry from config
-    #[arg(long)]
-    pub registry: Option<String>,
-}
-
-#[derive(Debug, Args)]
-pub struct FilesMkdirArgs {
-    /// Storage name
-    pub storage: String,
-    /// Folder path inside storage
-    pub path: String,
-    /// Registry name; defaults to active docker registry from config
-    #[arg(long)]
-    pub registry: Option<String>,
-}
-
-#[derive(Debug, Args)]
-pub struct FilesRmdirArgs {
-    /// Storage name
-    pub storage: String,
-    /// Folder path inside storage
-    pub path: String,
     /// Registry name; defaults to active docker registry from config
     #[arg(long)]
     pub registry: Option<String>,
@@ -477,31 +447,6 @@ pub struct FilesDeleteArgs {
     pub storage: String,
     /// File path inside storage
     pub path: String,
-    /// Registry name; defaults to active docker registry from config
-    #[arg(long)]
-    pub registry: Option<String>,
-}
-
-#[derive(Debug, Args)]
-pub struct FilesBulkDeleteArgs {
-    /// Storage name
-    pub storage: String,
-    /// File/folder paths
-    pub paths: Vec<String>,
-    /// Registry name; defaults to active docker registry from config
-    #[arg(long)]
-    pub registry: Option<String>,
-}
-
-#[derive(Debug, Args)]
-pub struct FilesBulkDownloadArgs {
-    /// Storage name
-    pub storage: String,
-    /// File/folder paths
-    pub paths: Vec<String>,
-    /// Output zip path
-    #[arg(long, default_value = "files-bulk.zip")]
-    pub output: String,
     /// Registry name; defaults to active docker registry from config
     #[arg(long)]
     pub registry: Option<String>,

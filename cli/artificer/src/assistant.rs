@@ -170,9 +170,9 @@ briefly. If a request is unclear in a way that matters, ask in `reply` instead o
 Everything you read stays in this conversation: do not read a file again unless you changed it since, or the result says \
 it was cut or left out. Start changing files as soon as you have read what you need, one file at a time, and read on while \
 you work. When the task is clear, do not end with a question: do the work, and answer with `reply` when it is done or when \
-something blocks you. A change that spans several files, or that needs new tests, is a job for `build` (s2_path empty: the \
-Cargo project here): read only what you need to describe it, within about fifteen steps, and then call `build` with the \
-complete task, instead of exploring further or editing file by file.";
+something blocks you. Make changes yourself with `edit` and `write`, one file at a time, also when they span several \
+files: change a type together with everything that uses it, then run `cargo check --all-targets` and the tests. Use \
+`build` only to create a new program or library, or for a sizeable feature whose parts do not depend on each other.";
 
 /// The system message: the rules, the directory, the notes, and what the chat knows about the project.
 #[must_use]
@@ -463,6 +463,11 @@ pub fn mentions_git(command: &str) -> bool {
 /// A command that needs no question: a single simple command from a short list, without any shell syntax.
 #[must_use]
 pub fn is_harmless(command: &str) -> bool {
+    // a chain of harmless commands is harmless: `cargo fmt --check && cargo clippy && cargo test`
+    let parts = chain(command);
+    if parts.len() > 1 {
+        return parts.iter().all(|part| is_harmless(part));
+    }
     if command.contains([
         '\n', ';', '&', '|', '<', '>', '`', '$', '(', ')', '{', '}', '\\', '*', '?', '~',
     ]) {
@@ -488,6 +493,13 @@ pub fn is_harmless(command: &str) -> bool {
                 })
         }
     }
+}
+
+/// The commands of a chain joined with `&&`, each trimmed (one command is a chain of one). A chain stops at the first that
+/// fails.
+#[must_use]
+pub fn chain(command: &str) -> Vec<&str> {
+    command.split("&&").map(str::trim).collect()
 }
 
 pub async fn tool_run(env: &Env, command: &str, out: &UnboundedSender<Out>) -> String {
@@ -520,6 +532,33 @@ pub async fn tool_run(env: &Env, command: &str, out: &UnboundedSender<Out>) -> S
             return "the person did not allow this command".to_string();
         }
     }
+    let parts = chain(command);
+    if parts.len() > 1
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && !p.contains([
+                    '\n', ';', '&', '|', '<', '>', '`', '$', '(', ')', '\\', '"', '\'',
+                ])
+        })
+    {
+        // one after the other, each as a command of its own (a cargo command through the sandbox's cargo, which also
+        // makes the build directory and the workspace readable), and no further than the first that fails
+        let mut shown = String::new();
+        for part in parts {
+            let (code, text) = run_one(env, part).await;
+            let _ = write!(shown, "$ {part}\nexit {code}\n{text}\n");
+            if code != "0" {
+                break;
+            }
+        }
+        return tail(shown.trim(), env.limits.result_chars.saturating_sub(200));
+    }
+    let (code, text) = run_one(env, command).await;
+    format!("exit {code}\n{text}")
+}
+
+/// One command, confined; its exit code (or what went wrong) and its output.
+async fn run_one(env: &Env, command: &str) -> (String, String) {
     let secs = env.gate.timeout_secs.clamp(10, 300);
     let words: Vec<String> = command.split_whitespace().map(str::to_string).collect();
     let simple = !command.contains([
@@ -536,23 +575,30 @@ pub async fn tool_run(env: &Env, command: &str, out: &UnboundedSender<Out>) -> S
     };
     let cmd = match started {
         Ok(c) => c,
-        Err(e) => return format!("could not start it: {e:#}"),
+        Err(e) => {
+            return (
+                "not started".to_string(),
+                format!("could not start it: {e:#}"),
+            );
+        }
     };
     match crate::gate::output_within(cmd, secs).await {
-        Err(e) => format!("could not run it: {e:#}"),
-        Ok(None) => format!("stopped after {secs} seconds without finishing"),
+        Err(e) => ("not run".to_string(), format!("could not run it: {e:#}")),
+        Ok(None) => (
+            "timeout".to_string(),
+            format!("stopped after {secs} seconds without finishing"),
+        ),
         Ok(Some(o)) => {
             let text = format!(
                 "{}{}",
                 String::from_utf8_lossy(&o.stdout),
                 String::from_utf8_lossy(&o.stderr)
             );
-            format!(
-                "exit {}\n{}",
+            (
                 o.status
                     .code()
                     .map_or_else(|| "by signal".to_string(), |c| c.to_string()),
-                tail(text.trim(), env.limits.result_chars.saturating_sub(200))
+                tail(text.trim(), env.limits.result_chars.saturating_sub(200)),
             )
         }
     }

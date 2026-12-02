@@ -80,15 +80,15 @@ fn remote_path_for_upload_errors_without_a_filename() {
 }
 
 #[quench_test::test]
-async fn storages_parses_the_response_list() {
+async fn storages_parses_the_response_array() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path_matcher("/api/v1/files/storages"))
+        .and(path_matcher("/api/v1/files"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
-                &(quench_serde::json!({
-                    "storages": [{ "name": "default", "root": "/data" }]
-                })),
+                &(quench_serde::json!([
+                    { "name": "default", "owner": "me", "quota_bytes": 100, "used_bytes": 5, "sync_enabled": true }
+                ])),
             ),
             "application/json",
         ))
@@ -99,19 +99,23 @@ async fn storages_parses_the_response_list() {
     let api = FilesApi::new(&reg).expect("build client");
     let storages = api.storages(&reg).await.expect("storages");
     assert_eq!(storages[0].name, "default");
+    assert_eq!(storages[0].owner.as_deref(), Some("me"));
+    assert_eq!(storages[0].quota_bytes, Some(100));
+    assert_eq!(storages[0].used_bytes, Some(5));
+    assert_eq!(storages[0].sync_enabled, Some(true));
 }
 
 #[quench_test::test]
 async fn list_parses_directory_entries() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path_regex(r"^/api/v1/files/default/entries$"))
+        .and(path_regex(r"^/api/v1/files/default$"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
                 &(quench_serde::json!({
                     "storage": "default",
-                    "path": "/",
-                    "entries": [{ "path": "/a.txt", "is_dir": false, "size_bytes": 10 }]
+                    "prefix": "",
+                    "entries": [{ "name": "a.txt", "path": "a.txt", "kind": "file", "size": 10 }]
                 })),
             ),
             "application/json",
@@ -121,9 +125,11 @@ async fn list_parses_directory_entries() {
 
     let reg = registry(&server.uri());
     let api = FilesApi::new(&reg).expect("build client");
-    let listing = api.list(&reg, "default", "/").await.expect("list");
+    let listing = api.list(&reg, "default", "").await.expect("list");
     assert_eq!(listing.entries.len(), 1);
-    assert_eq!(listing.entries[0].path, "/a.txt");
+    assert_eq!(listing.entries[0].path, "a.txt");
+    assert_eq!(listing.entries[0].kind, "file");
+    assert_eq!(listing.entries[0].size, Some(10));
 }
 
 #[quench_test::test]
@@ -143,53 +149,21 @@ async fn upload_sends_the_bytes_as_octet_stream() {
 }
 
 #[quench_test::test]
-async fn preview_parses_the_response() {
+async fn preview_reads_the_inline_file_body() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path_regex(r"^/api/v1/files/default/preview$"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw(
-            quench_serde::json::to_string(
-                &(quench_serde::json!({
-                    "storage": "default",
-                    "path": "/a.txt",
-                    "kind": "text",
-                    "content": "hi",
-                    "truncated": false
-                })),
-            ),
-            "application/json",
-        ))
+        .and(path_regex(r"^/api/v1/files/default/file$"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"hi".to_vec()))
         .mount(&server)
         .await;
 
     let reg = registry(&server.uri());
     let api = FilesApi::new(&reg).expect("build client");
-    let preview = api
-        .preview(&reg, "default", "/a.txt")
+    let bytes = api
+        .preview(&reg, "default", "a.txt")
         .await
         .expect("preview");
-    assert_eq!(preview.content, "hi");
-    assert!(!preview.truncated);
-}
-
-#[quench_test::test]
-async fn mkdir_and_rmdir_hit_the_folder_endpoint() {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path_regex(r"^/api/v1/files/default/folder$"))
-        .respond_with(ResponseTemplate::new(200))
-        .mount(&server)
-        .await;
-    Mock::given(method("DELETE"))
-        .and(path_regex(r"^/api/v1/files/default/folder$"))
-        .respond_with(ResponseTemplate::new(200))
-        .mount(&server)
-        .await;
-
-    let reg = registry(&server.uri());
-    let api = FilesApi::new(&reg).expect("build client");
-    api.mkdir(&reg, "default", "/new").await.expect("mkdir");
-    api.rmdir(&reg, "default", "/new").await.expect("rmdir");
+    assert_eq!(bytes, b"hi".to_vec());
 }
 
 #[quench_test::test]
@@ -203,43 +177,16 @@ async fn delete_file_hits_the_file_endpoint() {
 
     let reg = registry(&server.uri());
     let api = FilesApi::new(&reg).expect("build client");
-    api.delete_file(&reg, "default", "/a.txt")
+    api.delete_file(&reg, "default", "a.txt")
         .await
         .expect("delete");
-}
-
-#[quench_test::test]
-async fn bulk_delete_and_bulk_download_send_the_path_list() {
-    let server = MockServer::start().await;
-    Mock::given(method("DELETE"))
-        .and(path_matcher("/api/v1/files/default/bulk"))
-        .respond_with(ResponseTemplate::new(200))
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path_matcher("/api/v1/files/default/bulk-download"))
-        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"zip-bytes".to_vec()))
-        .mount(&server)
-        .await;
-
-    let reg = registry(&server.uri());
-    let api = FilesApi::new(&reg).expect("build client");
-    let paths = vec!["/a.txt".to_string(), "/b.txt".to_string()];
-    api.bulk_delete(&reg, "default", &paths)
-        .await
-        .expect("bulk delete");
-    let bytes = api
-        .bulk_download(&reg, "default", &paths)
-        .await
-        .expect("bulk download");
-    assert_eq!(bytes, b"zip-bytes".to_vec());
 }
 
 #[quench_test::test]
 async fn download_reads_the_body_and_filename_header() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path_regex(r"^/api/v1/files/default/download$"))
+        .and(path_regex(r"^/api/v1/files/default/file$"))
         .respond_with(
             ResponseTemplate::new(200)
                 .insert_header("content-disposition", r#"attachment; filename="a.txt""#)
@@ -251,7 +198,7 @@ async fn download_reads_the_body_and_filename_header() {
     let reg = registry(&server.uri());
     let api = FilesApi::new(&reg).expect("build client");
     let (bytes, filename) = api
-        .download(&reg, "default", "/a.txt")
+        .download(&reg, "default", "a.txt")
         .await
         .expect("download");
     assert_eq!(bytes, b"contents".to_vec());
@@ -262,13 +209,13 @@ async fn download_reads_the_body_and_filename_header() {
 async fn download_reports_a_non_success_status() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path_regex(r"^/api/v1/files/default/download$"))
+        .and(path_regex(r"^/api/v1/files/default/file$"))
         .respond_with(ResponseTemplate::new(404))
         .mount(&server)
         .await;
 
     let reg = registry(&server.uri());
     let api = FilesApi::new(&reg).expect("build client");
-    let error = api.download(&reg, "default", "/missing").await.unwrap_err();
+    let error = api.download(&reg, "default", "missing").await.unwrap_err();
     assert!(error.to_string().contains("request failed"));
 }

@@ -102,6 +102,9 @@ module path; later steps and the tests rely on them being exactly as written.\n\
 tests in a step's title or `instructions`.\n\
 - Order steps so that every step builds on finished ones. The step that completes the library's behaviour also edits \
 `src/main.rs` to wire it in: never plan a separate step whose only change is a short `main.rs`.\n\
+- A change to a type, a field or a signature goes in the SAME step as every file that uses it: a step may list several \
+files, and a step that breaks the build of a file it does not list can never pass. Never plan one step for the new type \
+and a later step for its callers.\n\
 - Never plan steps that change files outside the repository or need network access.";
 
 #[must_use]
@@ -259,6 +262,87 @@ pub fn badly_cut(plan: &Plan, limits: &Limits) -> Option<String> {
             )
         })
     })
+}
+
+/// The source files that rustc names in `output` (`--> path:line:col`), without repeats, in the order they appear.
+#[must_use]
+pub fn error_files(output: &str) -> Vec<String> {
+    let mut files: Vec<String> = Vec::new();
+    for line in output.lines() {
+        let Some(rest) = line.trim_start().strip_prefix("--> ") else {
+            continue;
+        };
+        let path = rest.split(':').next().unwrap_or("").trim();
+        if std::path::Path::new(path)
+            .extension()
+            .is_some_and(|e| e == "rs")
+            && !path.starts_with('/')
+            && !files.iter().any(|f| f == path)
+        {
+            files.push(path.to_string());
+        }
+    }
+    files
+}
+
+/// The remaining steps (`plan.steps[failed..]`) with the failed step merged with every later step that owns a file its
+/// errors are in.
+///
+/// A step that could not pass because the build broke in a file it may not edit (`application.rs` still uses the type the
+/// step changed) cannot pass however often it is tried, and a planner that is asked to plan again keeps the same cut. The
+/// two belong in one step: its files, context, behaviours and public items are the union, its size the sum. A merged step
+/// is not sent back to be split for its size (that would restore the cut); it is the whole change that must compile.
+/// `None` when the errors are in no file of a later step: the failure has another cause.
+#[must_use]
+pub fn merge_for_compile(plan: &Plan, failed: usize, output: &str) -> Option<Plan> {
+    let step = plan.steps.get(failed)?;
+    let named: Vec<String> = error_files(output)
+        .into_iter()
+        .filter(|f| !step.files.contains(f))
+        .collect();
+    if named.is_empty() {
+        return None;
+    }
+    let owners: Vec<usize> = (failed + 1..plan.steps.len())
+        .filter(|i| plan.steps[*i].files.iter().any(|f| named.contains(f)))
+        .collect();
+    if owners.is_empty() {
+        return None;
+    }
+    let mut merged = step.clone();
+    let mut titles = vec![step.title.clone()];
+    for i in &owners {
+        let other = &plan.steps[*i];
+        titles.push(other.title.clone());
+        union(&mut merged.files, &other.files);
+        union(&mut merged.context_files, &other.context_files);
+        union(&mut merged.behaviors, &other.behaviors);
+        union(&mut merged.public_api, &other.public_api);
+        merged.instructions.push_str("\n\n");
+        merged.instructions.push_str(&other.instructions);
+        merged.size_estimate = merged.size_estimate.saturating_add(other.size_estimate);
+    }
+    merged.context_files.retain(|f| !merged.files.contains(f));
+    merged.title = titles.join(" + ").chars().take(160).collect();
+    let mut steps = vec![merged];
+    steps.extend(
+        (failed + 1..plan.steps.len())
+            .filter(|i| !owners.contains(i))
+            .map(|i| plan.steps[i].clone()),
+    );
+    Some(Plan {
+        summary: plan.summary.clone(),
+        steps,
+        folded: plan.folded.clone(),
+    })
+}
+
+fn union(into: &mut Vec<String>, more: &[String]) {
+    for item in more {
+        if !into.contains(item) {
+            into.push(item.clone());
+        }
+    }
 }
 
 /// Ask the planner for a plan. `progress` is set when replanning: what is already done and why the last step failed.
