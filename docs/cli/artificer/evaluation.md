@@ -442,6 +442,43 @@ Per task, accepted runs and mean minutes:
 
 Results are in `run/bench/eval-2026-11-27/` and `run/bench/night-2026-11-28/` (the current build in its `final/`).
 
+### Fourteenth session: the build in forge, three rounds (2026-12-02)
+
+The port into forge (quench stack, streamed answers), the replan merge, and the new assistant defaults, one arm (`new`), three rounds from `forge/cli/artificer` with `scripts/night.sh` (`ARMS=new ROUNDS=3 JUDGE=""`), the run directory in `/tmp/runs/session-14`. 5 h 04 min, no run timed out; junction peaked at 94 C, memory at 100 C.
+
+| | round 1 | round 2 | round 3 | all |
+|---|---|---|---|---|
+| accepted | 15/18 | 13/18 | 15/18 | **43/54** (80 %) |
+
+(Thirteenth session: 60/72, 83 %; recorded range 14-16 of 18 a round, round 2 is one below it.) Core 36/39 in 4.3 min a run, extra 5/9 in 6.6, existing 2/6 in 12.5 (`patchkit` 19 min).
+
+* **Failures (11)**: `ledger` 3 (all `done, check these`; the known negation overflow, 1 of 5 before), `olist` 2 (`done, check these`), `patchkit` 2 (`FAILED`), `inventory` 2 (plain `done`, the ambiguous task), `calc` 1 (`done, check these`, a unary minus test), `kvconf` 1 (plain `done`). The weak tasks are the ones of the earlier sessions; nothing new broke except `kvconf` (once).
+* **Plain `done` on failures**: 3 of 11 (`inventory` twice, `kvconf`); 8 said `done, check these` or `FAILED`. Passing runs: 31 plain `done`, 12 asking to check. Test files edited by the coder 0.67 a run, expectation changes accepted 0.54, refused 0.04, warnings 0.31.
+* **Replans**: 7 runs. In `hello` (twice) and `markdown` they came after a finished plan, from the coverage check, and passed. `patchkit` replanned in all three runs and failed two of them; `kvconf` twice. None of them was the `replan-merged` event: no run had a step fail on a build error in a file of a later step, so the merge was not exercised by this session.
+* **The merge on the real case** (outside the rounds): the original `warehouse-cli` and the coupled task through `artificer feature`: three steps planned, the first failed after 19 minutes with 0 tests passing, the merge did not apply. Cause, read from the log: step 1 changes the signatures in `files_api.rs`, so `application.rs` (owned by step 3) and `tests/unit/files_api_tests.rs` (the project's own test file, owned by **no** step) no longer compile; the worker was refused an edit of the latter ("not part of the step"), then rewrote `tests/s01_existing_behaviour.rs` whole and dropped five tests of helpers that stay (`filename_from_content_disposition`, `remote_path_for_upload`), which the guard rightly undid. The merge missed it for two reasons: it reads the *last* failure text (by then the undone-test message, not the compiler output), and a file that no step owns is not merged into anything. (An earlier version of this entry blamed tests of dropped routes; that was wrong.)
+
+### Fifteenth session: after the merge and path fixes (2026-12-03)
+
+The build with the widened merge, the workspace-path fixes and `failure_is_in_the_tests` for workspace crates; two rounds, `ARMS=new ROUNDS=2`, `/tmp/runs/session-15` (copied to `/mnt/dev/artificer/runs`). 3 h 15 min, no run timed out.
+
+| | round 1 | round 2 | all |
+|---|---|---|---|
+| accepted | 15/18 | 14/18 | **29/36** (81 %) |
+
+Fourteenth session: 43/54 (80 %), thirteenth 60/72 (83 %). Failures (7): `ledger` 2 and `olist` 2 (`done, check these`), `inventory` 2 (plain `done`, the ambiguous task), `patchkit` 1 (`finished with 1 open issue`). Of the 7, 2 said plain `done`. No new failing task, none timed out. 6 runs replanned and **none merged**: the rounds' tasks are single projects that never trip over a coupled change, so the merge is exercised only by the warehouse runs above. The change touches steps that fail, so the unchanged result is the expected one.
+
+### The warehouse change through the pipeline, seven runs (2026-12-02/03)
+
+The original `warehouse-cli` (before the `files` fix) with the coupled task, `artificer feature`, planner and worker the same model, each run 12-100 minutes; the fixed crate was put back after every run. None passed. What each run showed, and what was changed because of it:
+
+1. Step 1 changed signatures that `application.rs` (step 3) and the crate's own `tests/unit/files_api_tests.rs` (no step) use; the merge did not apply (it read the last failure text, and a file no step owns was no reason to merge). **Fixed:** the merge reads the compiler output of all attempts, and takes files named in it that no step owns into the failed step.
+2. **Workspace paths.** Cargo prints `cli/warehouse-cli/src/application.rs`, a plan names `src/application.rs`: no owner matched, and the bogus paths were added as files. **Fixed:** `plan::project_relative` makes the paths relative to the project and drops the others. The same assumption was in `failure_is_in_the_tests` (the dispute of a wrong planner-written test never ran in a workspace crate: `panicked at cli/warehouse-cli/tests/...`), in the probe (a panic in a workspace crate was not a finding) and in the fixer (assertions in tests). All four fixed, with tests.
+3. A failing *test target* of the crate (`tests/cli_network_tests.rs`, a fake server for the old routes) was owned by nobody and could not be edited. **Fixed:** a failed `--test name` whose file exists is taken into the failed step.
+4. A merge used up the replan budget, so a second one was impossible. **Fixed:** merges cost no replan (they only add files, so they end by themselves).
+5. Runs 6 and 7: the merge fired 5 and 7 times with the right files; in run 6 everything but one wrong test of the planner's passed, in run 7 two merged steps were finished. The planner still re-cuts the change after each failure (13 steps in run 7), the model does not finish a change over six files in one step, and the runs stay open. The chat assistant did the same change with `edit` (see the first real run in `chat.md`), which is why the assistant's prompt now says to edit directly.
+
+Open: the pipeline for a coupled change over many files. A larger first step is the direction (a merged step is exempt from the size limit already); a model that holds six files at once is the other.
+
 ### Other comparisons
 
 | Question | Arms and result | Note |

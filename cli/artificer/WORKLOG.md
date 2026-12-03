@@ -759,3 +759,19 @@ in real runs.
 
 - `cargo upgrade` of the twelve quench crates that had newer releases (quench-client 0.2.21, auth 0.4.22, ui 0.1.9, ui-native 0.1.14, ui-web 0.1.13, fullstack 0.1.16, desktop-native 0.1.16, android-surface 0.1.14, k8s 0.1.9, pdf 0.1.7, starter 0.4.25, text 0.1.8); the lock file also moved two quench crates by dependency and eight third-party patch versions. `cargo check --workspace --all-targets` clean, `cargo test --workspace`: 6033 passed, 0 failed, 9 ignored (the conveyor tests that need `CONVEYOR_TEST_DATABASE_URL` skip themselves). No code change was needed.
 - artificer sets `response_head_timeout` (quench-client 0.2.21) to its model timeout; the streamed answers stay for the token count.
+
+## 2026-12-02: replan merge, assistant defaults, and the fourteenth session
+
+- On the owner's decisions (1a with b, 2: three rounds from `forge/cli/artificer`, 3: edit directly, 64 steps, chains, 16 explore steps): `plan::merge_for_compile` / `Pipeline::merge_failed_step` (a step that gives up on a build error in a file a later step owns is merged with that step's owner, exempt from `max_step_lines`; log event `replan-merged`), the planner rule that a type change goes in one step with its users, the assistant prompt (edit directly, `build` for independent parts), `&&` chains of harmless commands, `max_steps` 64. Tests added (unit, one pipeline test); documented in `pipeline.md` and `chat.md`.
+- `scripts/night.sh` adapted: binary from the workspace target directory, `base` arm optional (`BASE=DIR`), `ARMS` defaults to `new`.
+- Real-model run of the coupled warehouse change on the original crate (pipeline, not chat): failed, 19 min, the merge did not apply: the worker needed to edit `tests/unit/files_api_tests.rs`, which no step owns, and the merge reads only the last failure text, by then not the compiler output (see `evaluation.md`; an earlier note here blamed tests of dropped routes, wrongly). The crate was restored to the fixed version afterwards (identical to the verified copy).
+- Fourteenth session: 43/54, details in `evaluation.md`. Results were in `/tmp/runs/session-14` (tmpfs).
+- Open: widen the merge: remember the last compiler output of a step, and take files named in it that no step owns (existing tests of the project) into the merged step. Not made, awaiting the owner. The guard on earlier tests stays as it is.
+
+## 2026-12-03: the merge widened, workspace paths, two more rounds
+
+- On the owner's yes (revised item 1): the merge reads the compiler output of every attempt of the failed step (`StepResult.build_errors`), takes files named in it that no step owns, and a failed test target (`--test name`) whose file exists; merges cost no replan. Found by seven real-model runs on the original `warehouse-cli` (logs in `/mnt/dev/artificer/runs/warehouse-feature*`; the first kept as `warehouse-feature`).
+- **Workspace paths** were the common cause behind three failures: cargo prints `cli/tool/src/x.rs` for a crate in a workspace. `plan::project_relative` (merge), `failure_is_in_the_tests` (disputes of wrong planner-written tests never ran in workspace crates), the probe (panics in a workspace crate were not findings) and the fixer (assertions in tests) now cope. Tests added; 214 unit and 38 pipeline tests green, clippy and fmt clean.
+- The warehouse change still does not pass through the pipeline (runs 6 and 7: the merge fires with the right files, the planner re-cuts after each failure, 13 steps). Open: a larger first step for a change over many files.
+- `warehouse-cli` was replaced by the original for each run and put back from a saved copy; after the owner's release it holds version 0.2.1, identical to `target/package/warehouse-cli-0.2.1` (checked after every run). One slip: I replaced the crate once before reading that the diff showed the version bump; nothing was lost (the package held the manifest).
+- Fifteenth session: 29/36, details in `evaluation.md`. Models stopped.

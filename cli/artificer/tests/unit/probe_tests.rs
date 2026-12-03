@@ -202,3 +202,15 @@ fn crashes_in_untouched_lines_are_told_apart() {
     // without knowledge of the earlier code everything counts for the run
     assert!(by_age(findings(&out), dir.path(), &[]).1.is_empty());
 }
+
+#[quench_test::test]
+fn a_panic_in_a_crate_of_a_workspace_is_a_finding_and_one_in_a_dependency_is_not() {
+    let own = findings("thread 'a' panicked at cli/tool/src/lib.rs:7:5:\nboom\n");
+    assert_eq!(own[0].at, Some(("src/lib.rs".to_string(), 7)));
+    assert!(
+        findings(
+            "thread 'a' panicked at /home/u/.cargo/registry/src/x/dep/src/lib.rs:7:5:\nboom\n"
+        )
+        .is_empty()
+    );
+}

@@ -285,6 +285,45 @@ pub fn error_files(output: &str) -> Vec<String> {
     files
 }
 
+/// `output` with the paths after `--> ` made relative to `dir`, the project.
+///
+/// Cargo prints a path relative to the workspace it runs in (`cli/tool/src/main.rs`), a plan names the files of the project (`src/main.rs`); a path that is none of the
+/// project's files (a file of another crate, one that is gone) is dropped from the output. A failed test target
+/// (cargo says "to rerun pass --test name") is added as the line `--> tests/name.rs:1:1`.
+#[must_use]
+pub fn project_relative(output: &str, dir: &std::path::Path) -> String {
+    let fix = |line: &str| -> Option<String> {
+        let indent = line.len() - line.trim_start().len();
+        let Some(rest) = line.trim_start().strip_prefix("--> ") else {
+            return Some(line.to_string());
+        };
+        let (path, tail) = rest.split_once(':')?;
+        let parts: Vec<&str> = path.split('/').collect();
+        let short = (0..parts.len())
+            .map(|i| parts[i..].join("/"))
+            .find(|p| dir.join(p).is_file())?;
+        Some(format!("{}--> {short}:{tail}", &line[..indent]))
+    };
+    let mut lines: Vec<String> = output.lines().filter_map(fix).collect();
+    // a test target that failed (`rerun pass `--test name``) is a file of the project too
+    for line in output.lines() {
+        if let Some(name) = line
+            .split("--test `")
+            .nth(1)
+            .or_else(|| line.split("`--test ").nth(1))
+            .and_then(|rest| rest.split('`').next())
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+        {
+            let file = format!("tests/{name}.rs");
+            if dir.join(&file).is_file() {
+                lines.push(format!("  --> {file}:1:1"));
+            }
+        }
+    }
+    lines.join("\n")
+}
+
 /// The remaining steps (`plan.steps[failed..]`) with the failed step merged with every later step that owns a file its
 /// errors are in.
 ///
@@ -300,16 +339,20 @@ pub fn merge_for_compile(plan: &Plan, failed: usize, output: &str) -> Option<Pla
         .into_iter()
         .filter(|f| !step.files.contains(f))
         .collect();
-    if named.is_empty() {
-        return None;
-    }
     let owners: Vec<usize> = (failed + 1..plan.steps.len())
         .filter(|i| plan.steps[*i].files.iter().any(|f| named.contains(f)))
         .collect();
-    if owners.is_empty() {
+    // a file that fails to build and that no step names (an existing test of the project) cannot be fixed by any step
+    let unowned: Vec<String> = named
+        .iter()
+        .filter(|f| !plan.steps.iter().any(|s| s.files.contains(f)))
+        .cloned()
+        .collect();
+    if owners.is_empty() && unowned.is_empty() {
         return None;
     }
     let mut merged = step.clone();
+    union(&mut merged.files, &unowned);
     let mut titles = vec![step.title.clone()];
     for i in &owners {
         let other = &plan.steps[*i];

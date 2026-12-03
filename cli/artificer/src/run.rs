@@ -244,14 +244,23 @@ pub fn canonical_path(path: &str, allowed: &[String]) -> Option<String> {
 /// vec![])` cannot infer its type until `f` has a return type). Either may be the test's fault, not the coder's.
 #[must_use]
 pub fn failure_is_in_the_tests(output: &str) -> bool {
-    if output.contains("panicked at tests/") {
+    // the path is the project's (`tests/x.rs`) or, in a workspace, prefixed with the crate's place (`cli/tool/tests/x.rs`)
+    let in_tests = |path: &str| {
+        let path = path.trim();
+        !path.contains("src/") && (path.starts_with("tests/") || path.contains("/tests/"))
+    };
+    if output
+        .lines()
+        .filter_map(|l| l.split("panicked at ").nth(1))
+        .any(|rest| in_tests(rest.split(':').next().unwrap_or("")))
+    {
         return true;
     }
     let locations: Vec<&str> = output
         .lines()
         .filter_map(|l| l.trim_start().strip_prefix("--> "))
         .collect();
-    !locations.is_empty() && locations.iter().all(|l| l.starts_with("tests/"))
+    !locations.is_empty() && locations.iter().all(|l| in_tests(l))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1045,6 +1054,8 @@ fn first_of(lines: &[String]) -> String {
 struct StepResult {
     attempts: u32,
     outcome: std::result::Result<(), String>,
+    /// The compiler output of every failed build of the step's attempts (what a merge for compiling reads).
+    build_errors: String,
 }
 
 struct Pipeline<'a> {
@@ -1862,6 +1873,7 @@ need no change).";
         };
         let mut problem: Option<String> = None;
         let mut why = String::new();
+        let mut build_errors = String::new();
         let mut attempt = 0;
         let mut grace_left = 2u32;
         // after two refusals of changed expectations the judge is no longer trusted to block the step
@@ -2158,6 +2170,10 @@ need no change).";
             }
             self.log.event("gate", json!({ "ok": result.ok, "command": result.failed_command, "output": result.output }));
             if !result.ok {
+                if result.output.contains("error") {
+                    build_errors.push_str(&result.output);
+                    build_errors.push('\n');
+                }
                 why = format!(
                     "`{}` fails:\n{}",
                     result.failed_command.unwrap_or_default(),
@@ -2230,6 +2246,7 @@ need no change).";
             return Ok(StepResult {
                 attempts: attempt,
                 outcome: Ok(()),
+                build_errors: String::new(),
             });
         }
         self.revert().await?;
@@ -2240,6 +2257,7 @@ need no change).";
         Ok(StepResult {
             attempts: attempt,
             outcome: Err(why),
+            build_errors,
         })
     }
 
@@ -2401,14 +2419,13 @@ need no change).";
                         ok: false,
                         note: why.clone(),
                     });
-                    if state.replans_left == 0 || state.replans_total >= self.cfg.limits.max_replans
+                    // A merge costs no replan: it only ever adds files to the failed step (what its errors name and it did
+                    // not have yet), so it ends by itself, and more than one may be needed (the errors of one file show
+                    // only once the other compiles).
+                    match self
+                        .merge_failed_step(state, idx, &step.title, &result.build_errors)
+                        .await
                     {
-                        state.ok = false;
-                        return Ok(());
-                    }
-                    state.replans_left -= 1;
-                    state.replans_total += 1;
-                    match self.merge_failed_step(state, idx, &step.title, &why).await {
                         Some(true) => {
                             idx = 0;
                             continue;
@@ -2420,6 +2437,13 @@ need no change).";
                         }
                         None => {}
                     }
+                    if state.replans_left == 0 || state.replans_total >= self.cfg.limits.max_replans
+                    {
+                        state.ok = false;
+                        return Ok(());
+                    }
+                    state.replans_left -= 1;
+                    state.replans_total += 1;
                     let progress = format!(
                         "Done: {}\nThe step \"{}\" ({}) could not be made to pass, so ALL of its changes were reverted: its code is NOT in the repository. \
                          Plan it again from scratch, in smaller steps or with clearer instructions; never plan a step that \"fixes\" code that is not there. \
@@ -2473,7 +2497,8 @@ need no change).";
         title: &str,
         why: &str,
     ) -> Option<bool> {
-        let merged = plan::merge_for_compile(state.plan.as_ref()?, idx, why)?;
+        let output = plan::project_relative(why, &self.wt.dir);
+        let merged = plan::merge_for_compile(state.plan.as_ref()?, idx, &output)?;
         self.stage(
             "replan",
             &format!("merging the steps that cannot compile apart: {title}"),

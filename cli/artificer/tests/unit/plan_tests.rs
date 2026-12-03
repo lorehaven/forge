@@ -268,11 +268,66 @@ fn a_failure_with_another_cause_is_not_merged() {
     };
     // the error is in the step's own file
     assert!(merge_for_compile(&plan, 0, "  --> src/a.rs:3:1\n").is_none());
-    // in a file no later step owns
-    assert!(merge_for_compile(&plan, 0, "  --> src/old.rs:3:1\n").is_none());
+    // in the file of a step that is finished
+    assert!(merge_for_compile(&plan, 1, "  --> src/a.rs:3:1\n").is_none());
     // no file at all, or a step that does not exist
     assert!(merge_for_compile(&plan, 0, "assertion failed: left == right").is_none());
     assert!(merge_for_compile(&plan, 5, "  --> src/b.rs:3:1\n").is_none());
     // a merge needs a later step: the last step cannot be merged forward
     assert!(merge_for_compile(&plan, 1, "  --> src/a.rs:3:1\n").is_none());
+}
+
+#[quench_test::test]
+fn a_file_that_no_step_owns_goes_into_the_merged_step() {
+    let plan = Plan {
+        summary: "s".into(),
+        steps: vec![
+            titled("api", &["src/api.rs"], 40),
+            titled("handlers", &["src/app.rs"], 30),
+            titled("later", &["src/later.rs"], 10),
+        ],
+        folded: Vec::new(),
+    };
+    // the old tests of the project fail to build with the new signatures, and no step names them
+    let output =
+        "error[E0061]\n  --> src/app.rs:5:1\nerror[E0061]\n  --> tests/unit/api_tests.rs:124:23\n";
+    let merged = merge_for_compile(&plan, 0, output).expect("merged");
+    assert_eq!(merged.steps.len(), 2);
+    assert_eq!(merged.steps[0].title, "api + handlers");
+    assert_eq!(
+        merged.steps[0].files,
+        ["src/api.rs", "tests/unit/api_tests.rs", "src/app.rs"]
+    );
+    // alone, the unowned file is reason enough: the step takes it and no step is merged
+    let alone = merge_for_compile(&plan, 0, "  --> tests/unit/api_tests.rs:1:1\n").expect("merged");
+    assert_eq!(alone.steps[0].title, "api");
+    assert!(
+        alone.steps[0]
+            .files
+            .contains(&"tests/unit/api_tests.rs".to_string())
+    );
+    assert_eq!(alone.steps.len(), 3);
+}
+
+#[quench_test::test]
+fn paths_in_the_output_are_made_relative_to_the_project() {
+    let dir = quench_core::tmp::TempDir::new().unwrap();
+    std::fs::create_dir_all(dir.path().join("src")).unwrap();
+    std::fs::write(dir.path().join("src/app.rs"), "").unwrap();
+    let output = "error[E0061]\n  --> cli/tool/src/app.rs:5:1\n   |\n  --> cli/tool/src/gone.rs:1:1\n  --> src/app.rs:2:2\n";
+    let fixed = project_relative(output, dir.path());
+    assert_eq!(error_files(&fixed), ["src/app.rs"], "{fixed}");
+    assert!(fixed.contains("  --> src/app.rs:5:1"), "{fixed}");
+}
+
+#[quench_test::test]
+fn a_failed_test_target_names_its_file() {
+    let dir = quench_core::tmp::TempDir::new().unwrap();
+    std::fs::create_dir_all(dir.path().join("tests")).unwrap();
+    std::fs::write(dir.path().join("tests/network.rs"), "").unwrap();
+    let output = "error: test failed, to rerun pass `--test network`\nerror: test failed, to rerun pass `--test gone`\n";
+    assert_eq!(
+        error_files(&project_relative(output, dir.path())),
+        ["tests/network.rs"]
+    );
 }

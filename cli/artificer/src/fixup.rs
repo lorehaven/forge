@@ -204,7 +204,8 @@ pub fn apply_suggestions(root: &Path, fixes: &[Vec<Part>]) -> Result<Vec<String>
             let line_start = text[..p.start].rfind('\n').map_or(0, |i| i + 1);
             let line_end = text[p.end..].find('\n').map_or(text.len(), |i| p.end + i);
             if clash
-                || (p.file.starts_with("tests/") && text[line_start..line_end].contains("assert"))
+                || ((p.file.starts_with("tests/") || p.file.contains("/tests/"))
+                    && text[line_start..line_end].contains("assert"))
             {
                 continue 'fix;
             }

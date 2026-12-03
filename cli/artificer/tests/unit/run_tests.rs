@@ -175,6 +175,16 @@ fn failures_in_the_planners_tests_are_recognised() {
         "error[E0308]\n  --> src/lib.rs:4:5\n"
     ));
     assert!(!failure_is_in_the_tests("something else failed"));
+    // the same in a workspace, where cargo prefixes the crate's place
+    assert!(failure_is_in_the_tests(
+        "thread 'x' panicked at cli/tool/tests/s06.rs:98:5:\nassertion failed"
+    ));
+    assert!(failure_is_in_the_tests(
+        "error[E0308]\n --> cli/tool/tests/unit/a.rs:1:1\n"
+    ));
+    assert!(!failure_is_in_the_tests(
+        "error[E0308]\n --> cli/tool/src/a.rs:1:1\n"
+    ));
 }
 
 #[quench_test::test]

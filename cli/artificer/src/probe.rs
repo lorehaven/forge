@@ -266,6 +266,11 @@ pub fn error_lines_in(output: &str, path: &str) -> BTreeSet<usize> {
             awaited = false;
             let number = place
                 .strip_prefix(path)
+                .or_else(|| {
+                    place
+                        .find(&format!("/{path}:"))
+                        .map(|i| &place[i + 1 + path.len()..])
+                })
                 .and_then(|rest| rest.strip_prefix(':'))
                 .and_then(|rest| rest.split(':').next())
                 .and_then(|n| n.parse().ok())
@@ -436,6 +441,13 @@ pub fn findings(output: &str) -> Vec<Finding> {
     for (i, line) in lines.iter().enumerate() {
         let Some((before, at)) = line.split_once("panicked at ") else {
             continue;
+        };
+        // a crate inside a workspace is named with its place (`cli/tool/src/lib.rs`); a path of the registry or of the
+        // toolchain is absolute
+        let at = if at.starts_with('/') {
+            at
+        } else {
+            at.find("src/").map_or(at, |i| &at[i..])
         };
         if !at.starts_with("src/") {
             continue;
