@@ -556,7 +556,7 @@ dependencies = [
 
 [[package]]
 name = "gatehouse-auth"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "quench-cli",
  "quench-client",
@@ -2125,7 +2125,7 @@ dependencies = [
 
 [[package]]
 name = "warehouse-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "forge-tui",
  "gatehouse-auth",
