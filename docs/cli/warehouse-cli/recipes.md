@@ -5,7 +5,7 @@ grand_parent: Command-line tools
 nav_order: 5
 ---
 
-The commands that contact a Warehouse are *Unverified* (not run for the book); registry setup was verified.
+The commands were run against a Warehouse started locally with its authentication off (see the [overview](index.md#verification-status)); the sign-in recipe is tested against a mock Gatehouse only.
 
 ## Point the CLI at a Warehouse
 
@@ -33,6 +33,15 @@ warehouse crates versions quench-args --all
 warehouse crates yank quench-args 0.1.4
 warehouse admin gc --crates              # remove yanked tarballs
 ```
+
+## Sign in to a Warehouse that wants a token
+
+```bash
+warehouse login --gatehouse-url https://host/gatehouse --username me --scope warehouse:write
+warehouse files storages          # now sends the access token
+```
+
+For a CI job: set `WAREHOUSE_APP_TOKEN` and `WAREHOUSE_GATEHOUSE_URL` instead.
 
 ## Move files
 

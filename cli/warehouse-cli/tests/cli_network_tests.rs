@@ -7,7 +7,7 @@
 
 use quench_core::tmp::TempDir;
 use quench_test::cmd::Command;
-use quench_test::mock::matchers::{method, path, path_regex};
+use quench_test::mock::matchers::{header, method, path, path_regex, query_param};
 use quench_test::mock::{Mock, MockServer, ResponseTemplate};
 use quench_test::predicate::prelude::*;
 use std::fs;
@@ -489,3 +489,105 @@ async fn admin_gc_docker_only_skips_crates() {
 }
 
 quench_test::main!();
+
+/// With credentials in the environment the commands sign in to Gatehouse and send the access token.
+#[quench_test::test]
+async fn files_commands_send_the_gatehouse_access_token() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/token"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(r#"{"access_token":"tok-123"}"#, "application/json"),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/files"))
+        .and(header("authorization", "Bearer tok-123"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_raw(r#"[{"name":"private"}]"#, "application/json"),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    let temp = TempDir::new().unwrap();
+    add_local_registry(temp.path(), &server);
+
+    let mut cmd = Command::cargo_bin("warehouse").unwrap();
+    cmd.current_dir(temp.path())
+        .env("WAREHOUSE_APP_TOKEN", "lht_app")
+        .env("WAREHOUSE_GATEHOUSE_URL", server.uri());
+    cmd.args(["files", "storages"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("private"));
+}
+
+/// Without credentials nothing is sent; a service that wants a token answers 401 and the error says what to do.
+#[quench_test::test]
+async fn a_refused_request_says_to_sign_in() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/files"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    let temp = TempDir::new().unwrap();
+    add_local_registry(temp.path(), &server);
+
+    let mut cmd = Command::cargo_bin("warehouse").unwrap();
+    cmd.current_dir(temp.path())
+        .env_remove("WAREHOUSE_APP_TOKEN")
+        .env_remove("WAREHOUSE_GATEHOUSE_URL");
+    cmd.args(["files", "storages"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("401").and(predicate::str::contains("warehouse login")));
+}
+
+/// A long folder comes in pages: the second one is asked for after the last entry of the first.
+#[quench_test::test]
+async fn ls_follows_the_pages_of_a_long_folder() {
+    let server = MockServer::start().await;
+    let page =
+        |entries: &str| format!(r#"{{"storage":"default","prefix":"","entries":[{entries}]}}"#);
+    Mock::given(method("GET"))
+        .and(path("/api/v1/files/default"))
+        .and(query_param("last", "b.txt"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            page(r#"{"name":"c.txt","path":"c.txt","kind":"file","size":3}"#),
+            "application/json",
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/files/default"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("link", r#"</api/v1/files/default?prefix=&n=2&last=b.txt>; rel="next""#)
+                .set_body_raw(
+                    page(
+                        r#"{"name":"a.txt","path":"a.txt","kind":"file","size":1},{"name":"b.txt","path":"b.txt","kind":"file","size":2}"#,
+                    ),
+                    "application/json",
+                ),
+        )
+        .mount(&server)
+        .await;
+    let temp = TempDir::new().unwrap();
+    add_local_registry(temp.path(), &server);
+
+    let mut cmd = Command::cargo_bin("warehouse").unwrap();
+    cmd.current_dir(temp.path());
+    cmd.args(["files", "ls", "default"])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("a.txt")
+                .and(predicate::str::contains("b.txt"))
+                .and(predicate::str::contains("c.txt")),
+        );
+}

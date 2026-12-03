@@ -25,6 +25,7 @@ No external tools are needed. The commands are async (tokio) and use `quench-cli
 warehouse docker   registry <add|list|use|remove>   login   catalog   tags
 warehouse crates   registry <add|list|use|remove>   login   search   versions   yank   unyank
 warehouse files    registry <add|list|use|remove>   storages  ls  upload  preview  download  delete
+warehouse login    (Gatehouse sign-in for the files commands)
 warehouse admin    gc
 ```
 
@@ -46,7 +47,7 @@ A *registry* is a named TOML file holding the URLs (and credentials) of one Ware
 
 ## Verification status
 
-Verified locally with a scratch `.warehouse/` and a scratch `HOME`: every `registry add|list|use|remove` form, `docker login` (writes the config file), error messages. Unverified (not run: they talk to a Warehouse): `docker catalog|tags`, `crates login`'s network use (none: it only saves), `crates search|versions|yank|unyank`, all `files` commands except registry management, `admin gc`. Those are documented from `application.rs` and `api/*.rs`.
+Run against the Warehouse service built from this repository and started locally (scratch storages, authentication off; 2026-12-03): every `files` command, `docker catalog|tags` (an image put with `curl`), `crates search|versions|yank|unyank` (a scratch crate published with `cargo publish`, in a scratch cargo home), `admin gc`, and the registry commands with a scratch `.warehouse/` and a scratch `HOME`. With authentication on (same service) the refusals of the files routes were seen, and the sign-in is tested against a mock Gatehouse. **Not run:** a signed-in request against a real Gatehouse and a Warehouse with authentication on; the Bearer-token flow of `docker` against a real client (`docker push`); the `crates` commands with authentication on.
 
 ## Where to go next
 

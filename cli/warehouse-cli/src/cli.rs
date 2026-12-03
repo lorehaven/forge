@@ -24,11 +24,32 @@ pub enum Commands {
         #[command(subcommand)]
         command: FilesCommands,
     },
+    /// Sign in to Gatehouse: mint an application token, kept in `.warehouse/secret.toml`, that the files commands send
+    Login(GatehouseLoginArgs),
     /// Admin operations
     Admin {
         #[command(subcommand)]
         command: AdminCommands,
     },
+}
+
+#[derive(Debug, Args)]
+pub struct GatehouseLoginArgs {
+    /// Gatehouse including its base path, e.g. `https://host/gatehouse` (default: the one stored by an earlier login)
+    #[arg(long)]
+    pub gatehouse_url: Option<String>,
+    /// Gatehouse user name (asked for when left out)
+    #[arg(long)]
+    pub username: Option<String>,
+    /// Name of the token in Gatehouse (default: "warehouse on <host>")
+    #[arg(long)]
+    pub name: Option<String>,
+    /// `service:action` grants the token is limited to, e.g. warehouse:write (repeatable; default: all of the owner's)
+    #[arg(long)]
+    pub scope: Vec<String>,
+    /// Days until the token expires (default: it does not)
+    #[arg(long)]
+    pub days: Option<i64>,
 }
 
 // ---------------------------------------------------------------------------
@@ -385,7 +406,7 @@ pub struct FilesRegistryRemoveArgs {
 
 #[derive(Debug, Args)]
 pub struct FilesStoragesArgs {
-    /// Registry name; defaults to active docker registry from config
+    /// Registry name; defaults to active files registry from config
     #[arg(long)]
     pub registry: Option<String>,
 }
@@ -397,7 +418,7 @@ pub struct FilesLsArgs {
     /// Path inside storage (default: root)
     #[arg(long, default_value = "")]
     pub path: String,
-    /// Registry name; defaults to active docker registry from config
+    /// Registry name; defaults to active files registry from config
     #[arg(long)]
     pub registry: Option<String>,
 }
@@ -411,7 +432,7 @@ pub struct FilesUploadArgs {
     /// Destination directory inside storage
     #[arg(long)]
     pub remote_dir: Option<String>,
-    /// Registry name; defaults to active docker registry from config
+    /// Registry name; defaults to active files registry from config
     #[arg(long)]
     pub registry: Option<String>,
 }
@@ -422,7 +443,7 @@ pub struct FilesPreviewArgs {
     pub storage: String,
     /// File path inside storage
     pub path: String,
-    /// Registry name; defaults to active docker registry from config
+    /// Registry name; defaults to active files registry from config
     #[arg(long)]
     pub registry: Option<String>,
 }
@@ -436,7 +457,7 @@ pub struct FilesDownloadArgs {
     /// Output file path; if omitted, use server filename
     #[arg(long)]
     pub output: Option<String>,
-    /// Registry name; defaults to active docker registry from config
+    /// Registry name; defaults to active files registry from config
     #[arg(long)]
     pub registry: Option<String>,
 }
@@ -447,7 +468,7 @@ pub struct FilesDeleteArgs {
     pub storage: String,
     /// File path inside storage
     pub path: String,
-    /// Registry name; defaults to active docker registry from config
+    /// Registry name; defaults to active files registry from config
     #[arg(long)]
     pub registry: Option<String>,
 }

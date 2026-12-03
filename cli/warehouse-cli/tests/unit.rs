@@ -3,6 +3,8 @@
 
 #[path = "unit/admin_api_tests.rs"]
 mod admin_api_tests;
+#[path = "unit/auth_tests.rs"]
+mod auth_tests;
 #[path = "unit/crates_api_tests.rs"]
 mod crates_api_tests;
 #[path = "unit/docker_api_tests.rs"]

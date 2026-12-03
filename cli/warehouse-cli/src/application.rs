@@ -2,18 +2,20 @@ use crate::api::admin_api::AdminApi;
 use crate::api::crates_api::CratesApi;
 use crate::api::docker_api::DockerApi;
 use crate::api::files_api::{FilesApi, remote_path_for_upload};
+use crate::auth;
 use crate::cli::{
     AdminCommands, AdminGcArgs, CatalogArgs, Cli, Commands, CratesCommands, CratesLoginArgs,
     CratesRegistryAddArgs, CratesRegistryCommands, CratesRegistryRemoveArgs, CratesRegistryUseArgs,
     CratesSearchArgs, CratesUnyankArgs, CratesVersionsArgs, CratesYankArgs, DockerCommands,
     FilesCommands, FilesDeleteArgs, FilesDownloadArgs, FilesLsArgs, FilesPreviewArgs,
     FilesRegistryAddArgs, FilesRegistryCommands, FilesRegistryRemoveArgs, FilesRegistryUseArgs,
-    FilesStoragesArgs, FilesUploadArgs, LoginArgs, RegistryAddArgs, RegistryCommands,
-    RegistryRemoveArgs, RegistryUseArgs, TagsArgs,
+    FilesStoragesArgs, FilesUploadArgs, GatehouseLoginArgs, LoginArgs, RegistryAddArgs,
+    RegistryCommands, RegistryRemoveArgs, RegistryUseArgs, TagsArgs,
 };
 use crate::config::{ConfigScope, ConfigStore, RegistrySource};
 use crate::domain::{RegistryConfig, normalize_base_path, validate_registry_name};
 use crate::ui;
+use quench_core::error::Context;
 use quench_core::{Result, bail};
 
 macro_rules! qprintln {
@@ -32,6 +34,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Commands::Docker { command } => run_docker(&store, command).await,
         Commands::Crates { command } => run_crates(&store, command).await,
         Commands::Files { command } => run_files(&store, command).await,
+        Commands::Login(args) => cmd_gatehouse_login(args).await,
         Commands::Admin { command } => run_admin(&store, command).await,
     }
 }
@@ -640,7 +643,7 @@ async fn cmd_crates_unyank(store: &ConfigStore, args: CratesUnyankArgs) -> Resul
 async fn cmd_files_storages(store: &ConfigStore, args: FilesStoragesArgs) -> Result<()> {
     let registry_name = store.resolve_files_registry_name(args.registry)?;
     let registry = store.load_effective_registry(&registry_name)?.config;
-    let api = FilesApi::new(&registry)?;
+    let api = files_api(&registry).await?;
     let storages = api.storages(&registry).await?;
 
     qprintln!("registry: {}", registry_name);
@@ -658,7 +661,7 @@ async fn cmd_files_storages(store: &ConfigStore, args: FilesStoragesArgs) -> Res
 async fn cmd_files_ls(store: &ConfigStore, args: FilesLsArgs) -> Result<()> {
     let registry_name = store.resolve_files_registry_name(args.registry)?;
     let registry = store.load_effective_registry(&registry_name)?.config;
-    let api = FilesApi::new(&registry)?;
+    let api = files_api(&registry).await?;
     let result = api.list(&registry, &args.storage, &args.path).await?;
 
     qprintln!("registry: {}", registry_name);
@@ -696,7 +699,7 @@ async fn cmd_files_upload(store: &ConfigStore, args: FilesUploadArgs) -> Result<
 
     let registry_name = store.resolve_files_registry_name(args.registry)?;
     let registry = store.load_effective_registry(&registry_name)?.config;
-    let api = FilesApi::new(&registry)?;
+    let api = files_api(&registry).await?;
 
     for local_file in &args.local_files {
         let bytes = std::fs::read(local_file)
@@ -713,7 +716,7 @@ async fn cmd_files_upload(store: &ConfigStore, args: FilesUploadArgs) -> Result<
 async fn cmd_files_preview(store: &ConfigStore, args: FilesPreviewArgs) -> Result<()> {
     let registry_name = store.resolve_files_registry_name(args.registry)?;
     let registry = store.load_effective_registry(&registry_name)?.config;
-    let api = FilesApi::new(&registry)?;
+    let api = files_api(&registry).await?;
     let bytes = api.preview(&registry, &args.storage, &args.path).await?;
 
     qprintln!("storage: {}", args.storage);
@@ -723,17 +726,37 @@ async fn cmd_files_preview(store: &ConfigStore, args: FilesPreviewArgs) -> Resul
     Ok(())
 }
 
+/// The files client, with the access token of the stored (or environment's) credentials when there are some.
+async fn files_api(registry: &RegistryConfig) -> Result<FilesApi> {
+    Ok(FilesApi::new(registry)?.with_token(auth::access_token().await?))
+}
+
+async fn cmd_gatehouse_login(args: GatehouseLoginArgs) -> Result<()> {
+    let path = auth::login(auth::Login {
+        gatehouse_url: args.gatehouse_url,
+        username: args.username,
+        name: args.name,
+        scope: args.scope,
+        days: args.days,
+    })
+    .await?;
+    ui::ok(format!("stored an application token in {}", path.display()));
+    qprintln!("It is git-ignored; revoke it from Gatehouse if the machine is lost.");
+    Ok(())
+}
+
 async fn cmd_files_download(store: &ConfigStore, args: FilesDownloadArgs) -> Result<()> {
     let registry_name = store.resolve_files_registry_name(args.registry)?;
     let registry = store.load_effective_registry(&registry_name)?.config;
-    let api = FilesApi::new(&registry)?;
+    let api = files_api(&registry).await?;
     let (bytes, server_name) = api.download(&registry, &args.storage, &args.path).await?;
 
     let output = args
         .output
         .or(server_name)
         .unwrap_or_else(|| "download.bin".to_string());
-    std::fs::write(&output, bytes)?;
+    std::fs::write(&output, bytes)
+        .context(format!("could not write {output} (does its folder exist?)"))?;
     ui::ok(format!("saved {output}"));
     Ok(())
 }
@@ -741,7 +764,7 @@ async fn cmd_files_download(store: &ConfigStore, args: FilesDownloadArgs) -> Res
 async fn cmd_files_delete(store: &ConfigStore, args: FilesDeleteArgs) -> Result<()> {
     let registry_name = store.resolve_files_registry_name(args.registry)?;
     let registry = store.load_effective_registry(&registry_name)?.config;
-    let api = FilesApi::new(&registry)?;
+    let api = files_api(&registry).await?;
     api.delete_file(&registry, &args.storage, &args.path)
         .await?;
     ui::ok(format!("file deleted: {}", args.path));

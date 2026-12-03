@@ -24,6 +24,7 @@ quench-args = { workspace = true }
 quench-cli = { workspace = true }
 quench-client = { workspace = true }
 tokio = { workspace = true }
+gatehouse-auth = { workspace = true }
 
 [dev-dependencies]
 quench-test = { workspace = true }

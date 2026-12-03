@@ -2128,6 +2128,7 @@ name = "warehouse-cli"
 version = "0.2.1"
 dependencies = [
  "forge-tui",
+ "gatehouse-auth",
  "quench-args",
  "quench-cli",
  "quench-client",

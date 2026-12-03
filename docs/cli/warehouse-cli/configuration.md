@@ -13,10 +13,13 @@ The CLI has no environment variables and no config flags besides `--global` on t
 .warehouse/                      local scope (current directory), the default
   config.toml                    active registry per kind
   registries/<name>.toml         one file per registry
+  secret.toml                    after `warehouse login`: Gatehouse URL and application token (git-ignored, 0600)
 ~/.config/warehouse/             global scope (--global), needs $HOME
   config.toml
   registries/<name>.toml
 ```
+
+`secret.toml` is not a registry setting: `warehouse login` writes it (as `.warehouse.secret.toml` when there is no `.warehouse/`) and the `files` commands look for it from the current directory upwards; `WAREHOUSE_APP_TOKEN` and `WAREHOUSE_GATEHOUSE_URL` replace it (see [Files commands](commands-files.md#signing-in)).
 
 `$HOME` unset: `--global` fails with `HOME is not set; cannot use global config`, and global files are ignored on read.
 

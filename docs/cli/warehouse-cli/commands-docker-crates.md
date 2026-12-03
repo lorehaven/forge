@@ -5,7 +5,7 @@ grand_parent: Command-line tools
 nav_order: 2
 ---
 
-Unverified (not run: each contacts a Warehouse): `catalog`, `tags`, `search`, `versions`, `yank`, `unyank`, `admin gc`. `docker login` and `crates login` only write the local config (docker login verified). Documented from `application.rs` and `api/*.rs`.
+`catalog`, `tags`, `search`, `versions`, `yank`, `unyank` and `admin gc` were run against the Warehouse service built from this repository, started locally with authentication off (2026-12-03): an image put with `curl` (`test/app` with tags `v1`, `v2`), a scratch crate published with `cargo publish` into a scratch cargo home. Not run: a service with authentication on (the Bearer token flow of `catalog`/`tags`, the token of `yank`/`unyank`) and a real `docker push`. `docker login` and `crates login` only write the local config.
 
 Every command takes `--registry <NAME>` (default: the active registry of its kind; errors `no active docker registry; use warehouse docker registry add ... --use or warehouse docker registry use ...`, and the same for `crates` and `files`; an unknown name: `registry '<name>' does not exist`).
 
@@ -31,7 +31,7 @@ registry: main
 <repository>
 ```
 
-*Unverified:* shape from the source.
+Verified against a local service (one repository, `test/app`; an unknown repository answers `404` with `NAME_UNKNOWN`, printed after `Error: request failed: 404 Not Found`).
 
 ## docker tags
 
@@ -108,4 +108,4 @@ warehouse Crates GC completed
   Removed empty dirs: 2
 ```
 
-A failure prints `Docker GC failed: <error>` / `Crates GC failed: <error>` and stops with exit 1 (the later GC does not run). *Unverified:* sample constructed from the source.
+A failure prints `Docker GC failed: <error>` / `Crates GC failed: <error>` and stops with exit 1 (the later GC does not run). Run against a local service with nothing to collect it printed `Deleted: 0`, `Kept: 0`, `Deleted crates: 0` and `Kept crates: 1` (one crate), and none of the three lines after them (`Removed index entries`, `Deleted owner files`, `Removed empty dirs`); the sample above shows all.
