@@ -331,3 +331,35 @@ fn a_failed_test_target_names_its_file() {
         ["tests/network.rs"]
     );
 }
+
+#[quench_test::test]
+fn steps_that_cannot_compile_apart_become_one_step_and_the_rest_stay() {
+    let plan = Plan {
+        summary: "s".into(),
+        steps: vec![
+            titled("api", &["src/api.rs"], 80),
+            titled("cli", &["src/cli.rs"], 30),
+            titled("handlers", &["src/app.rs", "src/cli.rs"], 90),
+            titled("docs", &["README.md"], 5),
+        ],
+        folded: Vec::new(),
+    };
+    // the groups of the planner: one real one, one with a step that does not exist, one with a step already taken
+    let merged = merge_coupled(&plan, &[vec![3, 1], vec![2, 9], vec![1, 4]]);
+    assert_eq!(
+        merged
+            .steps
+            .iter()
+            .map(|s| s.title.as_str())
+            .collect::<Vec<_>>(),
+        ["api + handlers", "cli", "docs"]
+    );
+    assert_eq!(merged.steps[0].size_estimate, 170, "the sum, not cut again");
+    assert_eq!(
+        merged.steps[0].files,
+        ["src/api.rs", "src/app.rs", "src/cli.rs"]
+    );
+    // no group, or a group of one: the plan is as it was
+    assert_eq!(merge_coupled(&plan, &[]).steps.len(), 4);
+    assert_eq!(merge_coupled(&plan, &[vec![2], vec![]]).steps.len(), 4);
+}

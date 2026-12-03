@@ -2790,6 +2790,15 @@ pub async fn run(cfg: &Config, mut opts: Options) -> Result<Report> {
                 }
             }
         }
+        // A change to existing code that the plan cuts by file cannot pass its first step (the other files stop compiling):
+        // the planner names the steps that belong together and they become one, which is not cut again for its size.
+        if cfg.pipeline.plan_coupling && !pipeline.originals.is_empty() && first.steps.len() >= 2 {
+            pipeline.stage("plan", "checking that every step leaves the crate compiling");
+            let groups = plan::coupled(&pipeline.planner, &first).await.unwrap_or_default();
+            let merged = plan::merge_coupled(&first, &groups);
+            log.event("plan-coupled", json!({ "groups": groups, "steps_before": first.steps.len(), "steps_after": merged.steps.len() }));
+            first = merged;
+        }
         log.event("plan", quench_serde::to_value(&first));
 
         if pipeline.approve(&first).await {

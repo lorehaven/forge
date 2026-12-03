@@ -775,3 +775,9 @@ in real runs.
 - The warehouse change still does not pass through the pipeline (runs 6 and 7: the merge fires with the right files, the planner re-cuts after each failure, 13 steps). Open: a larger first step for a change over many files.
 - `warehouse-cli` was replaced by the original for each run and put back from a saved copy; after the owner's release it holds version 0.2.1, identical to `target/package/warehouse-cli-0.2.1` (checked after every run). One slip: I replaced the crate once before reading that the diff showed the version bump; nothing was lost (the package held the manifest).
 - Fifteenth session: 29/36, details in `evaluation.md`. Models stopped.
+
+## 2026-12-03: the coupling check
+
+- `plan_coupling` (default on, existing code only): after the coverage check the planner names the steps that cannot compile apart and `plan::merge_coupled` makes each group one step (event `plan-coupled`). Unit test, pipeline test, docs (`pipeline.md`, `configuration.md`).
+- Run 8 on the original `warehouse-cli`: the check merged 3 steps into 1 as designed; the run still failed (45 min). A planner replan after a failure re-cut the change into three steps: the check does not run on replans. Open.
+- `warehouse-cli` restored from the saved copy after the run (identical to the 0.2.1 package), model stopped, logs in `/mnt/dev/artificer/runs/warehouse-feature8` (copy pending).

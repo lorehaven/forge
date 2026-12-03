@@ -477,7 +477,9 @@ The original `warehouse-cli` (before the `files` fix) with the coupled task, `ar
 4. A merge used up the replan budget, so a second one was impossible. **Fixed:** merges cost no replan (they only add files, so they end by themselves).
 5. Runs 6 and 7: the merge fired 5 and 7 times with the right files; in run 6 everything but one wrong test of the planner's passed, in run 7 two merged steps were finished. The planner still re-cuts the change after each failure (13 steps in run 7), the model does not finish a change over six files in one step, and the runs stay open. The chat assistant did the same change with `edit` (see the first real run in `chat.md`), which is why the assistant's prompt now says to edit directly.
 
-Open: the pipeline for a coupled change over many files. A larger first step is the direction (a merged step is exempt from the size limit already); a model that holds six files at once is the other.
+6. **Run 8, the coupling check** (`plan_coupling`): the planner named all three steps as one group, the plan had one step (`src/cli.rs`, `src/api/files_api.rs`, `src/application.rs`) from the start, and the run still failed after 45 minutes: 6 attempts at the big step, then the run-time merge added the crate's own tests (`tests/s01_existing_behaviour.rs`, `tests/unit/files_api_tests.rs`, `tests/cli_network_tests.rs`), then the planner's replan after the next failure cut the change into three steps again (the coupling check runs on the first plan only), then merged again. The larger first step works as designed, the model does not finish the change in the pipeline.
+
+Open: the pipeline for a coupled change over many files: the coupling check for a replan too; a model that holds this many files at once.
 
 ### Other comparisons
 

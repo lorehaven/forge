@@ -45,6 +45,7 @@ disputes = 2          # times per step the planner may be asked whether a failin
 reviewer = "none"     # "none": deterministic diff checks only; "model": the worker also reviews the diff
 requirements = true   # the task's requirements become a checklist the plan must cover and the final review checks item by item
 plan_coverage = true   # after planning: every requirement must have a step, or the plan is rewritten once
+plan_coupling = true   # a change to existing code: steps that cannot compile apart (a type and its users) become one step
 final_review = true   # the planner compares the finished product with the task and may add steps
 finish_rounds = 1
 format = true         # cargo fmt after every edit

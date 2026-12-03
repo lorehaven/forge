@@ -353,20 +353,9 @@ pub fn merge_for_compile(plan: &Plan, failed: usize, output: &str) -> Option<Pla
     }
     let mut merged = step.clone();
     union(&mut merged.files, &unowned);
-    let mut titles = vec![step.title.clone()];
     for i in &owners {
-        let other = &plan.steps[*i];
-        titles.push(other.title.clone());
-        union(&mut merged.files, &other.files);
-        union(&mut merged.context_files, &other.context_files);
-        union(&mut merged.behaviors, &other.behaviors);
-        union(&mut merged.public_api, &other.public_api);
-        merged.instructions.push_str("\n\n");
-        merged.instructions.push_str(&other.instructions);
-        merged.size_estimate = merged.size_estimate.saturating_add(other.size_estimate);
+        fold_into(&mut merged, &plan.steps[*i]);
     }
-    merged.context_files.retain(|f| !merged.files.contains(f));
-    merged.title = titles.join(" + ").chars().take(160).collect();
     let mut steps = vec![merged];
     steps.extend(
         (failed + 1..plan.steps.len())
@@ -378,6 +367,127 @@ pub fn merge_for_compile(plan: &Plan, failed: usize, output: &str) -> Option<Pla
         steps,
         folded: plan.folded.clone(),
     })
+}
+
+/// `other` becomes part of `merged`: files, context, behaviours and public items united, instructions joined, sizes
+/// added, the title `a + b` (160 characters at most).
+fn fold_into(merged: &mut Step, other: &Step) {
+    union(&mut merged.files, &other.files);
+    union(&mut merged.context_files, &other.context_files);
+    union(&mut merged.behaviors, &other.behaviors);
+    union(&mut merged.public_api, &other.public_api);
+    merged.instructions.push_str("\n\n");
+    merged.instructions.push_str(&other.instructions);
+    merged.size_estimate = merged.size_estimate.saturating_add(other.size_estimate);
+    merged.context_files.retain(|f| !merged.files.contains(f));
+    merged.title = format!("{} + {}", merged.title, other.title)
+        .chars()
+        .take(160)
+        .collect();
+}
+
+/// Each group of steps (1-based) becomes one step at the place of its first.
+///
+/// The others are gone. A group of fewer than two steps, a step number that does not exist and a step in two groups are ignored.
+#[must_use]
+pub fn merge_coupled(plan: &Plan, groups: &[Vec<usize>]) -> Plan {
+    let mut taken: Vec<usize> = Vec::new();
+    let mut merged_at: Vec<(usize, Step)> = Vec::new();
+    for group in groups {
+        let mut members: Vec<usize> = group
+            .iter()
+            .filter(|n| (1..=plan.steps.len()).contains(*n) && !taken.contains(n))
+            .copied()
+            .collect();
+        members.sort_unstable();
+        members.dedup();
+        if members.len() < 2 {
+            continue;
+        }
+        let mut step = plan.steps[members[0] - 1].clone();
+        for n in &members[1..] {
+            fold_into(&mut step, &plan.steps[n - 1]);
+        }
+        merged_at.push((members[0], step));
+        taken.extend(members);
+    }
+    let steps = plan
+        .steps
+        .iter()
+        .enumerate()
+        .filter_map(|(i, step)| {
+            let n = i + 1;
+            if let Some((_, merged)) = merged_at.iter().find(|(first, _)| *first == n) {
+                Some(merged.clone())
+            } else if taken.contains(&n) {
+                None
+            } else {
+                Some(step.clone())
+            }
+        })
+        .collect();
+    Plan {
+        summary: plan.summary.clone(),
+        steps,
+        folded: plan.folded.clone(),
+    }
+}
+
+/// Which steps of a plan for a change to existing code cannot compile apart: the groups of step numbers (1-based).
+///
+/// A step passes only when the whole crate builds after it, so a step that changes a type, a field or a signature, or
+/// removes an item, has to come with every file that uses it. The planner is told so in its rules and still cuts such a
+/// change by file; this asks it, step by step, and the answer is merged by [`merge_coupled`].
+pub async fn coupled(planner: &Client, plan: &Plan) -> Result<Vec<Vec<usize>>> {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "groups": {
+                "type": "array",
+                "maxItems": 6,
+                "items": { "type": "array", "minItems": 2, "maxItems": 12, "items": { "type": "integer", "minimum": 1, "maximum": 12 } }
+            }
+        },
+        "required": ["groups"],
+        "additionalProperties": false
+    });
+    let system = "You check a plan for a change to an existing Rust crate. Each step is built and tested alone, on top of the finished \
+steps before it, and passes only if the WHOLE crate compiles afterwards. List the groups of steps that cannot be done apart: a \
+step changes or removes a type, a field, a function signature, an enum variant or a command that a file of ANOTHER step uses \
+(so that file stops compiling until it is changed too). Give each group as the numbers of its steps. Steps that do not break each \
+other's files are not grouped, and a step is in at most one group. An empty list is the usual answer for a plan whose steps \
+add things.";
+    let steps = plan
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(i, st)| {
+            format!(
+                "Step {}: {}\n  files: {}\n  instructions: {}\n  api: {}",
+                i + 1,
+                st.title,
+                st.files.join(", "),
+                st.instructions,
+                st.public_api.join("; ")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let messages = [Message::system(system), Message::user(steps)];
+    let reply = planner.chat(&messages, Some(("groups", &schema))).await?;
+    let answer: quench_serde::Value = quench_serde::json::from_str(&reply.text)?;
+    Ok(answer["groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|g| {
+            g.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|n| n.as_u64().and_then(|n| usize::try_from(n).ok()))
+                .collect()
+        })
+        .collect())
 }
 
 fn union(into: &mut Vec<String>, more: &[String]) {

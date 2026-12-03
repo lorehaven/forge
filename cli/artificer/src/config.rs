@@ -199,6 +199,9 @@ pub struct Pipeline {
     /// After planning, check that every requirement has a step, and have the plan rewritten once if some have none.
     #[serde(default = "yes")]
     pub plan_coverage: bool,
+    /// For a change to existing code, the planner names the steps that cannot compile apart and they become one step.
+    #[serde(default = "yes")]
+    pub plan_coupling: bool,
     /// A coder's change to what a test expects is judged from the specification before it is accepted (see `arbiter`).
     #[serde(default = "yes")]
     pub verify_test_changes: bool,
@@ -269,6 +272,7 @@ impl Default for Pipeline {
             reviewer: Reviewer::None,
             requirements: true,
             plan_coverage: true,
+            plan_coupling: true,
             reference: true,
             prefetch_tests: true,
             verify_test_changes: true,

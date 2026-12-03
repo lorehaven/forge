@@ -92,6 +92,7 @@ fn serve(script: Arc<Script>) -> u16 {
     port
 }
 
+#[allow(clippy::too_many_lines)]
 fn answer(script: &Script, system: &str) -> String {
     let role = if system.starts_with("You are the planner") {
         "plan"
@@ -109,6 +110,8 @@ fn answer(script: &Script, system: &str) -> String {
         "requirements"
     } else if system.starts_with("You check a plan against the requirements") {
         "coverage"
+    } else if system.starts_with("You check a plan for a change") {
+        "coupled"
     } else if system.starts_with("You check a finished software project") {
         "checklist"
     } else if system.starts_with("You judge a change") {
@@ -147,6 +150,8 @@ fn answer(script: &Script, system: &str) -> String {
             script.tests[n.min(script.tests.len() - 1)]
         ),
         "dispute" => script.dispute.to_string(),
+        // `dispute.groups` scripts the steps that cannot compile apart
+        "coupled" => json!({ "groups": script.dispute["groups"].clone() }).to_string(),
         "changed" => json!({ "changed": [script.dispute["changed"].as_str().unwrap_or("")] }).to_string(),
         // `dispute.characterization` scripts the tests of today's behaviour
         "characterize" => format!("```rust\n{}```", script.dispute["characterization"].as_str().unwrap_or("")),
@@ -2250,3 +2255,68 @@ async fn steps_that_cannot_compile_apart_are_merged_and_then_pass() {
 }
 
 quench_test::main!();
+
+/// A change that the plan cuts by file: the planner is asked which steps cannot compile apart and they are one step from
+/// the start, so no attempt is wasted on a first step that cannot pass.
+#[quench_test::test]
+async fn steps_named_as_coupled_are_one_step_from_the_start() {
+    let root = quench_core::tmp::TempDir::new().unwrap();
+    let project = root.path().join("demo");
+    scaffold(&project);
+    let file =
+        |name: &str, text: &str| std::fs::write(project.join("src").join(name), text).unwrap();
+    file(
+        "lib.rs",
+        "//! a\n//! b\n//! c\n//! d\n//! e\n//! f\n//! g\npub mod report;\npub mod util;\n\npub fn double(n: i32) -> i32 {\n    n * 2\n}\n",
+    );
+    file(
+        "util.rs",
+        "//! a\n//! b\n//! c\n//! d\n//! e\n//! f\n//! g\npub fn label(n: i32) -> String {\n    format!(\"n={n}\")\n}\n",
+    );
+    file(
+        "report.rs",
+        "//! a\n//! b\n//! c\n//! d\n//! e\n//! f\n//! g\npub fn report(n: i32) -> String {\n    crate::util::label(n)\n}\n",
+    );
+    let rewrite = |path: &str, body: &str| {
+        format!("{path}\n<<<<<<< SEARCH\n=======\n{body}>>>>>>> REPLACE\n")
+    };
+    let report_text =
+        "pub fn report(n: i32) -> String {\n    crate::util::label(n).unwrap_or_default()\n}\n";
+    let both = format!(
+        "{}{}",
+        rewrite(
+            "src/util.rs",
+            "pub fn label(n: i32) -> Option<String> {\n    Some(format!(\"n={n}\"))\n}\n"
+        ),
+        rewrite("src/report.rs", report_text)
+    );
+    let script = Arc::new(Script {
+        plan: json!({
+            "summary": "A label that can be missing.",
+            "steps": [
+                { "title": "Make label optional", "files": ["src/util.rs"], "context_files": [], "instructions": "label returns an Option.", "behaviors": ["double(4) is 8"], "public_api": ["pub fn label(n: i32) -> Option<String>"], "size_estimate": 5 },
+                { "title": "Use it in report", "files": ["src/report.rs"], "context_files": [], "instructions": "Unwrap the label.", "behaviors": ["report(4) is n=4"], "public_api": [], "size_estimate": 40 }
+            ]
+        }),
+        tests: vec![TESTS.to_string()],
+        dispute: json!({ "test_is_wrong": false, "reason": "", "groups": [[1, 2]] }),
+        requirements: Vec::new(),
+        worker: vec![both],
+        calls: Mutex::new(Vec::new()),
+    });
+    let port = serve(script.clone());
+    let cfg = config(port, &root.path().join("target"));
+    let report = run::run(&cfg, plain_run(&project, root.path().join("run")))
+        .await
+        .unwrap();
+    assert!(report.ok, "{report:?}");
+    assert_eq!(
+        std::fs::read_to_string(project.join("src/report.rs")).unwrap(),
+        report_text
+    );
+    assert_eq!(report.steps.len(), 1, "{:?}", report.steps);
+    assert_eq!(report.steps[0].attempts, 1, "no attempt was wasted");
+    let log = std::fs::read_to_string(&report.log).unwrap();
+    assert!(log.contains("\"plan-coupled\""), "{log}");
+    assert!(!log.contains("\"replan\""), "no replan was needed");
+}
