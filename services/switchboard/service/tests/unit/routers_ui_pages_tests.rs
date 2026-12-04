@@ -15,7 +15,7 @@ use std::sync::Arc;
 async fn app(auth_enabled: bool) -> (Arc<dyn Endpoint>, Arc<Container>) {
     switchboard_service::routers::gpu::register_routes();
     switchboard_service::routers::models::register_routes();
-    switchboard_service::routers::vllm::register_routes();
+    switchboard_service::routers::instances::register_routes();
     switchboard_service::routers::ui::register_routes();
 
     let mut jwt_config = JwtConfig::for_tests();

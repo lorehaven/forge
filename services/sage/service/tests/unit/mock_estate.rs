@@ -83,7 +83,7 @@ pub async fn mock_estate(extra: &[&str]) -> (MockServer, SwitchboardClient) {
     ];
     instances.extend(extra.iter().map(|m| instance_json(m, port, None)));
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(json(200, &quench_serde::Value::Array(instances)))
         .mount(&server)
         .await;

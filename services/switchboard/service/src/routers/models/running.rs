@@ -1,6 +1,6 @@
 use super::mod_impl::{OptionalClaims, is_admin};
 use super::types::RunningModel;
-use crate::routers::vllm::engine::VllmEngine;
+use crate::routers::instances::backend::InstanceBackend;
 use quench_auth::domain::jwt::JwtConfig;
 use quench_http::prelude::{HttpError, Inject, IntoResponse, Json, Response, get};
 use std::sync::Arc;
@@ -9,13 +9,13 @@ use std::sync::Arc;
 pub async fn list_running_models(
     OptionalClaims(claims): OptionalClaims,
     Inject(config): Inject<JwtConfig>,
-    Inject(engine): Inject<Arc<dyn VllmEngine>>,
+    Inject(backend): Inject<Arc<dyn InstanceBackend>>,
 ) -> Result<Response, HttpError> {
     if !is_admin(claims.as_ref(), &config) {
         return Ok(Response::new(quench_http::http::StatusCode::FORBIDDEN));
     }
 
-    match engine.list_instances().await {
+    match backend.list_instances().await {
         Ok(instances) => {
             let running: Vec<RunningModel> = instances
                 .into_iter()
@@ -32,7 +32,7 @@ pub async fn list_running_models(
             quench_log::error!("Failed to list running models: {}", err);
             Ok(Response::text(
                 quench_http::http::StatusCode::INTERNAL_SERVER_ERROR,
-                "api_error_vllm_list_failed",
+                "api_error_instance_list_failed",
             ))
         }
     }

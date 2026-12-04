@@ -1,6 +1,6 @@
-use crate::routers::vllm::engine::VllmEngine;
-use crate::routers::vllm::{
-    LaunchRequest, VllmInstance, cpu_kvcache_space_gib, device_from_args, device_launch_args,
+use crate::routers::instances::backend::InstanceBackend;
+use crate::routers::instances::{
+    Engine, Instance, LaunchRequest, cpu_kvcache_space_gib, device_from_args, device_launch_args,
     is_cpu_device, task_from_args, task_launch_args,
 };
 use quench_core::async_trait;
@@ -30,6 +30,7 @@ struct LaunchRecord {
     enable_tool_calling: bool,
     task: Option<String>,
     device: Option<String>,
+    engine: Engine,
     started_at: Time,
     terminating_at: Option<Time>,
     log_path: Option<String>,
@@ -40,16 +41,77 @@ static LAUNCH_RECORDS: LazyLock<RwLock<HashMap<String, LaunchRecord>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 
 #[derive(Debug)]
-pub struct NativeVllmEngine;
+pub struct NativeBackend;
 
-/// What a `vllm serve` process's command line says about the instance, joined with the record of
-/// its launch (when this process launched it). `None` for a process that is not a `vllm serve`.
+/// The program launched for a vLLM `serve`: `VLLM_BINARY`, default `vllm`.
+#[must_use]
+pub fn vllm_binary() -> String {
+    std::env::var("VLLM_BINARY")
+        .ok()
+        .filter(|b| !b.trim().is_empty())
+        .unwrap_or_else(|| "vllm".to_string())
+}
+
+/// The program launched for a bellows `serve`: `BELLOWS_BINARY`, default `bellows`.
+#[must_use]
+pub fn bellows_binary() -> String {
+    std::env::var("BELLOWS_BINARY")
+        .ok()
+        .filter(|b| !b.trim().is_empty())
+        .unwrap_or_else(|| "bellows".to_string())
+}
+
+/// The program an engine's instances are started with.
+#[must_use]
+pub fn engine_binary(engine: Engine) -> String {
+    match engine {
+        Engine::Bellows => bellows_binary(),
+        Engine::Vllm => vllm_binary(),
+    }
+}
+
+/// The engine of a `serve` command line: bellows when the program before `serve` is the bellows
+/// binary (by path or by name), else vLLM.
+#[must_use]
+pub fn engine_of_command(parts: &[String]) -> Engine {
+    let name = |p: &str| p.rsplit('/').next().unwrap_or(p).to_string();
+    let bellows = name(&bellows_binary());
+    let program = parts
+        .iter()
+        .position(|p| p == "serve")
+        .and_then(|i| i.checked_sub(1))
+        .and_then(|i| parts.get(i));
+    if program.is_some_and(|p| name(p) == bellows) {
+        Engine::Bellows
+    } else {
+        Engine::Vllm
+    }
+}
+
+/// Whether a command line is `<engine> serve ...`, where the engine is `vllm` (also when run
+/// through a Python interpreter) or `binary` (by path or by name).
+#[must_use]
+pub fn is_serve_command(parts: &[String], binary: &str) -> bool {
+    let name = |p: &str| p.rsplit('/').next().unwrap_or(p).to_string();
+    let wanted = name(binary);
+    parts.windows(2).any(|w| {
+        w[1] == "serve" && {
+            let program = name(&w[0]);
+            program == "vllm" || program == wanted
+        }
+    })
+}
+
+/// What a `<engine> serve` process's command line says about the instance, joined with the record of
+/// its launch (when this process launched it). `None` for a process that is not one.
 fn instance_from_process(
     pid: u32,
     parts: &[String],
     records: &HashMap<String, LaunchRecord>,
-) -> Option<VllmInstance> {
-    if parts.len() < 3 || !parts.join(" ").contains("vllm serve") {
+) -> Option<Instance> {
+    if parts.len() < 3
+        || !(is_serve_command(parts, &vllm_binary()) || is_serve_command(parts, &bellows_binary()))
+    {
         return None;
     }
 
@@ -78,7 +140,7 @@ fn instance_from_process(
         Some(_) | None => "running",
     };
 
-    Some(VllmInstance {
+    Some(Instance {
         id: format!("pid-{pid}"),
         namespace: "native".to_string(),
         model,
@@ -94,6 +156,7 @@ fn instance_from_process(
         enable_tool_calling: parts.iter().any(|p| p == "--enable-auto-tool-choice"),
         task: task_from_args(parts),
         device: device_from_args(parts),
+        engine: Some(engine_of_command(parts).name().to_string()),
         started_at: process_started_at(pid).unwrap_or_else(Time::now),
         status: status.to_string(),
         log_path: record.and_then(|r| r.log_path.clone()),
@@ -114,8 +177,8 @@ impl LaunchRecord {
     }
 
     /// The instance as the listing shows it while it is stopping.
-    fn as_terminating_instance(&self) -> VllmInstance {
-        VllmInstance {
+    fn as_terminating_instance(&self) -> Instance {
+        Instance {
             id: format!("pid-{}", self.pid),
             namespace: "native".to_string(),
             model: self.model.clone(),
@@ -130,6 +193,7 @@ impl LaunchRecord {
             enable_tool_calling: self.enable_tool_calling,
             task: self.task.clone(),
             device: self.device.clone(),
+            engine: Some(self.engine.name().to_string()),
             started_at: self.started_at,
             status: "terminating".to_string(),
             log_path: self.log_path.clone(),
@@ -141,6 +205,7 @@ impl LaunchRecord {
 /// What a launch started, to be recorded under its instance key and shown in the listing.
 struct Launched<'a> {
     req: &'a LaunchRequest,
+    engine: Engine,
     pid: u32,
     port: u16,
     started_at: Time,
@@ -164,6 +229,7 @@ impl Launched<'_> {
             enable_tool_calling: req.enable_tool_calling,
             task: req.task.clone(),
             device: req.device.clone(),
+            engine: self.engine,
             started_at: self.started_at,
             terminating_at: None,
             log_path: Some(self.log_path.to_string()),
@@ -171,9 +237,9 @@ impl Launched<'_> {
         }
     }
 
-    fn instance(&self) -> VllmInstance {
+    fn instance(&self) -> Instance {
         let req = self.req;
-        VllmInstance {
+        Instance {
             id: format!("pid-{}", self.pid),
             namespace: "native".to_string(),
             model: req.model.clone(),
@@ -188,6 +254,7 @@ impl Launched<'_> {
             enable_tool_calling: req.enable_tool_calling,
             task: req.task.clone(),
             device: req.device.clone(),
+            engine: Some(self.engine.name().to_string()),
             started_at: self.started_at,
             status: "starting".to_string(),
             log_path: Some(self.log_path.to_string()),
@@ -196,7 +263,7 @@ impl Launched<'_> {
     }
 }
 
-/// The arguments for `vllm serve`.
+/// The arguments for `<engine> serve` (bellows takes vLLM's).
 fn serve_args(req: &LaunchRequest, port: u16, cpu: bool) -> Vec<String> {
     let mut args = vec![
         "serve".to_string(),
@@ -272,9 +339,10 @@ fn serve_args(req: &LaunchRequest, port: u16, cpu: bool) -> Vec<String> {
     args
 }
 
-/// The `vllm` command for a launch, writing both streams to `log_path`.
+/// The engine's `serve` command for a launch, writing both streams to `log_path`.
 fn serve_command(
     req: &LaunchRequest,
+    engine: Engine,
     port: u16,
     cpu: bool,
     log_path: &str,
@@ -283,12 +351,12 @@ fn serve_command(
         .create(true)
         .append(true)
         .open(log_path)
-        .map_err(|e| format!("Failed to open vllm log file {log_path}: {e}"))?;
+        .map_err(|e| format!("Failed to open log file {log_path}: {e}"))?;
     let stderr_file = stdout_file
         .try_clone()
-        .map_err(|e| format!("Failed to clone vllm log file handle {log_path}: {e}"))?;
+        .map_err(|e| format!("Failed to clone log file handle {log_path}: {e}"))?;
 
-    let mut command = Command::new("vllm");
+    let mut command = Command::new(engine_binary(engine));
     command
         .args(serve_args(req, port, cpu))
         .stdin(Stdio::null())
@@ -312,8 +380,8 @@ fn serve_command(
 }
 
 #[async_trait]
-impl VllmEngine for NativeVllmEngine {
-    async fn list_instances(&self) -> Result<Vec<VllmInstance>, String> {
+impl InstanceBackend for NativeBackend {
+    async fn list_instances(&self) -> Result<Vec<Instance>, String> {
         let mut instances = Vec::new();
         let records = LAUNCH_RECORDS.read().unwrap().clone();
         let mut seen_pids = std::collections::HashSet::new();
@@ -365,16 +433,17 @@ impl VllmEngine for NativeVllmEngine {
         Ok(instances)
     }
 
-    async fn launch_instance(&self, req: LaunchRequest) -> Result<VllmInstance, String> {
+    async fn launch_instance(&self, req: LaunchRequest) -> Result<Instance, String> {
         let port = find_available_port(&req.host, req.port)?;
         let id = instance_key(&req.model, port);
         let log_path = create_launch_log_path(&req.model, port);
         let cpu = is_cpu_device(req.device.as_deref());
+        let engine = Engine::for_launch(&req)?;
 
-        let mut command = serve_command(&req, port, cpu, &log_path)?;
+        let mut command = serve_command(&req, engine, port, cpu, &log_path)?;
         let mut child = command
             .spawn()
-            .map_err(|e| format!("Failed to spawn vllm: {e}"))?;
+            .map_err(|e| format!("Failed to spawn {}: {e}", engine_binary(engine)))?;
 
         let pid = child.id();
         let pid_log_path = create_pid_log_path(&log_path, pid);
@@ -384,6 +453,7 @@ impl VllmEngine for NativeVllmEngine {
         };
         let launched = Launched {
             req: &req,
+            engine,
             pid,
             port,
             started_at: Time::now(),
@@ -403,11 +473,12 @@ impl VllmEngine for NativeVllmEngine {
                 .unwrap()
                 .insert(id, launched.record(log_tail.clone()));
 
+            let name = engine.name();
             let message = match log_tail {
                 Some(log_tail) if !log_tail.is_empty() => format!(
-                    "vLLM exited during startup with status {status}. Log: {log_path}\n\n{log_tail}"
+                    "{name} exited during startup with status {status}. Log: {log_path}\n\n{log_tail}"
                 ),
-                _ => format!("vLLM exited during startup with status {status}. Log: {log_path}"),
+                _ => format!("{name} exited during startup with status {status}. Log: {log_path}"),
             };
             return Err(message);
         }
@@ -471,7 +542,7 @@ pub fn instance_key(model: &str, port: u16) -> String {
     format!("{}-{}", model.replace('/', "--"), port)
 }
 
-/// Ports claimed by non-terminating records - a fresh vLLM takes seconds to
+/// Ports claimed by non-terminating records - a fresh server takes seconds to
 /// bind, so an OS check alone can report a port free twice over.
 fn claimed_ports() -> std::collections::HashSet<u16> {
     LAUNCH_RECORDS
@@ -502,7 +573,8 @@ fn find_available_port(host: &str, requested_port: u16) -> Result<u16, String> {
 
 #[must_use]
 pub fn create_launch_log_path(model: &str, port: u16) -> String {
-    let log_dir = std::env::var("VLLM_LOG_DIR").unwrap_or_else(|_| "dist/vllm_logs".to_string());
+    let log_dir = crate::routers::instances::setting("INFERENCE_LOG_DIR", "VLLM_LOG_DIR")
+        .unwrap_or_else(|| "dist/inference_logs".to_string());
     let _ = fs::create_dir_all(&log_dir);
     let safe_model = model.replace('/', "__");
     format!(

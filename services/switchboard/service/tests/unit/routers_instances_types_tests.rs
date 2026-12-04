@@ -3,9 +3,9 @@
 //! process's CLI args.
 
 use crate::env_support::env_lock;
-use switchboard_service::routers::vllm::types::{
-    cpu_image, device_from_args, device_launch_args, is_cpu_device, task_from_args,
-    task_launch_args,
+use switchboard_service::routers::instances::types::{
+    Engine, LaunchRequest, cpu_image, default_engine, device_from_args, device_launch_args,
+    is_cpu_device, task_from_args, task_launch_args,
 };
 
 fn parts(args: &[&str]) -> Vec<String> {
@@ -132,4 +132,73 @@ async fn cpu_image_defaults_to_upstream_and_honours_the_env_override() {
     );
     assert_eq!(cpu_image(), "reg.local/forge/vllm/vllm-openai-cpu:v0.25.1");
     quench_core::env::remove("VLLM_CPU_IMAGE");
+}
+
+fn launch(extra: &quench_serde::Value) -> LaunchRequest {
+    let mut body = quench_serde::json!({
+        "model": "org/Model", "host": "0.0.0.0", "port": 8000, "enable_prefix_caching": false
+    });
+    if let (Some(b), Some(e)) = (body.as_object_mut(), extra.as_object()) {
+        for (k, v) in e {
+            b.insert(k.clone(), v.clone());
+        }
+    }
+    quench_serde::from_value(&body).expect("a launch request")
+}
+
+#[quench_test::test]
+async fn the_engine_is_the_one_named_else_the_configured_default_else_bellows() {
+    let _env = env_lock().lock().await;
+    quench_core::env::remove("SWITCHBOARD_DEFAULT_ENGINE");
+    assert_eq!(default_engine(), Engine::Bellows);
+    assert_eq!(
+        Engine::for_launch(&launch(&quench_serde::json!({}))),
+        Ok(Engine::Bellows)
+    );
+    assert_eq!(
+        Engine::for_launch(&launch(&quench_serde::json!({"engine": " VLLM "}))),
+        Ok(Engine::Vllm)
+    );
+    assert_eq!(
+        Engine::for_launch(&launch(&quench_serde::json!({"engine": ""}))),
+        Ok(Engine::Bellows)
+    );
+
+    quench_core::env::set("SWITCHBOARD_DEFAULT_ENGINE", "vllm");
+    assert_eq!(
+        Engine::for_launch(&launch(&quench_serde::json!({}))),
+        Ok(Engine::Vllm)
+    );
+    assert_eq!(
+        Engine::for_launch(&launch(&quench_serde::json!({"engine": "bellows"}))),
+        Ok(Engine::Bellows)
+    );
+    // An unreadable default is bellows, not an error at every launch.
+    quench_core::env::set("SWITCHBOARD_DEFAULT_ENGINE", "llama.cpp");
+    assert_eq!(default_engine(), Engine::Bellows);
+    quench_core::env::remove("SWITCHBOARD_DEFAULT_ENGINE");
+}
+
+#[quench_test::test]
+async fn launches_bellows_cannot_run_are_refused_with_the_reason() {
+    let _env = env_lock().lock().await;
+    quench_core::env::remove("SWITCHBOARD_DEFAULT_ENGINE");
+    let refused = |extra: quench_serde::Value| Engine::for_launch(&launch(&extra)).unwrap_err();
+    assert!(refused(quench_serde::json!({"engine": "tgi"})).contains("unknown engine"));
+    assert!(refused(quench_serde::json!({"device": "cpu"})).contains("needs a GPU"));
+    assert!(refused(quench_serde::json!({"quantization": "gptq"})).contains("--quantization gptq"));
+    // vLLM still takes both.
+    assert_eq!(
+        Engine::for_launch(&launch(
+            &quench_serde::json!({"engine": "vllm", "device": "cpu", "quantization": "gptq"})
+        )),
+        Ok(Engine::Vllm)
+    );
+    for q in ["fp8", "awq", "compressed-tensors", "awq_marlin", ""] {
+        assert_eq!(
+            Engine::for_launch(&launch(&quench_serde::json!({"quantization": q}))),
+            Ok(Engine::Bellows),
+            "{q}"
+        );
+    }
 }

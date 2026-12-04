@@ -368,7 +368,7 @@ settle_secs = 3
 # A literal string: the regex below is full of backslashes, and TOML's basic
 # strings would want every one of them doubled.
 shell = '''
-api=https://localhost:7443/switchboard/api/v1/vllm/instances
+api=https://localhost:7443/switchboard/api/v1/inference/instances
 token=$(curl -sk --max-time 5 -X POST https://localhost:5443/gatehouse/api/v1/token \
   -d grant_type=client_credentials \
   -d client_id=sage-switchboard \

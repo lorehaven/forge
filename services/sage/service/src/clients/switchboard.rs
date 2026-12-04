@@ -122,7 +122,7 @@ impl SwitchboardClient {
         let result = retry_with_backoff(
             || async {
                 client
-                    .get("/api/v1/vllm/instances")
+                    .get("/api/v1/inference/instances")
                     .await
                     .map_err(|e| format!("{e}"))
             },
@@ -165,7 +165,7 @@ impl SwitchboardClient {
         let client = self.client.clone();
         let metrics = self.metrics.clone();
         let timer = TimedBlock::new();
-        let path = format!("/api/v1/vllm/instances/{id}");
+        let path = format!("/api/v1/inference/instances/{id}");
 
         let result = retry_with_backoff(
             || {
@@ -252,7 +252,7 @@ impl SwitchboardClient {
                 let client = client.clone();
                 async move {
                     client
-                        .post("/api/v1/vllm/instances", &req)
+                        .post("/api/v1/inference/instances", &req)
                         .await
                         .map_err(|e| format!("{e}"))
                 }

@@ -1,11 +1,11 @@
-//! `GET /api/v1/vllm/capabilities`: what the client reads once to decide what to show.
+//! `GET /api/v1/inference/capabilities`: what the client reads once to decide what to show.
 
 use crate::env_support::env_lock;
 use quench_auth::domain::jwt::JwtConfig;
 use quench_http::prelude::Inject;
 use std::sync::Arc;
+use switchboard_service::routers::instances::capabilities::{get_capabilities, instance_namespace};
 use switchboard_service::routers::models::mod_impl::OptionalClaims;
-use switchboard_service::routers::vllm::capabilities::{get_capabilities, get_vllm_namespace};
 
 fn config(auth_enabled: bool) -> Inject<JwtConfig> {
     let mut config = JwtConfig::for_tests();
@@ -35,25 +35,26 @@ async fn with_auth_on_a_visitor_without_claims_may_do_nothing() {
 async fn the_namespace_follows_the_engine() {
     let _guard = env_lock().lock().await;
     quench_core::env::set("VLLM_MANAGEMENT_MODE", "mock");
-    assert_eq!(get_vllm_namespace(), "mock");
+    assert_eq!(instance_namespace(), "mock");
     quench_core::env::remove("VLLM_MANAGEMENT_MODE");
-    assert_eq!(get_vllm_namespace(), "native");
+    assert_eq!(instance_namespace(), "native");
 }
 
 #[quench_test::test]
 fn the_answer_has_the_fields_the_client_reads() {
-    let caps = switchboard_service::routers::vllm::capabilities::Capabilities {
+    let caps = switchboard_service::routers::instances::capabilities::Capabilities {
         models_dashboard: true,
-        vllm_management: false,
+        inference_management: false,
         can_launch: true,
         can_stop: false,
         can_delete_model: true,
         namespace: "ml".into(),
+        default_engine: "bellows".into(),
     };
     let json = quench_serde::json::to_string(&caps);
     for key in [
         "models_dashboard",
-        "vllm_management",
+        "inference_management",
         "can_launch",
         "can_stop",
         "can_delete_model",

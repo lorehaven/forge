@@ -1,16 +1,16 @@
-use super::types::{LaunchRequest, is_cpu_device};
+use super::types::{Engine, LaunchRequest, is_cpu_device};
+use crate::routers::instances::backend::InstanceBackend;
 use crate::routers::models::mod_impl::{OptionalClaims, can};
-use crate::routers::vllm::engine::VllmEngine;
 use quench_auth::domain::jwt::JwtConfig;
 use quench_http::prelude::{Form, Inject, Json, Response, post};
 use std::sync::Arc;
 
-#[post("/api/v1/vllm/instances")]
+#[post("/api/v1/inference/instances")]
 pub async fn launch_instance(
     OptionalClaims(claims): OptionalClaims,
     Inject(config): Inject<JwtConfig>,
     Json(req): Json<LaunchRequest>,
-    Inject(engine): Inject<Arc<dyn VllmEngine>>,
+    Inject(backend): Inject<Arc<dyn InstanceBackend>>,
 ) -> Response {
     if !can(claims.as_ref(), &config, "launch") {
         return Response::new(quench_http::http::StatusCode::FORBIDDEN);
@@ -22,17 +22,21 @@ pub async fn launch_instance(
             "api_error_model_name_empty",
         );
     }
+    // Shown as it is: it says what to change.
+    if let Err(why) = Engine::for_launch(&req) {
+        return Response::text(quench_http::http::StatusCode::BAD_REQUEST, &why);
+    }
 
-    match engine.launch_instance(req).await {
+    match backend.launch_instance(req).await {
         Ok(instance) => Response::json(quench_http::http::StatusCode::ACCEPTED, &instance)
             .unwrap_or_else(|_| {
                 Response::new(quench_http::http::StatusCode::INTERNAL_SERVER_ERROR)
             }),
         Err(err) => {
-            quench_log::error!("Failed to launch vLLM instance: {}", err);
+            quench_log::error!("Failed to launch instance: {}", err);
             Response::text(
                 quench_http::http::StatusCode::INTERNAL_SERVER_ERROR,
-                "api_error_vllm_launch_failed",
+                "api_error_instance_launch_failed",
             )
         }
     }
@@ -54,16 +58,17 @@ pub struct LaunchRequestForm {
     enable_tool_calling: Option<bool>,
     task: Option<String>,
     device: Option<String>,
+    engine: Option<String>,
 }
 
 // Not under `/instances/`: `DELETE /instances/{id}` also matches `/instances/form`, and
 // which of the two the router tries first depends on link order, so a POST there can 405.
-#[post("/api/v1/vllm/launch")]
+#[post("/api/v1/inference/launch")]
 pub async fn launch_instance_form(
     OptionalClaims(claims): OptionalClaims,
     Inject(config): Inject<JwtConfig>,
     Form(form): Form<LaunchRequestForm>,
-    Inject(engine): Inject<Arc<dyn VllmEngine>>,
+    Inject(backend): Inject<Arc<dyn InstanceBackend>>,
 ) -> Response {
     if !can(claims.as_ref(), &config, "launch") {
         return Response::new(quench_http::http::StatusCode::FORBIDDEN);
@@ -114,18 +119,25 @@ pub async fn launch_instance_form(
             (!trimmed.is_empty()).then(|| trimmed.to_string())
         }),
         device,
+        engine: form.engine.as_deref().and_then(|value| {
+            let trimmed = value.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        }),
     };
+    if let Err(why) = Engine::for_launch(&req) {
+        return Response::text(quench_http::http::StatusCode::BAD_REQUEST, &why);
+    }
 
-    match engine.launch_instance(req).await {
+    match backend.launch_instance(req).await {
         Ok(_) => Response::html(
             quench_http::http::StatusCode::ACCEPTED,
             r#"<div id="launch-modal" class="modal launch-modal"></div>"#,
         ),
         Err(err) => {
-            quench_log::error!("Failed to launch vLLM instance: {}", err);
+            quench_log::error!("Failed to launch instance: {}", err);
             Response::text(
                 quench_http::http::StatusCode::INTERNAL_SERVER_ERROR,
-                "api_error_vllm_launch_failed",
+                "api_error_instance_launch_failed",
             )
         }
     }
@@ -159,4 +171,27 @@ pub fn parse_optional_f32(value: Option<&str>) -> Option<f32> {
             .then(|| value.parse::<f32>().ok())
             .flatten()
     })
+}
+
+// The paths before the rename (`/api/v1/vllm/...`), kept so callers released against them
+// (Sage, welder) keep working. Same handler, same permission checks.
+
+#[post("/api/v1/vllm/instances")]
+pub async fn launch_instance_legacy(
+    claims: OptionalClaims,
+    Inject(config): Inject<JwtConfig>,
+    req: Json<LaunchRequest>,
+    Inject(backend): Inject<Arc<dyn InstanceBackend>>,
+) -> Response {
+    launch_instance(claims, Inject(config), req, Inject(backend)).await
+}
+
+#[post("/api/v1/vllm/launch")]
+pub async fn launch_instance_form_legacy(
+    claims: OptionalClaims,
+    Inject(config): Inject<JwtConfig>,
+    form: Form<LaunchRequestForm>,
+    Inject(backend): Inject<Arc<dyn InstanceBackend>>,
+) -> Response {
+    launch_instance_form(claims, Inject(config), form, Inject(backend)).await
 }

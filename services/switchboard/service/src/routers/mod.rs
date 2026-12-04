@@ -1,17 +1,25 @@
 pub mod gpu;
+pub mod instances;
 pub mod models;
 pub mod ui;
-pub mod vllm;
 
 struct FeatureFlags {
     models_dashboard: bool,
-    vllm_management: bool,
+    inference_management: bool,
 }
 
 static FEATURE_FLAGS: std::sync::LazyLock<FeatureFlags> =
     std::sync::LazyLock::new(|| FeatureFlags {
         models_dashboard: feature_enabled("FEATURE_MODELS_DASHBOARD_ENABLED", false),
-        vllm_management: feature_enabled("FEATURE_VLLM_MANAGEMENT_ENABLED", false),
+        // FEATURE_VLLM_MANAGEMENT_ENABLED is the name before the rename.
+        inference_management: feature_enabled(
+            if std::env::var("FEATURE_INFERENCE_MANAGEMENT_ENABLED").is_ok() {
+                "FEATURE_INFERENCE_MANAGEMENT_ENABLED"
+            } else {
+                "FEATURE_VLLM_MANAGEMENT_ENABLED"
+            },
+            false,
+        ),
     });
 
 fn feature_enabled(name: &str, default: bool) -> bool {
@@ -32,6 +40,6 @@ pub fn models_dashboard_enabled() -> bool {
 }
 
 #[must_use]
-pub fn vllm_management_enabled() -> bool {
-    FEATURE_FLAGS.vllm_management
+pub fn inference_management_enabled() -> bool {
+    FEATURE_FLAGS.inference_management
 }

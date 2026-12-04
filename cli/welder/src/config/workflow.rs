@@ -43,7 +43,7 @@ pub struct AgentVllmConfig {
     pub max_model_len: Option<usize>,
     pub gpu_memory_utilization: Option<f32>,
     pub tensor_parallel_size: Option<usize>,
-    /// Launch hints passed to switchboard's `POST /api/v1/vllm/instances`
+    /// Launch hints passed to switchboard's `POST /api/v1/inference/instances`
     /// when no matching instance is already running. Unused by the local
     /// `vllm` backend.
     pub quantization: Option<String>,

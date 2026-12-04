@@ -1,12 +1,12 @@
-//! Pure/file-I/O helpers in `routers/vllm/native.rs`. `NativeVllmEngine`
+//! Pure/file-I/O helpers in `routers/instances/native.rs`. `NativeBackend`
 //! itself spawns and manages real OS processes, so it's intentionally not
 //! exercised here - only the logic around it that doesn't require an actual
 //! running vLLM process.
 
 use crate::env_support::env_lock;
-use switchboard_service::routers::vllm::native::{
-    create_launch_log_path, create_pid_log_path, extract_arg, instance_key, log_indicates_started,
-    read_log_tail,
+use switchboard_service::routers::instances::native::{
+    create_launch_log_path, create_pid_log_path, extract_arg, instance_key, is_serve_command,
+    log_indicates_started, read_log_tail,
 };
 
 fn parts(args: &[&str]) -> Vec<String> {
@@ -50,10 +50,15 @@ fn create_pid_log_path_appends_when_there_is_no_log_suffix_to_replace() {
 }
 
 #[quench_test::test]
-async fn create_launch_log_path_uses_vllm_log_dir_and_embeds_model_and_port() {
+async fn create_launch_log_path_uses_the_log_dir_and_embeds_model_and_port() {
     let _guard = env_lock().lock().await;
     let dir = quench_core::tmp::TempDir::new().expect("tempdir");
-    quench_core::env::set("VLLM_LOG_DIR", dir.path().to_str().unwrap());
+    let old = quench_core::tmp::TempDir::new().expect("tempdir");
+    // The name before the rename still works, and INFERENCE_LOG_DIR wins over it.
+    quench_core::env::remove("INFERENCE_LOG_DIR");
+    quench_core::env::set("VLLM_LOG_DIR", old.path().to_str().unwrap());
+    assert!(create_launch_log_path("m", 8000).starts_with(old.path().to_str().unwrap()));
+    quench_core::env::set("INFERENCE_LOG_DIR", dir.path().to_str().unwrap());
 
     let path = create_launch_log_path("meta/llama-3-8b", 8000);
 
@@ -62,6 +67,7 @@ async fn create_launch_log_path_uses_vllm_log_dir_and_embeds_model_and_port() {
     assert!(path.contains("-8000.log"));
     assert!(dir.path().exists()); // create_dir_all ran
 
+    quench_core::env::remove("INFERENCE_LOG_DIR");
     quench_core::env::remove("VLLM_LOG_DIR");
 }
 
@@ -103,4 +109,61 @@ fn read_log_tail_returns_the_whole_file_when_it_has_fewer_lines_than_requested()
 #[quench_test::test]
 fn read_log_tail_is_none_for_a_missing_file() {
     assert!(read_log_tail("/does/not/exist.log", 5).is_none());
+}
+
+#[quench_test::test]
+fn serve_commands_of_vllm_and_the_configured_binary_are_recognised() {
+    let vllm = parts(&[
+        "/usr/bin/python3",
+        "/opt/venv/bin/vllm",
+        "serve",
+        "Qwen/Qwen3-1.7B",
+    ]);
+    assert!(is_serve_command(&vllm, "vllm"));
+    assert!(
+        is_serve_command(&vllm, "bellows"),
+        "vllm stays recognised whatever the binary"
+    );
+    let bellows = parts(&[
+        "/usr/local/bin/bellows",
+        "serve",
+        "Qwen/Qwen3-1.7B",
+        "--port",
+        "8000",
+    ]);
+    assert!(is_serve_command(&bellows, "bellows"));
+    assert!(is_serve_command(&bellows, "/usr/local/bin/bellows"));
+    assert!(!is_serve_command(&bellows, "vllm"));
+    assert!(!is_serve_command(&parts(&["vim", "serve.txt"]), "vllm"));
+    assert!(!is_serve_command(
+        &parts(&["/bin/sh", "-c", "vllm serve x"]),
+        "vllm"
+    ));
+}
+
+#[quench_test::test]
+async fn a_serve_process_is_bellows_when_its_program_is_the_bellows_binary() {
+    use switchboard_service::routers::instances::native::engine_of_command;
+    use switchboard_service::routers::instances::types::Engine;
+    let _env = crate::env_support::env_lock().lock().await;
+    quench_core::env::remove("BELLOWS_BINARY");
+    assert_eq!(
+        engine_of_command(&parts(&["/usr/local/bin/bellows", "serve", "m"])),
+        Engine::Bellows
+    );
+    assert_eq!(
+        engine_of_command(&parts(&["/opt/venv/bin/vllm", "serve", "m"])),
+        Engine::Vllm
+    );
+    assert_eq!(engine_of_command(&parts(&["serve", "m"])), Engine::Vllm);
+    quench_core::env::set("BELLOWS_BINARY", "/opt/bellows/bin/bellows-dev");
+    assert_eq!(
+        engine_of_command(&parts(&["/opt/bellows/bin/bellows-dev", "serve", "m"])),
+        Engine::Bellows
+    );
+    assert_eq!(
+        engine_of_command(&parts(&["/usr/local/bin/bellows", "serve", "m"])),
+        Engine::Vllm
+    );
+    quench_core::env::remove("BELLOWS_BINARY");
 }

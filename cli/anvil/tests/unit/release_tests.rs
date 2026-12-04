@@ -9,7 +9,9 @@ use anvil::commands::release::{
     render_commit_message, resolve_release_targets, resolve_single_package, set_manifest_version,
     should_install_package, tag_exists, workspace_dependencies_table,
 };
-use anvil::config::{Config, DockerConfig, DockerModuleConfig, DockerPackageOverride, InstallConfig};
+use anvil::config::{
+    Config, DockerConfig, DockerModuleConfig, DockerPackageOverride, InstallConfig,
+};
 use quench_serde::json;
 use std::collections::{HashMap, HashSet};
 
@@ -831,7 +833,10 @@ fn collect_package_dependencies_tells_publish_dependencies_from_dev_ones() {
 fn docker_config(publish_crate: bool) -> Config {
     let overrides = std::iter::once((
         "bellows".to_string(),
-        DockerPackageOverride { publish_crate, ..DockerPackageOverride::default() },
+        DockerPackageOverride {
+            publish_crate,
+            ..DockerPackageOverride::default()
+        },
     ))
     .collect();
     Config {
@@ -853,7 +858,9 @@ fn docker_config(publish_crate: bool) -> Config {
 
 #[quench_test::test]
 fn release_kind_publishes_a_docker_package_as_a_crate_only_when_asked() {
-    let kind = |config: &Config, package: &str, disabled: bool| format!("{:?}", release_kind(config, package, disabled));
+    let kind = |config: &Config, package: &str, disabled: bool| {
+        format!("{:?}", release_kind(config, package, disabled))
+    };
     let both = docker_config(true);
     assert_eq!(kind(&both, "bellows", false), "CargoAndDocker");
     // `publish = false` in the manifest wins: there is no crate to publish.
@@ -888,5 +895,8 @@ publish_crate = true
     .unwrap();
     let config = anvil::config::load_from(&root).unwrap();
     let _ = std::fs::remove_dir_all(&root);
-    assert_eq!(format!("{:?}", release_kind(&config, "bellows", false)), "CargoAndDocker");
+    assert_eq!(
+        format!("{:?}", release_kind(&config, "bellows", false)),
+        "CargoAndDocker"
+    );
 }

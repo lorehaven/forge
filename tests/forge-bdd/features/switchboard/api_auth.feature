@@ -2,7 +2,7 @@
 Feature: API authentication
   As the estate's identity service
   I want every switchboard API route to need a realm token
-  So that GPU state and vLLM control are not readable or reachable anonymously
+  So that GPU state and instance control are not readable or reachable anonymously
 
   # The other switchboard features authenticate in their Background, so this is
   # the one place the bare "no token at all" path is exercised. Switchboard has
@@ -20,15 +20,15 @@ Feature: API authentication
     Examples:
       | path                      |
       | /api/v1/gpu/status        |
-      | /api/v1/vllm/list         |
-      | /api/v1/vllm/instances    |
+      | /api/v1/inference/list         |
+      | /api/v1/inference/instances    |
       | /api/v1/models/running    |
-      | /api/v1/vllm/capabilities |
+      | /api/v1/inference/capabilities |
 
   Scenario: Listing models needs a token
     When an unauthenticated POST request is sent to "/api/v1/models/list"
     Then the response status should be 401
 
   Scenario: Launching an instance needs a token
-    When an unauthenticated POST request is sent to "/api/v1/vllm/instances"
+    When an unauthenticated POST request is sent to "/api/v1/inference/instances"
     Then the response status should be 401

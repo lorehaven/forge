@@ -11,10 +11,10 @@ Source: `service/src/routers/models/mod_impl.rs`. Gatehouse catalog entry `switc
 
 | Route | Check |
 |---|---|
-| `GET /api/v1/gpu/status`, `GET /api/v1/vllm/list`, `GET /api/v1/vllm/instances`, `POST /api/v1/models/list` | `Auth` only. The action `read` is not checked by the service. |
-| `GET /api/v1/vllm/capabilities` | `Auth` only; the answer reports `can_launch`, `can_stop`, `can_delete_model`. |
-| `POST /api/v1/vllm/instances`, `POST /api/v1/vllm/launch` | `launch`; else `403` with an empty body. |
-| `DELETE /api/v1/vllm/instances/{id}` | `stop`. |
+| `GET /api/v1/gpu/status`, `GET /api/v1/inference/list`, `GET /api/v1/inference/instances`, `POST /api/v1/models/list` | `Auth` only. The action `read` is not checked by the service. |
+| `GET /api/v1/inference/capabilities` | `Auth` only; the answer reports `can_launch`, `can_stop`, `can_delete_model`. |
+| `POST /api/v1/inference/instances`, `POST /api/v1/inference/launch` | `launch`; else `403` with an empty body. |
+| `DELETE /api/v1/inference/instances/{id}` | `stop`. |
 | `POST /api/v1/models/delete`, `POST /api/v1/models/delete-form` | `delete-model`, and the path must lie under `HF_ROOTS` or `GGUF_ROOTS`. |
 | `GET /api/v1/models/running` | wildcard role (`admin`, `service`). A user with only `switchboard:read` gets `403`. Sage reads it with the `sage-switchboard` client-credentials token (role `service`). |
 | `/ui/*` pages | a valid session cookie. |

@@ -1,18 +1,24 @@
-//! `vllm_pod_name` - the Pod/Service name (and matching label value) switchboard derives
+//! `pod_name` - the Pod/Service name (and matching label value) switchboard derives
 //! from a model name. Kubernetes Service names and label values are capped at 63 characters,
 //! so a long model name (especially with an org/repo prefix) needs to be shortened rather
 //! than sent to the API and rejected.
 
 use quench_serde::Value;
-use switchboard_service::routers::vllm::kubernetes::{
-    hf_offline_env, is_restorable, pod_status, restored_pod, vllm_pod_name,
+use switchboard_service::routers::instances::Engine;
+use switchboard_service::routers::instances::kubernetes::{
+    hf_offline_env, is_restorable, pod_name, pod_status, restored_pod,
 };
 
 #[quench_test::test]
 fn short_model_name_is_used_as_is() {
     assert_eq!(
-        vllm_pod_name("Qwen/Qwen3-VL-8B-Instruct-FP8", 8000),
+        pod_name(Engine::Vllm, "Qwen/Qwen3-VL-8B-Instruct-FP8", 8000),
         "vllm-qwen-qwen3-vl-8b-instruct-fp8-8000"
+    );
+    // The name says which engine runs the pod.
+    assert_eq!(
+        pod_name(Engine::Bellows, "Qwen/Qwen3-0.6B", 8001),
+        "bellows-qwen-qwen3-0-6b-8001"
     );
 }
 
@@ -20,7 +26,8 @@ fn short_model_name_is_used_as_is() {
 fn long_model_name_is_truncated_to_fit_the_63_char_label_limit() {
     // The real case this was found from: org prefix + repo name pushes the
     // naive "vllm-<model>-<port>" name to 64 characters.
-    let name = vllm_pod_name(
+    let name = pod_name(
+        Engine::Vllm,
         "dark-side-of-the-code/Qwen3-Coder-30B-A3B-Instruct-AWQ",
         8000,
     );
@@ -31,7 +38,8 @@ fn long_model_name_is_truncated_to_fit_the_63_char_label_limit() {
 
 #[quench_test::test]
 fn truncated_name_is_a_valid_rfc_1035_label() {
-    let name = vllm_pod_name(
+    let name = pod_name(
+        Engine::Vllm,
         "dark-side-of-the-code/Qwen3-Coder-30B-A3B-Instruct-AWQ",
         8000,
     );
@@ -45,11 +53,13 @@ fn truncated_name_is_a_valid_rfc_1035_label() {
 
 #[quench_test::test]
 fn distinct_long_names_sharing_a_truncated_prefix_do_not_collide() {
-    let a = vllm_pod_name(
+    let a = pod_name(
+        Engine::Vllm,
         "some-org/a-very-long-model-name-that-is-nearly-identical-one",
         8000,
     );
-    let b = vllm_pod_name(
+    let b = pod_name(
+        Engine::Vllm,
         "some-org/a-very-long-model-name-that-is-nearly-identical-two",
         8000,
     );
@@ -60,14 +70,17 @@ fn distinct_long_names_sharing_a_truncated_prefix_do_not_collide() {
 #[quench_test::test]
 fn same_model_and_port_is_deterministic_across_calls() {
     let model = "dark-side-of-the-code/Qwen3-Coder-30B-A3B-Instruct-AWQ";
-    assert_eq!(vllm_pod_name(model, 8000), vllm_pod_name(model, 8000));
+    assert_eq!(
+        pod_name(Engine::Vllm, model, 8000),
+        pod_name(Engine::Vllm, model, 8000)
+    );
 }
 
 #[quench_test::test]
 fn different_ports_on_a_long_name_still_fit_and_differ() {
     let model = "dark-side-of-the-code/Qwen3-Coder-30B-A3B-Instruct-AWQ";
-    let a = vllm_pod_name(model, 8000);
-    let b = vllm_pod_name(model, 8001);
+    let a = pod_name(Engine::Vllm, model, 8000);
+    let b = pod_name(Engine::Vllm, model, 8001);
     assert_ne!(a, b);
     assert!(a.len() <= 63 && b.len() <= 63);
     assert!(a.ends_with("-8000") && b.ends_with("-8001"));
@@ -127,7 +140,9 @@ fn restored_pod_keeps_spec_but_drops_scheduler_and_token_state() {
     assert_eq!(new["metadata"]["name"], "vllm-m-8000");
     let annotations = &new["metadata"]["annotations"];
     assert_eq!(annotations["vllm-model"], "org/m");
-    assert_eq!(annotations["vllm-restarts"], "3");
+    // A pod from before the rename keeps its labels; its count moves to the new key.
+    assert_eq!(annotations["inference-restarts"], "3");
+    assert!(annotations.get("vllm-restarts").is_none());
     assert_eq!(new["metadata"]["labels"]["vllm-port"], "8000");
 
     let spec = &new["spec"];

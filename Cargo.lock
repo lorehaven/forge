@@ -48,9 +48,9 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cc"
-version = "1.12.0"
+version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
+checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
 dependencies = [
  "find-msvc-tools",
  "shlex",
@@ -282,9 +282,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.16"
+version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
+checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
 name = "foreman"
@@ -300,7 +300,7 @@ dependencies = [
 
 [[package]]
 name = "forge-bdd"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "forge-sectest",
  "quench-args",
@@ -1020,9 +1020,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "proc-macro2"
@@ -1086,9 +1086,9 @@ dependencies = [
 
 [[package]]
 name = "quench-auth"
-version = "0.4.22"
+version = "0.4.23"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "981b2d2732e373dd7cab30ccb590fe1f0bb8953813cb0a40bd76f2a5a0a6b634"
+checksum = "50e4a2eed3048f276c87bfebe4d950998b02ca9667e8e7c80be4aaa1435c7848"
 dependencies = [
  "quench-cache",
  "quench-client",
@@ -1104,9 +1104,9 @@ dependencies = [
 
 [[package]]
 name = "quench-cache"
-version = "0.1.23"
+version = "0.1.24"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "3452dfd726d28e164f6f947cdb8263235d0f845fe2e7dd4aa02d70b3559caf31"
+checksum = "f68d96e8c43205beb02c5f5817ff1b47cc13ea4f7fe1554c2d3365030fd3b7b4"
 dependencies = [
  "quench-core",
  "quench-redis",
@@ -1124,9 +1124,9 @@ dependencies = [
 
 [[package]]
 name = "quench-client"
-version = "0.2.21"
+version = "0.2.22"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "b250e96d4a3153a272e9d8d04ec6fb42a41a80835d786133ac597550229b6a8b"
+checksum = "c276bba35ddccbf5e02b4a8365a3f43e4274faa14dd74eb7283e3a7a54cc5d5f"
 dependencies = [
  "quench-core",
  "quench-log",
@@ -1194,9 +1194,9 @@ checksum = "9c53b4510519063a13cb20a85c165f072b550ee887ecb5dc8def420dad948a8d"
 
 [[package]]
 name = "quench-db"
-version = "0.2.18"
+version = "0.2.19"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "a0367a6351f7eb27d1d18b471f9a619b5aa7bdcc5ec2c61a14e2c80264763785"
+checksum = "2cb8139568d6ca9a78175f0230928e978ab25b36f6ca6eac4ce8890a4bfa1ac6"
 dependencies = [
  "quench-core",
  "quench-crypto",
@@ -1238,9 +1238,9 @@ dependencies = [
 
 [[package]]
 name = "quench-fullstack"
-version = "0.1.16"
+version = "0.1.17"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "5bd37737de1fc57296fd2510ff4cb26ca4dadf6a75d6ae1c63439d4b7a51a302"
+checksum = "a92c0ac393b18f408cdc4662ec7926fa8506edc5e16a488c7cc05111307ee178"
 dependencies = [
  "quench-archive",
  "quench-auth",
@@ -1274,9 +1274,9 @@ checksum = "4a6c418aaa088a2faa2bc8a6e1b511c0af456ee4f1c965f0751fee8be99abca9"
 
 [[package]]
 name = "quench-http"
-version = "0.1.18"
+version = "0.1.19"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "2a1ac62dc2b442ef024746522b53daa60a486de9cee7168853e6f3db9131de2e"
+checksum = "3e9c3f4d5f58e0a06bb6092aaf7b8d5c2040079576b70c8287b142d08506c66f"
 dependencies = [
  "quench-core",
  "quench-http-macros",
@@ -1309,9 +1309,9 @@ dependencies = [
 
 [[package]]
 name = "quench-k8s"
-version = "0.1.9"
+version = "0.1.10"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "c77293372cbe0f53e026251aeaeaab8159a0078746243787418734879fc3491b"
+checksum = "1c035819fedfed64502c8a2a4cc00f9af0a82ca2bf69c9f288a28f06acd15c4a"
 dependencies = [
  "quench-client",
  "quench-core",
@@ -1352,9 +1352,9 @@ dependencies = [
 
 [[package]]
 name = "quench-mail"
-version = "0.1.15"
+version = "0.1.16"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "e906fee7a49bb0edf8cf6d774681908569671039e2effb0dfb0e6edf26ffb47d"
+checksum = "5c72a8a9a3bae8cab06ffa281212fada8abc910fcf16d4fa434a802193ead99b"
 dependencies = [
  "quench-core",
  "quench-tls",
@@ -1393,9 +1393,9 @@ dependencies = [
 
 [[package]]
 name = "quench-pg"
-version = "0.1.12"
+version = "0.1.13"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "494bca70689ba1a3d32c3d9462cfe87943d2ec9fd342bb71cf6798a906b2eb33"
+checksum = "1f1235019bd7f605100d556f55cc31d674e1773a76d0b7d7864d4aa45080e89a"
 dependencies = [
  "quench-core",
  "quench-crypto",
@@ -1407,9 +1407,9 @@ dependencies = [
 
 [[package]]
 name = "quench-proto"
-version = "0.1.13"
+version = "0.1.14"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "59fbf9e52411de4cf8d8e7bfa14d0a6ff7dcf0d84096f7bb97c0de95283c676c"
+checksum = "f91dfef54802fbafcb5f5d31f7a912bc65ffefd1a83ebd12576c2d2dbdb4f35f"
 dependencies = [
  "quench-core",
  "quench-crypto",
@@ -1431,9 +1431,9 @@ checksum = "655a583c278f27d345a9fe6d83b42b82d60876b0bd9d5e8dcedb429f2d2f3e8f"
 
 [[package]]
 name = "quench-redis"
-version = "0.1.11"
+version = "0.1.12"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "d35ecce2245e5c01163cb61f3ebfb6eda1af8291c0c3b9807b047946b9fee37f"
+checksum = "0062f415066eb690d73c7572734c5106662fcf323f7c08a03b356f26d1533a3a"
 dependencies = [
  "quench-core",
  "quench-tls",
@@ -1485,9 +1485,9 @@ checksum = "de62e24ddc73a7099e29abb21dac915b306730716baac29b6bd0c921249ec376"
 
 [[package]]
 name = "quench-starter"
-version = "0.4.25"
+version = "0.4.26"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "b3549b018d96ca8f3b954056581b7cf471709ff5b4f83a2f3f9d38dd4ce9ae5e"
+checksum = "61a623d21e17b577fdb6c0e8b827891bb591c2a94d2b22bc44dcbf2d326c9443"
 dependencies = [
  "quench-auth",
  "quench-cli",
@@ -1524,9 +1524,9 @@ dependencies = [
 
 [[package]]
 name = "quench-template"
-version = "0.1.6"
+version = "0.1.7"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "12667521787eaa82121eac270fdc1b36f028ffd97217587288209ce8980c1ec0"
+checksum = "f38be585b3caed59cd78704299ebbf1151500ad5402e7c366492e0684101c3c0"
 dependencies = [
  "quench-serde",
 ]
@@ -1602,9 +1602,9 @@ dependencies = [
 
 [[package]]
 name = "quench-tls"
-version = "0.1.11"
+version = "0.1.12"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "e0f37e61b1dca3f2d754bd019f0586d9f597bcef6974ee1c43b93517a8d7d565"
+checksum = "ef8e33e8fbe53acec53b572e49acce03e7b27846d4e4a648e9671bf293e7182c"
 dependencies = [
  "quench-core",
  "rustls",
@@ -1748,9 +1748,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.47"
+version = "0.23.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ac0e747c10d93d873fd4c50b26ef47ad92d1bfb48f6922003bb514070f6e88c"
+checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
 dependencies = [
  "log",
  "once_cell",
@@ -1783,7 +1783,7 @@ dependencies = [
 
 [[package]]
 name = "sage"
-version = "0.6.19"
+version = "0.7.0"
 dependencies = [
  "forge-web",
  "quench-auth",
@@ -1988,7 +1988,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "switchboard"
-version = "0.6.13"
+version = "0.7.0"
 dependencies = [
  "forge-web",
  "quench-auth",
@@ -2008,7 +2008,7 @@ dependencies = [
 
 [[package]]
 name = "switchboard-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "forge-shell",
  "quench-test",
@@ -2018,7 +2018,7 @@ dependencies = [
 
 [[package]]
 name = "switchboard-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "quench-serde",
  "quench-test",
@@ -2026,7 +2026,7 @@ dependencies = [
 
 [[package]]
 name = "switchboard-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "quench-core",
  "quench-serde",
@@ -2176,7 +2176,7 @@ dependencies = [
 
 [[package]]
 name = "welder"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "forge-tui",
  "quench-cli",

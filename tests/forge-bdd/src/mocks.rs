@@ -1,4 +1,4 @@
-//! Mock switchboard and vLLM backends for the sage suite, so it does not need
+//! Mock switchboard and model-server backends for the sage suite, so it does not need
 //! the real services to run.
 
 use quench_core::async_trait;
@@ -15,9 +15,9 @@ use tokio::time::{Duration, sleep};
 
 /// Starts both mocks and waits for them to accept connections.
 pub async fn start() {
-    println!("Starting mock switchboard and vLLM servers...");
+    println!("Starting mock switchboard and model servers...");
     tokio::spawn(serve("Switchboard", 19554, Arc::new(Switchboard)));
-    tokio::spawn(serve("vLLM", 18000, Arc::new(Vllm)));
+    tokio::spawn(serve("model server", 18000, Arc::new(ModelServer)));
     sleep(Duration::from_millis(500)).await;
 }
 
@@ -69,10 +69,11 @@ impl Endpoint for Switchboard {
             return Response::text(StatusCode::UNAUTHORIZED, "Unauthorized");
         }
 
-        // Graceful stop of an instance: DELETE /vllm/instances/{id}. The real
+        // Graceful stop of an instance: DELETE /inference/instances/{id}. The real
         // switchboard responds with an HTML fragment; record the id so the
         // shutdown scenario can assert sage asked for the stop.
-        if req.method() == Method::DELETE && path.starts_with("/switchboard/api/v1/vllm/instances/")
+        if req.method() == Method::DELETE
+            && path.starts_with("/switchboard/api/v1/inference/instances/")
         {
             let id = path.rsplit('/').next().unwrap_or_default().to_string();
             crate::steps::sage::shutdown::record_deleted_instance(id);
@@ -80,7 +81,7 @@ impl Endpoint for Switchboard {
             return Response::html(StatusCode::OK, "<div></div>");
         }
 
-        if path == "/switchboard/api/v1/vllm/instances" && req.method() == Method::GET {
+        if path == "/switchboard/api/v1/inference/instances" && req.method() == Method::GET {
             return Response::json(
                 StatusCode::OK,
                 &json!([{
@@ -104,10 +105,10 @@ impl Endpoint for Switchboard {
     }
 }
 
-struct Vllm;
+struct ModelServer;
 
 #[async_trait]
-impl Endpoint for Vllm {
+impl Endpoint for ModelServer {
     async fn call(&self, req: Request) -> Response {
         if req.uri().path() == "/v1/chat/completions" {
             return Response::json(
@@ -121,7 +122,7 @@ impl Endpoint for Vllm {
                         "index": 0,
                         "message": {
                             "role": "assistant",
-                            "content": "This is a mock response from the vLLM server."
+                            "content": "This is a mock response from the model server."
                         },
                         "finish_reason": "stop"
                     }],

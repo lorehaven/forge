@@ -173,7 +173,7 @@ impl<T: Transport> Client<T> {
         match request {
             Request::Language(_) => vec![],
             Request::Startup => vec![match self
-                .get::<Capabilities>("/api/v1/vllm/capabilities")
+                .get::<Capabilities>("/api/v1/inference/capabilities")
                 .await
             {
                 Ok(caps) => Msg::Capabilities(caps),
@@ -224,19 +224,20 @@ impl<T: Transport> Client<T> {
                 }
             }
             Request::Instances => {
-                vec![
-                    match self.get::<Vec<Instance>>("/api/v1/vllm/instances").await {
-                        Ok(list) => Msg::Instances(list),
-                        Err(failure) => failure.read(),
-                    },
-                ]
+                vec![match self
+                    .get::<Vec<Instance>>("/api/v1/inference/instances")
+                    .await
+                {
+                    Ok(list) => Msg::Instances(list),
+                    Err(failure) => failure.read(),
+                }]
             }
             Request::Launch(body) => vec![launched(self.launch(&body).await)],
             Request::Stop(id) => {
                 match self
                     .call(
                         "DELETE",
-                        format!("/api/v1/vllm/instances/{}", segment(&id)),
+                        format!("/api/v1/inference/instances/{}", segment(&id)),
                         None,
                     )
                     .await
@@ -251,7 +252,7 @@ impl<T: Transport> Client<T> {
     async fn launch(&self, body: &LaunchBody) -> Result<(), Failure> {
         self.call(
             "POST",
-            "/api/v1/vllm/instances".into(),
+            "/api/v1/inference/instances".into(),
             Some(json::to_string(body)),
         )
         .await

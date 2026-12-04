@@ -20,20 +20,23 @@ impl Gpu {
     }
 }
 
-/// What the person may do and what is switched on, from `GET /api/v1/vllm/capabilities`.
+/// What the person may do and what is switched on, from `GET /api/v1/inference/capabilities`.
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "the JSON of `GET /api/v1/vllm/capabilities`: one flag per permission or feature, as the API sends them"
+    reason = "the JSON of `GET /api/v1/inference/capabilities`: one flag per permission or feature, as the API sends them"
 )]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Capabilities {
     pub models_dashboard: bool,
-    pub vllm_management: bool,
+    pub inference_management: bool,
     pub can_launch: bool,
     pub can_stop: bool,
     pub can_delete_model: bool,
     /// Where instances run (`native`, `mock`, a Kubernetes namespace).
     pub namespace: String,
+    /// The engine a launch runs on when it names none (`bellows` or `vllm`); empty from an older service.
+    #[serde(default)]
+    pub default_engine: String,
 }
 
 /// A context length. `ALL` (written `"ALL"` by the API, `0` here) is the model's own largest.
@@ -140,7 +143,7 @@ pub struct DeleteBody {
     pub path: String,
 }
 
-/// A vLLM instance, from `GET /api/v1/vllm/instances`.
+/// A model-server instance (bellows or vLLM), from `GET /api/v1/inference/instances`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Instance {
     pub id: String,
@@ -161,6 +164,9 @@ pub struct Instance {
     pub task: Option<String>,
     #[serde(default)]
     pub device: Option<String>,
+    /// `bellows` or `vllm`; None from an older service.
+    #[serde(default)]
+    pub engine: Option<String>,
     pub started_at: String,
     pub status: String,
     pub log_path: Option<String>,
@@ -233,7 +239,7 @@ impl Instance {
     }
 }
 
-/// The body of `POST /api/v1/vllm/instances`.
+/// The body of `POST /api/v1/inference/instances`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LaunchBody {
     pub model: String,
@@ -249,4 +255,7 @@ pub struct LaunchBody {
     pub enable_tool_calling: bool,
     pub task: Option<String>,
     pub device: Option<String>,
+    /// None: the service's default engine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
 }

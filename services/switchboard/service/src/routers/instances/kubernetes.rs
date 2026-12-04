@@ -1,7 +1,7 @@
-use crate::routers::vllm::engine::VllmEngine;
-use crate::routers::vllm::{
-    LaunchRequest, VllmInstance, cpu_image, cpu_kvcache_space_gib, device_launch_args,
-    is_cpu_device, task_launch_args,
+use crate::routers::instances::backend::InstanceBackend;
+use crate::routers::instances::{
+    Engine, Instance, LaunchRequest, cpu_image, cpu_kvcache_space_gib, device_launch_args,
+    is_cpu_device, setting, task_launch_args,
 };
 use quench_core::async_trait;
 use quench_core::time::Time;
@@ -9,21 +9,22 @@ use quench_k8s::{Api, ApiResource, Client, DeleteParams, ListParams, Object, Pos
 use quench_serde::{Value, json};
 use std::hash::{Hash, Hasher};
 
-/// Creates valid Kubernetes names for vLLM model instances.
+/// Creates valid Kubernetes names for model-server instances.
 ///
 /// Kubernetes Service names (and label values, which the pod also carries this string as)
 /// are capped at 63 characters and must be a valid RFC 1035 label. Long model names -
-/// especially ones with an org prefix - routinely blow past that once "vllm-" and the port
-/// are added, so a name that doesn't fit is truncated with a short content hash appended
-/// for uniqueness rather than sent to the API and rejected.
+/// especially ones with an org prefix - routinely blow past that once the engine prefix
+/// (`bellows-`, `vllm-`) and the port are added, so a name that doesn't fit is truncated with
+/// a short content hash appended for uniqueness rather than sent to the API and rejected.
 #[must_use]
-pub fn vllm_pod_name(model: &str, port: u16) -> String {
+pub fn pod_name(engine: Engine, model: &str, port: u16) -> String {
     const MAX_LEN: usize = 63;
-    const PREFIX: &str = "vllm-";
+    let prefix = format!("{}-", engine.name());
+    let prefix = prefix.as_str();
 
     let safe_model = model.replace(['/', '.'], "-").to_lowercase();
     let suffix = format!("-{port}");
-    let full = format!("{PREFIX}{safe_model}{suffix}");
+    let full = format!("{prefix}{safe_model}{suffix}");
     if full.len() <= MAX_LEN {
         return full;
     }
@@ -36,13 +37,13 @@ pub fn vllm_pod_name(model: &str, port: u16) -> String {
     );
 
     // -1 for the hyphen separating the truncated model from the hash.
-    let budget = MAX_LEN.saturating_sub(PREFIX.len() + suffix.len() + hash.len() + 1);
+    let budget = MAX_LEN.saturating_sub(prefix.len() + suffix.len() + hash.len() + 1);
     let mut truncated: String = safe_model.chars().take(budget).collect();
     while truncated.ends_with('-') {
         truncated.pop();
     }
 
-    format!("{PREFIX}{truncated}-{hash}{suffix}")
+    format!("{prefix}{truncated}-{hash}{suffix}")
 }
 
 /// Env var that keeps `huggingface_hub/transformers/vLLM` on the mounted cache.
@@ -56,7 +57,16 @@ pub fn hf_offline_env() -> quench_serde::Value {
     json!({ "name": "HF_HUB_OFFLINE", "value": "1" })
 }
 
-const MANAGED_SELECTOR: &str = "app.kubernetes.io/managed-by=switchboard,app=vllm";
+/// Every pod switchboard launched, from before the rename (`app=vllm`) and after (`app=inference`).
+const MANAGED_SELECTOR: &str = "app.kubernetes.io/managed-by=switchboard";
+/// The `app` label of the pods and services switchboard creates.
+const APP: &str = "inference";
+/// Prefix of the labels and annotations switchboard writes (`inference-model`, `inference-port`, ...).
+const KEY: &str = "inference-";
+/// The prefix pods launched before the rename carry; still read, never written.
+const LEGACY_KEY: &str = "vllm-";
+/// The container's name in every pod.
+const CONTAINER: &str = "server";
 
 /// Restarts of one model in a row before the restorer stops trying.
 const MAX_RESTORES: u32 = 5;
@@ -64,7 +74,37 @@ const MAX_RESTORES: u32 = 5;
 const STABLE_RUN_SECS: i64 = 600;
 /// A pod still loading after this long no longer holds up the next restore.
 const LOADING_TIMEOUT_SECS: i64 = 1200;
-const RESTART_ANNOTATION: &str = "vllm-restarts";
+const RESTART_ANNOTATION: &str = "inference-restarts";
+/// The engine a pod runs (`bellows` or `vllm`); pods from before it was set are vLLM.
+const ENGINE_ANNOTATION: &str = "inference-engine";
+
+/// A pod's annotation `inference-<field>`, else the pre-rename `vllm-<field>`.
+fn meta_annotation<'a>(meta: Object<'a>, field: &str) -> Option<&'a str> {
+    meta.annotation(&format!("{KEY}{field}"))
+        .or_else(|| meta.annotation(&format!("{LEGACY_KEY}{field}")))
+}
+
+/// A pod's label `inference-<field>`, else the pre-rename `vllm-<field>`.
+fn meta_label<'a>(meta: Object<'a>, field: &str) -> Option<&'a str> {
+    meta.label(&format!("{KEY}{field}"))
+        .or_else(|| meta.label(&format!("{LEGACY_KEY}{field}")))
+}
+
+/// The label a pod's service selects it by: `inference-pod-name`, or `vllm-pod-name` on a pod
+/// from before the rename (the restorer keeps a pod's labels).
+#[must_use]
+pub fn pod_name_label(pod: &Value) -> String {
+    let legacy = format!("{LEGACY_KEY}pod-name");
+    if Object(pod).label(&legacy).is_some()
+        && Object(pod).label(&format!("{KEY}pod-name")).is_none()
+    {
+        legacy
+    } else {
+        format!("{KEY}pod-name")
+    }
+}
+/// Where the bellows pod sees the HF cache (it runs as root, as the cache on the host is root's).
+const BELLOWS_HF_HOME: &str = "/root/.cache/huggingface";
 
 /// Whether a pod status is one the restorer brings back.
 #[must_use]
@@ -83,8 +123,7 @@ fn is_loading(pod: &Value) -> bool {
 /// The restart count the replacement pod carries: one more than the old pod's, unless it ran long
 /// enough to count as stable.
 fn next_restart_count(pod: &Value) -> u32 {
-    let previous = Object(pod)
-        .annotation(RESTART_ANNOTATION)
+    let previous = meta_annotation(Object(pod), "restarts")
         .and_then(|v| v.parse::<u32>().ok())
         .unwrap_or(0);
     let ran_secs = pod
@@ -106,8 +145,7 @@ fn next_restart_count(pod: &Value) -> u32 {
 }
 
 fn new_pod_port(pod: &Value) -> u16 {
-    Object(pod)
-        .label("vllm-port")
+    meta_label(Object(pod), "port")
         .and_then(|p| p.parse().ok())
         .unwrap_or(8000)
 }
@@ -142,6 +180,7 @@ pub fn restored_pod(old: &Value, restarts: u32) -> Result<Value, String> {
     let mut annotations: std::collections::BTreeMap<&str, &str> =
         Object(old).annotations().collect();
     let restarts = restarts.to_string();
+    annotations.remove("vllm-restarts");
     annotations.insert(RESTART_ANNOTATION, &restarts);
     let labels: std::collections::BTreeMap<&str, &str> = Object(old).labels().collect();
     Ok(json!({
@@ -172,17 +211,16 @@ async fn wait_gone(pods: &Api, name: &str) -> Result<(), String> {
     Err(format!("Pod {name} did not terminate in time"))
 }
 
-pub struct KubernetesVllmEngine {
+pub struct KubernetesBackend {
     client: Client,
     namespace: String,
 }
 
-impl KubernetesVllmEngine {
+impl KubernetesBackend {
     pub fn new() -> Result<Self, String> {
         let client = Client::infer().map_err(|e| format!("Failed to create kube client: {e}"))?;
 
-        let namespace = std::env::var("VLLM_K8S_NAMESPACE")
-            .ok()
+        let namespace = setting("INFERENCE_K8S_NAMESPACE", "VLLM_K8S_NAMESPACE")
             .or_else(|| {
                 // Try to detect namespace from service account if running in-cluster
                 std::fs::read_to_string("/var/run/secrets/kubernetes.io/serviceaccount/namespace")
@@ -199,7 +237,7 @@ impl KubernetesVllmEngine {
 /// Pod `status.reason` values that mean the pod was cut off rather than crashed.
 const INTERRUPTED_REASONS: [&str; 3] = ["Shutdown", "Terminated", "UnexpectedAdmissionError"];
 
-/// What the pod is doing, in the words the UI uses. Pod phase flips to Running before vLLM finishes
+/// What the pod is doing, in the words the UI uses. Pod phase flips to Running before the server finishes
 /// loading - the Ready condition (the `/health` readiness probe) is what says it is serving.
 ///
 /// `completed` (phase `Succeeded`) and `interrupted` (`Failed` because the node shut down or the
@@ -237,48 +275,46 @@ pub fn pod_status(pod: &Value) -> &str {
     }
 }
 
-/// An annotation's value, unless it is absent or empty.
-fn annotation(pod: &Value, key: &str) -> Option<String> {
-    Object(pod)
-        .annotation(key)
+/// An annotation's value (`inference-<field>`, else `vllm-<field>`), unless it is absent or empty.
+fn annotation(pod: &Value, field: &str) -> Option<String> {
+    meta_annotation(Object(pod), field)
         .filter(|v| !v.is_empty())
         .map(str::to_string)
 }
 
 /// The instance a managed pod stands for, read back from its labels and annotations.
-fn instance_from_pod(pod: &Value) -> VllmInstance {
+fn instance_from_pod(pod: &Value) -> Instance {
     let meta = Object(pod);
     let name = meta.name().unwrap_or_default().to_string();
     let namespace = meta.namespace().unwrap_or("default").to_string();
 
-    let model = meta
-        .annotation("vllm-model")
+    let model = meta_annotation(meta, "model")
         .map(str::to_string)
-        .or_else(|| meta.label("vllm-model").map(|m| m.replace("--", "/")))
+        .or_else(|| meta_label(meta, "model").map(|m| m.replace("--", "/")))
         .unwrap_or_default();
-    let port = meta
-        .label("vllm-port")
+    let port = meta_label(meta, "port")
         .and_then(|p| p.parse::<u16>().ok())
         .unwrap_or(8000);
-    let parsed = |key: &str| meta.annotation(key);
-    let flag = |key: &str| meta.annotation(key) == Some("true");
+    let parsed = |field: &str| meta_annotation(meta, field);
+    let flag = |field: &str| meta_annotation(meta, field) == Some("true");
 
-    VllmInstance {
+    Instance {
         id: format!("pod:{namespace}:{name}"),
         host: format!("{name}.{namespace}.svc.cluster.local"),
         namespace,
         model,
         port,
-        quantization: annotation(pod, "vllm-quantization"),
-        dtype: annotation(pod, "vllm-dtype"),
-        limit_mm_per_prompt: annotation(pod, "vllm-limit-mm-per-prompt"),
-        max_model_len: parsed("vllm-max-model-len").and_then(|v| v.parse::<u32>().ok()),
-        gpu_memory_utilization: parsed("vllm-gpu-memory-utilization")
+        quantization: annotation(pod, "quantization"),
+        dtype: annotation(pod, "dtype"),
+        limit_mm_per_prompt: annotation(pod, "limit-mm-per-prompt"),
+        max_model_len: parsed("max-model-len").and_then(|v| v.parse::<u32>().ok()),
+        gpu_memory_utilization: parsed("gpu-memory-utilization")
             .and_then(|v| v.parse::<f32>().ok()),
-        enable_prefix_caching: flag("vllm-enable-prefix-caching"),
-        enable_tool_calling: flag("vllm-enable-tool-calling"),
-        task: annotation(pod, "vllm-task"),
-        device: annotation(pod, "vllm-device"),
+        enable_prefix_caching: flag("enable-prefix-caching"),
+        enable_tool_calling: flag("enable-tool-calling"),
+        task: annotation(pod, "task"),
+        device: annotation(pod, "device"),
+        engine: Some(annotation(pod, "engine").unwrap_or_else(|| Engine::Vllm.name().to_string())),
         started_at: meta.creation_timestamp().unwrap_or_else(Time::now),
         status: pod_status(pod).to_string(),
         log_path: None, // K8s logs are accessed differently
@@ -504,6 +540,88 @@ fn launch_image(cpu: bool, is_amd: bool) -> String {
     })
 }
 
+/// The bellows image: `BELLOWS_IMAGE` (there is no public default to fall back to).
+///
+/// # Errors
+/// When it is not set.
+fn bellows_image() -> Result<String, String> {
+    std::env::var("BELLOWS_IMAGE")
+        .ok()
+        .filter(|i| !i.trim().is_empty())
+        .ok_or_else(|| {
+            "BELLOWS_IMAGE is not set: switchboard has no bellows image to launch".to_string()
+        })
+}
+
+/// What a bellows pod mounts: the render nodes, the HF cache and every model root read-only. No
+/// `/dev/kfd`, venv or `ROCm`: bellows is one binary on Vulkan.
+fn bellows_mounts() -> Mounts {
+    let mut mounts = Mounts {
+        volume_mounts: Vec::new(),
+        volumes: Vec::new(),
+    };
+    mounts.host_path("dri", "/dev/dri", "/dev/dri", "Directory");
+    let hf_cache_path = env_or("HF_CACHE_PATH", "/mnt/dev/huggingface/cache");
+    mounts.read_only_dir("hf-cache", BELLOWS_HF_HOME, &hf_cache_path, "Directory");
+    let hf_roots = env_or("HF_ROOTS", "/mnt/dev/huggingface/hub");
+    let gguf_roots = env_or("GGUF_ROOTS", "/mnt/dev/quantized");
+    let all_roots = hf_roots
+        .split(':')
+        .chain(gguf_roots.split(':'))
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.trim().to_string())
+        .collect::<std::collections::BTreeSet<_>>();
+    for (i, root) in all_roots.into_iter().enumerate() {
+        mounts.read_only_dir(
+            &format!("model-root-{i}"),
+            &root,
+            &root,
+            "DirectoryOrCreate",
+        );
+    }
+    mounts
+}
+
+/// The bellows container: `bellows serve` with the same arguments vLLM gets (bellows reads
+/// `vllm serve`'s flags).
+///
+/// Privileged because the cluster hands out `/dev/dri` as a `hostPath`, which the device cgroup
+/// refuses to open otherwise (`VkResult -3`); root because the HF cache on the host is root's.
+fn bellows_container(
+    req: &LaunchRequest,
+    image: &str,
+    gpu_resource_key: &str,
+    volume_mounts: &[quench_serde::Value],
+) -> quench_serde::Value {
+    let key = gpu_resource_key.trim();
+    let resources = if !key.is_empty() && key.to_lowercase() != "none" {
+        json!({ "limits": { key: "1" } })
+    } else {
+        json!({})
+    };
+    let mut args = vec!["serve".to_string()];
+    args.extend(launch_args(req, false));
+    json!({
+        "name": CONTAINER,
+        "image": image,
+        "imagePullPolicy": "IfNotPresent",
+        "command": ["bellows"],
+        "args": args,
+        "ports": [{ "containerPort": req.port, "name": "http" }],
+        "resources": resources,
+        "env": [hf_offline_env(), { "name": "HF_HOME", "value": BELLOWS_HF_HOME }],
+        "volumeMounts": volume_mounts,
+        // bellows serves /health once the model is loaded.
+        "readinessProbe": {
+            "httpGet": { "path": "/health", "port": req.port },
+            "initialDelaySeconds": 5,
+            "periodSeconds": 5,
+            "timeoutSeconds": 3
+        },
+        "securityContext": { "privileged": true, "runAsUser": 0 }
+    })
+}
+
 /// The pod's single container.
 fn container_manifest(
     req: &LaunchRequest,
@@ -522,7 +640,7 @@ fn container_manifest(
     };
 
     let mut container = json!({
-        "name": "vllm",
+        "name": CONTAINER,
         "image": launch_image(cpu, is_amd),
         "imagePullPolicy": "Always",
         "args": launch_args(req, cpu),
@@ -535,7 +653,7 @@ fn container_manifest(
         "resources": resources,
         "env": launch_env(cpu, is_amd),
         "volumeMounts": volume_mounts,
-        // vLLM serves /health once the model is loaded; until then
+        // The server serves /health once the model is loaded; until then
         // the pod stays NotReady so list_instances reports "starting".
         "readinessProbe": {
             "httpGet": {
@@ -569,6 +687,7 @@ fn container_manifest(
 /// The pod for a launch; its annotations are what `instance_from_pod` reads back.
 fn pod_manifest(
     req: &LaunchRequest,
+    engine: Engine,
     pod_name: &str,
     container: &quench_serde::Value,
     volumes: &[quench_serde::Value],
@@ -579,27 +698,29 @@ fn pod_manifest(
         "metadata": {
             "name": pod_name,
             "labels": {
-                "app": "vllm",
+                "app": APP,
                 "app.kubernetes.io/managed-by": "switchboard",
-                "vllm-model": req.model.replace('/', "--"), // Labels have restrictions
-                "vllm-port": req.port.to_string(),
-                "vllm-pod-name": pod_name,
+                "inference-model": req.model.replace('/', "--"), // Labels have restrictions
+                "inference-port": req.port.to_string(),
+                "inference-pod-name": pod_name,
             },
             "annotations": {
-                "vllm-model": req.model.clone(),
-                "vllm-quantization": req.quantization.as_deref().unwrap_or(""),
-                "vllm-dtype": req.dtype.as_deref().unwrap_or(""),
-                "vllm-limit-mm-per-prompt": req.limit_mm_per_prompt.as_deref().unwrap_or(""),
-                "vllm-max-model-len": req.max_model_len.map(|v| v.to_string()).unwrap_or_default(),
-                "vllm-gpu-memory-utilization": req.gpu_memory_utilization.map(|v| v.to_string()).unwrap_or_default(),
-                "vllm-enable-prefix-caching": req.enable_prefix_caching.to_string(),
-                "vllm-enable-tool-calling": req.enable_tool_calling.to_string(),
-                "vllm-task": req.task.as_deref().unwrap_or(""),
-                "vllm-device": req.device.as_deref().unwrap_or(""),
+                "inference-model": req.model.clone(),
+                "inference-quantization": req.quantization.as_deref().unwrap_or(""),
+                "inference-dtype": req.dtype.as_deref().unwrap_or(""),
+                "inference-limit-mm-per-prompt": req.limit_mm_per_prompt.as_deref().unwrap_or(""),
+                "inference-max-model-len": req.max_model_len.map(|v| v.to_string()).unwrap_or_default(),
+                "inference-gpu-memory-utilization": req.gpu_memory_utilization.map(|v| v.to_string()).unwrap_or_default(),
+                "inference-enable-prefix-caching": req.enable_prefix_caching.to_string(),
+                "inference-enable-tool-calling": req.enable_tool_calling.to_string(),
+                "inference-task": req.task.as_deref().unwrap_or(""),
+                "inference-device": req.device.as_deref().unwrap_or(""),
+                ENGINE_ANNOTATION: engine.name(),
             }
         },
         "spec": {
-            "hostIPC": true,
+            // vLLM's workers share memory through /dev/shm; bellows is one process.
+            "hostIPC": engine == Engine::Vllm,
             "containers": [container],
             "volumes": volumes,
             "restartPolicy": "Never"
@@ -608,14 +729,19 @@ fn pod_manifest(
 }
 
 /// A `ClusterIP` service for internal access, owned by the pod so it goes when the pod does.
-fn service_manifest(pod_name: &str, pod_uid: &str, port: u16) -> quench_serde::Value {
+fn service_manifest(
+    pod_name: &str,
+    pod_uid: &str,
+    port: u16,
+    selector_label: &str,
+) -> quench_serde::Value {
     json!({
         "apiVersion": "v1",
         "kind": "Service",
         "metadata": {
             "name": pod_name,
             "labels": {
-                "app": "vllm",
+                "app": APP,
                 "app.kubernetes.io/managed-by": "switchboard",
             },
             "ownerReferences": [
@@ -631,7 +757,7 @@ fn service_manifest(pod_name: &str, pod_uid: &str, port: u16) -> quench_serde::V
         },
         "spec": {
             "selector": {
-                "vllm-pod-name": pod_name
+                selector_label: pod_name
             },
             "ports": [
                 {
@@ -659,7 +785,7 @@ fn parse_instance_id(id: &str, default_namespace: &str) -> Result<(String, Strin
         .ok_or_else(|| format!("Invalid instance id for kubernetes: {id}"))
 }
 
-impl KubernetesVllmEngine {
+impl KubernetesBackend {
     fn pods(&self, namespace: &str) -> Api {
         self.client.namespaced(&ApiResource::pod(), namespace)
     }
@@ -670,8 +796,8 @@ impl KubernetesVllmEngine {
 }
 
 #[async_trait]
-impl VllmEngine for KubernetesVllmEngine {
-    async fn list_instances(&self) -> Result<Vec<VllmInstance>, String> {
+impl InstanceBackend for KubernetesBackend {
+    async fn list_instances(&self) -> Result<Vec<Instance>, String> {
         let pods = self.client.api(&ApiResource::pod());
         let lp = ListParams::default().labels(MANAGED_SELECTOR);
         let pod_list = pods
@@ -682,39 +808,65 @@ impl VllmEngine for KubernetesVllmEngine {
         Ok(pod_list.items.iter().map(instance_from_pod).collect())
     }
 
-    async fn launch_instance(&self, req: LaunchRequest) -> Result<VllmInstance, String> {
+    async fn launch_instance(&self, req: LaunchRequest) -> Result<Instance, String> {
         let namespace = req.namespace.as_deref().unwrap_or(&self.namespace);
         let pods = self.pods(namespace);
 
-        let gpu_resource_key = env_or("VLLM_K8S_GPU_RESOURCE", "amd.com/gpu");
+        let gpu_resource_key = setting("INFERENCE_K8S_GPU_RESOURCE", "VLLM_K8S_GPU_RESOURCE")
+            .unwrap_or_else(|| "amd.com/gpu".to_string());
         let is_amd = gpu_resource_key.to_lowercase().contains("amd")
             || gpu_resource_key.to_lowercase() == "none";
 
         // CPU launches run a dedicated image that ships its own vLLM + entrypoint;
         // GPU launches run vLLM from a host-mounted venv (the `is_amd` path).
         let cpu = is_cpu_device(req.device.as_deref());
+        let engine = Engine::for_launch(&req)?;
 
-        let pod_name = vllm_pod_name(&req.model, req.port);
-        let Mounts {
-            volume_mounts,
-            volumes,
-        } = launch_mounts(cpu, is_amd);
-        let container = container_manifest(&req, cpu, is_amd, &gpu_resource_key, &volume_mounts);
+        let pod_name = pod_name(engine, &req.model, req.port);
+        let (container, volumes) = match engine {
+            Engine::Bellows => {
+                let image = bellows_image()?;
+                let Mounts {
+                    volume_mounts,
+                    volumes,
+                } = bellows_mounts();
+                (
+                    bellows_container(&req, &image, &gpu_resource_key, &volume_mounts),
+                    volumes,
+                )
+            }
+            Engine::Vllm => {
+                let Mounts {
+                    volume_mounts,
+                    volumes,
+                } = launch_mounts(cpu, is_amd);
+                (
+                    container_manifest(&req, cpu, is_amd, &gpu_resource_key, &volume_mounts),
+                    volumes,
+                )
+            }
+        };
 
         let pp = PostParams::default();
         let pod = pods
-            .create(&pod_manifest(&req, &pod_name, &container, &volumes), &pp)
+            .create(
+                &pod_manifest(&req, engine, &pod_name, &container, &volumes),
+                &pp,
+            )
             .await
             .map_err(|e| format!("Failed to create pod in namespace {namespace}: {e}"))?;
 
         let pod_uid = Object(&pod).uid().unwrap_or_default();
         self.services(namespace)
-            .create(&service_manifest(&pod_name, pod_uid, req.port), &pp)
+            .create(
+                &service_manifest(&pod_name, pod_uid, req.port, &format!("{KEY}pod-name")),
+                &pp,
+            )
             .await
             .map_err(|e| format!("Failed to create service in namespace {namespace}: {e}"))?;
 
         let name = Object(&pod).name().unwrap_or_default();
-        Ok(VllmInstance {
+        Ok(Instance {
             id: format!("pod:{namespace}:{name}"),
             namespace: namespace.to_string(),
             model: req.model.clone(),
@@ -729,6 +881,7 @@ impl VllmEngine for KubernetesVllmEngine {
             enable_tool_calling: req.enable_tool_calling,
             task: req.task.clone(),
             device: req.device.clone(),
+            engine: Some(engine.name().to_string()),
             started_at: Time::now(),
             status: "starting".to_string(),
             log_path: None,
@@ -760,7 +913,7 @@ impl VllmEngine for KubernetesVllmEngine {
         if restarts > MAX_RESTORES {
             // Leave it visible as `completed` rather than looping on a model that never stays up.
             quench_log::error!(
-                "vLLM restorer: {namespace}/{name} keeps stopping; giving up after {MAX_RESTORES} restarts"
+                "restorer: {namespace}/{name} keeps stopping; giving up after {MAX_RESTORES} restarts"
             );
             return Ok(None);
         }
@@ -781,7 +934,7 @@ impl VllmEngine for KubernetesVllmEngine {
             .await
             .map_err(|e| format!("Failed to recreate pod {name}: {e}"))?;
         let uid = Object(&created).uid().unwrap_or_default();
-        let svc = service_manifest(&name, uid, port);
+        let svc = service_manifest(&name, uid, port, &pod_name_label(old));
         // The old service may still be terminating; retry briefly rather than leave the pod unreachable.
         for _ in 0..10 {
             match services.create(&svc, &PostParams::default()).await {
@@ -808,8 +961,8 @@ impl VllmEngine for KubernetesVllmEngine {
     }
 }
 
-impl std::fmt::Debug for KubernetesVllmEngine {
+impl std::fmt::Debug for KubernetesBackend {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("KubernetesVllmEngine { .. }")
+        formatter.write_str("KubernetesBackend { .. }")
     }
 }

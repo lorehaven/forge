@@ -138,7 +138,7 @@ fn instance_json(id: &str, model: &str, status: &str) -> quench_serde::Value {
 }
 
 /// Points `SWITCHBOARD_URL`/`GATEHOUSE_URL` at a fresh mock server and mocks
-/// the token exchange; callers add whatever `/api/v1/vllm/instances` mocks
+/// the token exchange; callers add whatever `/api/v1/inference/instances` mocks
 /// they need beyond that. The server is leaked deliberately - it must
 /// outlive every request the client (constructed after this returns) makes
 /// during the test.
@@ -197,7 +197,7 @@ async fn monitor_default_models_launches_the_next_missing_model() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (sb, server) = switchboard().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(&(quench_serde::json!([]))),
             "application/json",
@@ -205,7 +205,7 @@ async fn monitor_default_models_launches_the_next_missing_model() {
         .mount(server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(&(instance_json("new-inst", "chat", "starting"))),
             "application/json",
@@ -229,7 +229,7 @@ async fn monitor_default_models_clears_attempts_once_a_model_is_running() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (sb, server) = switchboard().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
                 &(quench_serde::json!([instance_json("i1", "chat", "running")])),
@@ -256,7 +256,7 @@ async fn request_model_launch_records_the_launched_instance() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (sb, server) = switchboard().await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(&(instance_json("launched-1", "chat", "starting"))),
             "application/json",
@@ -279,7 +279,7 @@ async fn request_model_launch_does_not_panic_when_the_launch_request_fails() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (sb, server) = switchboard().await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(500))
         .mount(server)
         .await;
@@ -332,7 +332,7 @@ async fn shutdown_stops_an_instance_this_process_launched() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (sb, server) = switchboard().await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(&(instance_json("mine-1", "chat", "starting"))),
             "application/json",
@@ -345,7 +345,7 @@ async fn shutdown_stops_an_instance_this_process_launched() {
     request_model_launch(&sb, &m, &launched).await;
 
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
                 &(quench_serde::json!([instance_json("mine-1", "chat", "running")])),
@@ -355,7 +355,7 @@ async fn shutdown_stops_an_instance_this_process_launched() {
         .mount(server)
         .await;
     Mock::given(method("DELETE"))
-        .and(path("/api/v1/vllm/instances/mine-1"))
+        .and(path("/api/v1/inference/instances/mine-1"))
         .respond_with(ResponseTemplate::new(200))
         .mount(server)
         .await;
@@ -380,7 +380,7 @@ async fn shutdown_does_not_stop_an_instance_it_never_launched() {
     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
 
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
                 &(quench_serde::json!([instance_json("not-mine", "chat", "running")])),

@@ -6,21 +6,21 @@ use quench_core::async_trait;
 use quench_http::http::StatusCode;
 use quench_http::prelude::{Inject, Path};
 use std::sync::Arc;
+use switchboard_service::routers::instances::backend::InstanceBackend;
+use switchboard_service::routers::instances::stop::stop_instance;
+use switchboard_service::routers::instances::types::{Instance, LaunchRequest};
 use switchboard_service::routers::models::mod_impl::OptionalClaims;
-use switchboard_service::routers::vllm::engine::VllmEngine;
-use switchboard_service::routers::vllm::stop::stop_instance;
-use switchboard_service::routers::vllm::types::{LaunchRequest, VllmInstance};
 
 struct StubEngine {
     stop_result: Result<(), String>,
 }
 
 #[async_trait]
-impl VllmEngine for StubEngine {
-    async fn list_instances(&self) -> Result<Vec<VllmInstance>, String> {
+impl InstanceBackend for StubEngine {
+    async fn list_instances(&self) -> Result<Vec<Instance>, String> {
         unimplemented!()
     }
-    async fn launch_instance(&self, _req: LaunchRequest) -> Result<VllmInstance, String> {
+    async fn launch_instance(&self, _req: LaunchRequest) -> Result<Instance, String> {
         unimplemented!()
     }
     async fn stop_instance(&self, _id: String) -> Result<(), String> {
@@ -28,8 +28,8 @@ impl VllmEngine for StubEngine {
     }
 }
 
-fn engine(stop_result: Result<(), String>) -> Inject<Arc<dyn VllmEngine>> {
-    let engine: Arc<dyn VllmEngine> = Arc::new(StubEngine { stop_result });
+fn engine(stop_result: Result<(), String>) -> Inject<Arc<dyn InstanceBackend>> {
+    let engine: Arc<dyn InstanceBackend> = Arc::new(StubEngine { stop_result });
     Inject(Arc::new(engine))
 }
 

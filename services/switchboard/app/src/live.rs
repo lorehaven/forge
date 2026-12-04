@@ -1,7 +1,7 @@
 //! The app against a host.
 //!
 //! It asks for the data and for every change (`Request`) and is told what came (`Msg`). The host does the talking to
-//! the service; the app owns the routes (`{base}/ui/home`, `{base}/ui/models/dashboard`, `{base}/ui/vllm/manage`), the
+//! the service; the app owns the routes (`{base}/ui/home`, `{base}/ui/models/dashboard`, `{base}/ui/inference`), the
 //! polling, the sidebar and the language.
 
 use std::cell::{Cell, RefCell};
@@ -310,7 +310,7 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
             screens::models(&env, &state)
         }
     };
-    let vllm = {
+    let inference = {
         let (env, state) = (env.clone(), state.clone());
         move |_: &RouteContext| -> View {
             state.notice.set(None);
@@ -326,7 +326,7 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
                 INSTANCES_EVERY_MS,
                 Rc::new(move || instances_again(Request::Instances)),
             );
-            screens::vllm(&env, &state)
+            screens::inference(&env, &state)
         }
     };
     let pages = Routes::new()
@@ -336,8 +336,11 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
         .route(&format!("{base}/ui/"), home)
         .route(&format!("{base}/ui/models/dashboard"), models.clone())
         .route(&format!("{base}/ui/models/dashboard/"), models)
-        .route(&format!("{base}/ui/vllm/manage"), vllm.clone())
-        .route(&format!("{base}/ui/vllm/manage/"), vllm)
+        .route(&format!("{base}/ui/inference"), inference.clone())
+        .route(&format!("{base}/ui/inference/"), inference.clone())
+        // The page's path before the rename, for bookmarks.
+        .route(&format!("{base}/ui/vllm/manage"), inference.clone())
+        .route(&format!("{base}/ui/vllm/manage/"), inference)
         .not_found({
             let env = env.clone();
             move |_| screens::not_found(&env)

@@ -21,6 +21,6 @@ Schema `switchboard`, owned by the foundry module `switchboard` 0.2.0 (requires 
 | `data` | JSONB NOT NULL | the serialised `Model` (see [API](api.md)) |
 | `updated_at` | TIMESTAMPTZ NOT NULL | |
 
-The service accesses them through `quench-db` repositories (`switchboard.vllm_architectures`, `switchboard.model_cache` are hard-coded table names). Instances are not stored: native instances are derived from `/proc`, Kubernetes ones from the cluster. Redis holds only realm sessions. Files: the native vLLM logs under `VLLM_LOG_DIR`.
+The service accesses them through `quench-db` repositories (`switchboard.vllm_architectures`, `switchboard.model_cache` are hard-coded table names). Instances are not stored: native instances are derived from `/proc`, Kubernetes ones from the cluster. Redis holds only realm sessions. Files: the native launch logs under `INFERENCE_LOG_DIR`.
 
 The service crate's own `service/migrations/` directory (00001 to 00003: users, model cache, auth sessions) is a leftover from before foundry; the service does not run it and the catalog does not contain its `users` and `sessions` tables.

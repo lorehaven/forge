@@ -60,7 +60,7 @@ const INSTANCE: &str = r#"{"id":"vllm-1","namespace":"native","model":"llama","h
 fn paths_and_bases() {
     assert_eq!(segment("vllm 1/x"), "vllm%201%2Fx");
     assert_eq!(base_of("/switchboard/ui/home"), "/switchboard");
-    assert_eq!(base_of("/ui/vllm/manage"), "");
+    assert_eq!(base_of("/ui/inference"), "");
     assert_eq!(base_of("/switchboard/ui"), "/switchboard");
 }
 
@@ -69,13 +69,16 @@ fn startup_reads_the_capabilities() {
     let (client, seen, _) = stand_in(|_| {
         (
             200,
-            r#"{"models_dashboard":true,"vllm_management":true,"can_launch":false,"can_stop":false,"can_delete_model":true,"namespace":"native"}"#.into(),
+            r#"{"models_dashboard":true,"inference_management":true,"can_launch":false,"can_stop":false,"can_delete_model":true,"namespace":"native"}"#.into(),
         )
     });
     let msgs = block_on(client.execute(Request::Startup));
     assert_eq!(
         seen.borrow().as_slice(),
-        [("GET".to_string(), "/api/v1/vllm/capabilities".to_string())]
+        [(
+            "GET".to_string(),
+            "/api/v1/inference/capabilities".to_string()
+        )]
     );
     let [Msg::Capabilities(caps)] = msgs.as_slice() else {
         panic!("{msgs:?}");
@@ -103,7 +106,7 @@ fn the_gpu_and_the_instances_are_plain_reads() {
         seen.borrow().as_slice(),
         [
             ("GET".to_string(), "/api/v1/gpu/status".to_string()),
-            ("GET".to_string(), "/api/v1/vllm/instances".to_string())
+            ("GET".to_string(), "/api/v1/inference/instances".to_string())
         ]
     );
 }
@@ -187,7 +190,10 @@ fn launching_posts_the_body_and_stopping_deletes_the_instance() {
     assert_eq!(msgs, vec![Msg::Launched]);
     assert_eq!(
         seen.borrow()[0],
-        ("POST".to_string(), "/api/v1/vllm/instances".to_string())
+        (
+            "POST".to_string(),
+            "/api/v1/inference/instances".to_string()
+        )
     );
     let sent = bodies.borrow()[0].clone().unwrap();
     for part in [
@@ -208,7 +214,7 @@ fn launching_posts_the_body_and_stopping_deletes_the_instance() {
         seen.borrow()[0],
         (
             "DELETE".to_string(),
-            "/api/v1/vllm/instances/vllm%201".to_string()
+            "/api/v1/inference/instances/vllm%201".to_string()
         )
     );
 }
@@ -231,10 +237,10 @@ fn the_failures_become_messages() {
     assert!(matches!(msgs.as_slice(), [Msg::Failed(t)] if t.contains("500")));
 
     // A refused change keeps the service's text; an error it did not explain is its status.
-    let (client, _, _) = stand_in(|_| (500, "api_error_vllm_stop_failed".into()));
+    let (client, _, _) = stand_in(|_| (500, "api_error_instance_stop_failed".into()));
     assert_eq!(
         block_on(client.execute(Request::Stop("x".into()))),
-        vec![Msg::Rejected("api_error_vllm_stop_failed".into())]
+        vec![Msg::Rejected("api_error_instance_stop_failed".into())]
     );
     let (client, _, _) = stand_in(|_| (502, "<html>bad gateway</html>".into()));
     let msgs = block_on(client.execute(Request::Stop("x".into())));

@@ -115,7 +115,7 @@ The estate is declared in the sibling repository `homecloud` as `riveter` overla
 
 | Path | Content |
 |---|---|
-| `rivet.toml` | `[package]` name `forge`, version, and `[[deployment]] inference` (sage and switchboard, plus vLLM pods selected by label `app=vllm,app.kubernetes.io/managed-by=switchboard`) |
+| `rivet.toml` | `[package]` name `forge`, version, and `[[deployment]] inference` (sage and switchboard, plus vLLM pods selected by label `app.kubernetes.io/managed-by=switchboard`) |
 | `overlay.yaml` | `env: forge`, `namespace_name: forge`, `host: ennor.ddns.net`, and the `resources:` list of `{% include %}`s in dependency order |
 | `values.yaml` | non-secret `${VAR}`s (for example `ACCESS_TOKEN_TTL_SECS: "900"`, `REFRESH_TOKEN_TTL_SECS: "2592000"`, `FOUNDRY_INSTALL`, every `*_UI_URL`, `GANTRY_RUNNER_IMAGE`) |
 | `secrets.yaml` | `NAME: ENC[age,...]` lines, encrypted with age; names readable, values not |

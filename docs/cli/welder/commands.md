@@ -30,7 +30,7 @@ The start-up sequence (`run::run`):
 8. **Build agents** for the backend (`[welder] Building agents...`):
    * `ollama`: one client per agent against `http://<ollama_url>` (`/api/chat`), no model management.
    * `vllm`: every agent needs a model entry with `url` (see [Configuration](configuration.md#workflow-toml)). Welder prints `Found N vLLM instance(s)` and one line per instance, then starts one `vllm serve` per distinct `(model, url)` and waits for each to answer, up to `[vllm] timeout_seconds` (default 300); then `✓ Model manager ready`.
-   * `switchboard`: logs in to Gatehouse (`POST {GATEHOUSE_URL}/api/v1/auth/login`), lists switchboard instances (`GET /api/v1/vllm/instances`), launches missing ones (`POST /api/v1/vllm/instances`) and waits for each to be running, up to `[switchboard] timeout_seconds` (default 300). Prints `Resolving N model(s) via switchboard` and `✓ Switchboard model(s) ready`.
+   * `switchboard`: logs in to Gatehouse (`POST {GATEHOUSE_URL}/api/v1/auth/login`), lists switchboard instances (`GET /api/v1/inference/instances`), launches missing ones (`POST /api/v1/inference/instances`) and waits for each to be running, up to `[switchboard] timeout_seconds` (default 300). Prints `Resolving N model(s) via switchboard` and `✓ Switchboard model(s) ready`.
 9. `[welder] ✓ N agent(s) ready`, a `[welder]   - <agent>` line per agent (hash-map order, not sorted), `[welder] Starting REPL...`.
 10. The [prompt loop](repl.md).
 

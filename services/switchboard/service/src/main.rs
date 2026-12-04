@@ -29,9 +29,9 @@ async fn main() -> std::io::Result<()> {
 
     init_model_store(db_wrapper.db.clone()).await;
 
-    let vllm_engine = routers::vllm::init_engine();
-    routers::vllm::spawn_reaper(vllm_engine.clone());
-    routers::vllm::spawn_restorer(vllm_engine.clone());
+    let backend = routers::instances::init_backend();
+    routers::instances::spawn_reaper(backend.clone());
+    routers::instances::spawn_restorer(backend.clone());
 
     let health_state = HealthState::live();
     let gatehouse_health_url = gatehouse_health_url();
@@ -52,7 +52,7 @@ async fn main() -> std::io::Result<()> {
         .provide(sso_config)
         .provide_arc(user_db)
         .provide_arc(session_db)
-        .provide(vllm_engine)
+        .provide(backend)
         .build()
         .await
         .unwrap_or_else(|e| panic!("dependency graph failed to resolve: {e}"));
@@ -60,13 +60,13 @@ async fn main() -> std::io::Result<()> {
 
     routers::gpu::register_routes();
     routers::models::register_routes();
-    routers::vllm::register_routes();
+    routers::instances::register_routes();
     routers::ui::register_routes();
 
     let app = quench_starter::http::discover_and_mount(base_path.clone());
     let app = routers::models::wrap_auth(app, jwt_config.clone(), &base_path);
     let app = routers::gpu::wrap_auth(app, jwt_config.clone(), &base_path);
-    let app = routers::vllm::wrap_auth(app, jwt_config, &base_path);
+    let app = routers::instances::wrap_auth(app, jwt_config, &base_path);
     let app = wrap(app, SecurityHeaders);
 
     serve_app("switchboard-service", app, container).await

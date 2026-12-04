@@ -5,7 +5,7 @@ grand_parent: Services
 nav_order: 8
 ---
 
-An instance is one vLLM server, described by the `VllmInstance` object (see [API](api.md)).
+An instance is one model server (bellows or vLLM, its `engine`), described by the `Instance` object (see [API](api.md)).
 
 ## Ids and namespaces
 
@@ -15,7 +15,7 @@ An instance is one vLLM server, described by the `VllmInstance` object (see [API
 | kubernetes | `pod:<namespace>:<pod name>` | the pod's namespace | `<pod>.<namespace>.svc.cluster.local` | none |
 | mock | `mock-<epoch millis>` | request namespace or `default` | request host | none |
 
-The namespace reported by `GET /api/v1/vllm/capabilities` is the one the launch form pre-fills: `native`, `mock`, or the Kubernetes namespace.
+The namespace reported by `GET /api/v1/inference/capabilities` is the one the launch form pre-fills: `native`, `mock`, or the Kubernetes namespace.
 
 ## Status values
 
@@ -29,6 +29,6 @@ The namespace reported by `GET /api/v1/vllm/capabilities` is the one the launch 
 | `Failed` | | phase `Failed` for any other reason (raw phase text; the reaper removes it) | |
 | other | | any other phase text as is; `unknown` without a phase | |
 
-State machine (Kubernetes): `starting` to `running` when Ready; `running` to `completed` or `interrupted` after a reboot, then the restorer recreates the pod (back to `starting`, at most 5 times in a row); a crash goes to `Failed` and is removed by the reaper; a stop goes to `terminating` and then the pod disappears. The native engine has `starting`, `running`, `terminating` and then no entry. A native launch that dies within 1.2 s is reported as an error and never listed.
+State machine (Kubernetes): `starting` to `running` when Ready; `running` to `completed` or `interrupted` after a reboot, then the restorer recreates the pod (back to `starting`, at most 5 times in a row); a crash goes to `Failed` and is removed by the reaper; a stop goes to `terminating` and then the pod disappears. The native backend has `starting`, `running`, `terminating` and then no entry. A native launch that dies within 1.2 s is reported as an error and never listed.
 
 The client colours `failed`, `Failed`, `completed`, `interrupted` as failures, `starting` and `terminating` as warnings, everything else as ok; the stop button is shown unless the status is `failed` or `terminating` (so it appears for `Failed`, whose literal `failed` comparison is case-sensitive).

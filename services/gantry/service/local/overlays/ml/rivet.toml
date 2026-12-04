@@ -10,7 +10,7 @@ resources = ["deployment/sage", "deployment/switchboard"]
 conflicts_with = ["training"]
 
 [[deployment.also_stops]]
-selector = "app=vllm,app.kubernetes.io/managed-by=switchboard"
+selector = "app.kubernetes.io/managed-by=switchboard"
 
 [[deployment]]
 name = "training"

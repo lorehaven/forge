@@ -6,7 +6,7 @@ use quench_ui::i18n::{I18n, Value};
 use quench_ui::prelude::*;
 use quench_ui::reactive::untrack;
 use quench_ui::router::{Router, link};
-use switchboard_core::draft::{DEVICES, DTYPES, LAUNCH_QUANTS, SORTS, TASKS};
+use switchboard_core::draft::{DEVICES, DTYPES, ENGINES, LAUNCH_QUANTS, SORTS, TASKS};
 use switchboard_core::fit::{
     CardFit, FitTone, LaunchFit, card_fit, estimate_rows, filter_options, launch_fit,
     launch_gpu_util,
@@ -93,7 +93,7 @@ pub(crate) fn sidebar(env: &Env, state: &State, router: &Router) -> View {
                 .class("fui-nav-item")
                 .child(forge_shell::icon(match id {
                     "nav-models" => "layers",
-                    "nav-vllm" => "server",
+                    "nav-inference" => "server",
                     _ => "house",
                 }))
                 .child(span().text(env.t.t(key)));
@@ -107,8 +107,8 @@ pub(crate) fn sidebar(env: &Env, state: &State, router: &Router) -> View {
             if caps.models_dashboard {
                 nav = nav.child(item("/models/dashboard", "ui_header_models", "nav-models"));
             }
-            if caps.vllm_management {
-                nav = nav.child(item("/vllm/manage", "ui_header_vllm", "nav-vllm"));
+            if caps.inference_management {
+                nav = nav.child(item("/inference", "ui_header_inference", "nav-inference"));
             }
         }
         nav.into_view()
@@ -151,7 +151,7 @@ pub(crate) fn home(env: &Env, state: &State) -> View {
                 let Some(caps) = caps.get() else {
                     return waiting(&env);
                 };
-                if !caps.models_dashboard && !caps.vllm_management {
+                if !caps.models_dashboard && !caps.inference_management {
                     return p()
                         .attr("id", "no-services")
                         .class("fui-empty")
@@ -168,13 +168,13 @@ pub(crate) fn home(env: &Env, state: &State) -> View {
                         "ui_service_models_dashboard_desc",
                     ));
                 }
-                if caps.vllm_management {
+                if caps.inference_management {
                     cards = cards.child(tile(
                         &env,
-                        "tile-vllm",
-                        "/vllm/manage",
-                        "ui_service_vllm_management_title",
-                        "ui_service_vllm_management_desc",
+                        "tile-inference",
+                        "/inference",
+                        "ui_service_inference_management_title",
+                        "ui_service_inference_management_desc",
                     ));
                 }
                 cards.into_view()
@@ -850,10 +850,10 @@ pub(crate) fn models(env: &Env, state: &State) -> View {
     })
 }
 
-// ── vLLM ─────────────────────────────────────────────────────────────────────
+// ── Inference ─────────────────────────────────────────────────────────────────
 
 fn status_text(env: &Env, status: &str) -> String {
-    let key = format!("ui_vllm_status_{status}");
+    let key = format!("ui_inference_status_{status}");
     let text = env.t.t(&key);
     if text == key {
         status.to_string()
@@ -869,9 +869,17 @@ fn status_text(env: &Env, status: &str) -> String {
 fn instance_card(env: &Env, state: &State, i: &Instance, can_stop: bool) -> View {
     let cpu = i.is_cpu();
     let (device_text, device_key, device_class) = if cpu {
-        ("CPU", "ui_vllm_device_cpu", "badge badge-device badge-cpu")
+        (
+            "CPU",
+            "ui_inference_device_cpu",
+            "badge badge-device badge-cpu",
+        )
     } else {
-        ("GPU", "ui_vllm_device_gpu", "badge badge-device badge-gpu")
+        (
+            "GPU",
+            "ui_inference_device_gpu",
+            "badge badge-device badge-gpu",
+        )
     };
     let mut head = div()
         .class("card-header")
@@ -882,13 +890,26 @@ fn instance_card(env: &Env, state: &State, i: &Instance, can_stop: bool) -> View
                 .attr("title", format!("Running on {device_text}"))
                 .text(env.t.t(device_key)),
         );
+    if let Some(engine) = &i.engine {
+        let label = ENGINES
+            .iter()
+            .find(|(v, _)| v == engine)
+            .map_or(engine.as_str(), |(_, l)| l);
+        head = head.child(
+            span()
+                .class(format!("badge badge-engine badge-engine-{engine}"))
+                .attr("data-engine", engine.clone())
+                .attr("title", env.t.t("ui_inference_form_engine"))
+                .text(label.to_string()),
+        );
+    }
     if can_stop && i.stoppable() {
         let (stopping, id, model) = (state.stopping.clone(), i.id.clone(), i.model.clone());
         head = head.child(
             button()
                 .attr("type", "button")
-                .attr("title", env.t.t("ui_vllm_stop_tooltip"))
-                .attr("aria-label", env.t.t("ui_vllm_stop_tooltip"))
+                .attr("title", env.t.t("ui_inference_stop_tooltip"))
+                .attr("aria-label", env.t.t("ui_inference_stop_tooltip"))
                 .attr("data-stop", i.id.clone())
                 .class("sb-icon-btn card-delete")
                 .text("⏻")
@@ -916,25 +937,25 @@ fn instance_card(env: &Env, state: &State, i: &Instance, can_stop: bool) -> View
     let meta = div()
         .class("card-meta")
         .child(item(
-            "ui_vllm_meta_id",
+            "ui_inference_meta_id",
             span().class("instance-id").text(i.id.clone()),
         ))
         .child(item(
-            "ui_vllm_meta_namespace",
+            "ui_inference_meta_namespace",
             span().class("instance-namespace").text(i.namespace.clone()),
         ))
         .child(item(
-            "ui_vllm_meta_endpoint",
+            "ui_inference_meta_endpoint",
             span().class("instance-endpoint").text(i.endpoint()),
         ))
         .child(item(
-            "ui_vllm_meta_status",
+            "ui_inference_meta_status",
             span()
                 .class(format!("instance-status {tone}"))
                 .text(status_text(env, &i.status)),
         ))
         .child(item(
-            "ui_vllm_meta_started",
+            "ui_inference_meta_started",
             span().class("instance-started").text(i.started()),
         ));
     let fit_class = match i.tone() {
@@ -955,15 +976,15 @@ fn instance_card(env: &Env, state: &State, i: &Instance, can_stop: bool) -> View
             .child(span().text(value));
     };
     if let Some(dtype) = &i.dtype {
-        part("ui_vllm_form_dtype", dtype.clone());
+        part("ui_inference_form_dtype", dtype.clone());
     }
     if let Some(limit) = &i.limit_mm_per_prompt {
-        part("ui_vllm_form_limit_mm", limit.clone());
+        part("ui_inference_form_limit_mm", limit.clone());
     }
     if cpu {
-        part("ui_vllm_meta_device", "CPU".into());
+        part("ui_inference_meta_device", "CPU".into());
     } else {
-        part("ui_vllm_meta_gpu_util", i.gpu_util_text());
+        part("ui_inference_meta_gpu_util", i.gpu_util_text());
     }
     let mut diag = div().class("instance-diagnostics");
     if let Some(err) = &i.last_error {
@@ -991,7 +1012,7 @@ fn instance_card(env: &Env, state: &State, i: &Instance, can_stop: bool) -> View
 
 fn instance_key(i: &Instance, can_stop: bool) -> String {
     format!(
-        "{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{can_stop}",
+        "{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{:?}|{can_stop}",
         i.id,
         i.namespace,
         i.model,
@@ -1006,6 +1027,7 @@ fn instance_key(i: &Instance, can_stop: bool) -> String {
         i.started_at,
         i.last_error,
         i.log_path,
+        i.engine,
     )
 }
 
@@ -1022,13 +1044,13 @@ fn stop_modal(env: &Env, state: &State) -> View {
         };
         let (cancel, confirm) = (Rc::clone(&close), env.ask.clone());
         let name = if model.is_empty() {
-            env.t.t("ui_vllm_unknown_model")
+            env.t.t("ui_inference_unknown_model")
         } else {
             model
         };
         let body = div()
             .class("sb-modal-body")
-            .child(p().text(env.t.t("ui_vllm_stop_modal_text")))
+            .child(p().text(env.t.t("ui_inference_stop_modal_text")))
             .child(div().class("model-to-delete-name").text(name))
             .child(
                 div()
@@ -1046,13 +1068,13 @@ fn stop_modal(env: &Env, state: &State) -> View {
                             .attr("type", "button")
                             .attr("id", "stop-confirm")
                             .class("sb-btn sb-danger")
-                            .text(env.t.t("ui_vllm_stop_modal_confirm"))
+                            .text(env.t.t("ui_inference_stop_modal_confirm"))
                             .on_click(move || confirm(Request::Stop(id.clone()))),
                     ),
             );
         modal(
             "confirm-stop-instance-modal",
-            span().text(env.t.t("ui_vllm_stop_modal_title")),
+            span().text(env.t.t("ui_inference_stop_modal_title")),
             close,
             body,
             &env,
@@ -1219,7 +1241,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
                     let mut rows = vec![
                         option()
                             .attr("value", "")
-                            .text(env2.t.t("ui_vllm_form_select_model"))
+                            .text(env2.t.t("ui_inference_form_select_model"))
                             .into_view(),
                     ];
                     let names: Vec<String> = catalog.with(|models| {
@@ -1262,6 +1284,10 @@ fn launch_modal(env: &Env, state: &State) -> View {
             .iter()
             .map(|(v, l)| ((*v).to_string(), (*l).to_string()))
             .collect();
+        let engine_options: Vec<(String, String)> = ENGINES
+            .iter()
+            .map(|(v, l)| ((*v).to_string(), (*l).to_string()))
+            .collect();
         let gpu_util = {
             let (read, write, cpu) = (state.draft.clone(), state.clone(), state.draft.clone());
             input()
@@ -1280,7 +1306,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
             let (on, flip) = (state.draft.clone(), state.draft.clone());
             check(
                 "launch-prefix-caching",
-                env.t.t("ui_vllm_form_prefix_caching"),
+                env.t.t("ui_inference_form_prefix_caching"),
                 move || on.with(|d| d.prefix_caching),
                 move || flip.update(|d| d.prefix_caching = !d.prefix_caching),
             )
@@ -1289,7 +1315,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
             let (on, flip) = (state.draft.clone(), state.draft.clone());
             check(
                 "launch-enable-tool-calling",
-                env.t.t("ui_vllm_form_tool_calling"),
+                env.t.t("ui_inference_form_tool_calling"),
                 move || on.with(|d| d.tool_calling),
                 move || flip.update(|d| d.tool_calling = !d.tool_calling),
             )
@@ -1317,7 +1343,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
                 .attr_bool("disabled", move || {
                     enabled.launching.get() || !launch_fit_now(&enabled).launch_enabled
                 })
-                .text(env.t.t("ui_vllm_launch_confirm"))
+                .text(env.t.t("ui_inference_launch_confirm"))
                 .on_click(move || {
                     let body = state.draft.get_untracked().to_body();
                     match body {
@@ -1336,8 +1362,21 @@ fn launch_modal(env: &Env, state: &State) -> View {
             .child(field(
                 &env,
                 "launch-model",
-                "ui_vllm_form_model",
+                "ui_inference_form_model",
                 model_select,
+            ))
+            .child(field(
+                &env,
+                "launch-engine",
+                "ui_inference_form_engine",
+                picker(
+                    &state,
+                    "launch-engine",
+                    engine_options,
+                    |d| d.engine.clone(),
+                    |d, v| d.engine = v,
+                    None,
+                ),
             ))
             .child(
                 div()
@@ -1345,7 +1384,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
                     .child(field(
                         &env,
                         "launch-host",
-                        "ui_vllm_form_host",
+                        "ui_inference_form_host",
                         typed(
                             &state,
                             "launch-host",
@@ -1358,7 +1397,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
                     .child(field(
                         &env,
                         "launch-port",
-                        "ui_vllm_form_port",
+                        "ui_inference_form_port",
                         typed(
                             &state,
                             "launch-port",
@@ -1372,7 +1411,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
                         field(
                             &env,
                             "launch-namespace",
-                            "ui_vllm_form_namespace",
+                            "ui_inference_form_namespace",
                             typed(
                                 &state,
                                 "launch-namespace",
@@ -1392,7 +1431,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
                     .child(field(
                         &env,
                         "launch-quant",
-                        "ui_vllm_form_quant",
+                        "ui_inference_form_quant",
                         picker(
                             &state,
                             "launch-quant",
@@ -1405,7 +1444,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
                     .child(field(
                         &env,
                         "launch-dtype",
-                        "ui_vllm_form_dtype",
+                        "ui_inference_form_dtype",
                         picker(
                             &state,
                             "launch-dtype",
@@ -1418,7 +1457,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
                     .child(field(
                         &env,
                         "launch-device",
-                        "ui_vllm_form_device",
+                        "ui_inference_form_device",
                         picker(
                             &state,
                             "launch-device",
@@ -1431,7 +1470,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
                     .child(field(
                         &env,
                         "launch-max-len",
-                        "ui_vllm_form_max_len",
+                        "ui_inference_form_max_len",
                         typed(
                             &state,
                             "launch-max-len",
@@ -1445,7 +1484,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
                     .child(field(
                         &env,
                         "launch-limit-mm",
-                        "ui_vllm_form_limit_mm",
+                        "ui_inference_form_limit_mm",
                         typed(
                             &state,
                             "launch-limit-mm",
@@ -1463,7 +1502,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
                     .child(field(
                         &env,
                         "launch-gpu-util",
-                        "ui_vllm_form_gpu_util",
+                        "ui_inference_form_gpu_util",
                         gpu_util,
                     ))
                     .child(div().class("sb-field sb-field-check").child(prefix)),
@@ -1474,7 +1513,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
                     .child(field(
                         &env,
                         "launch-task",
-                        "ui_vllm_form_task",
+                        "ui_inference_form_task",
                         picker(
                             &state,
                             "launch-task",
@@ -1492,7 +1531,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
             .class("sb-modal-body")
             .child(
                 p().class("sb-muted")
-                    .text(env.t.t("ui_vllm_launch_modal_subtitle")),
+                    .text(env.t.t("ui_inference_launch_modal_subtitle")),
             )
             .child(form_body)
             .child(
@@ -1510,7 +1549,7 @@ fn launch_modal(env: &Env, state: &State) -> View {
             );
         modal(
             "launch-modal",
-            span().text(env.t.t("ui_vllm_launch_modal_title")),
+            span().text(env.t.t("ui_inference_launch_modal_title")),
             close,
             body,
             &env,
@@ -1519,8 +1558,8 @@ fn launch_modal(env: &Env, state: &State) -> View {
     })
 }
 
-/// The vLLM instances: the GPU, the Launch button, a card per instance, and the two windows over it.
-pub(crate) fn vllm(env: &Env, state: &State) -> View {
+/// The model-server instances: the GPU, the Launch button, a card per instance, and the two windows over it.
+pub(crate) fn inference(env: &Env, state: &State) -> View {
     let (env, state) = (env.clone(), state.clone());
     follow(&env.clone(), move || {
         let launch_button = {
@@ -1537,13 +1576,18 @@ pub(crate) fn vllm(env: &Env, state: &State) -> View {
                     .attr("type", "button")
                     .attr("id", "launch-instance-action")
                     .class("sb-btn sb-primary toolbar-action")
-                    .text(format!("+ {}", env.t.t("ui_vllm_launch_new")))
+                    .text(format!("+ {}", env.t.t("ui_inference_launch_new")))
                     .on_click(move || {
                         let namespace = state
                             .caps
                             .with_untracked(|c| c.as_ref().map(|c| c.namespace.clone()))
                             .unwrap_or_default();
-                        state.draft.set(LaunchDraft::new(&namespace));
+                        let mut draft = LaunchDraft::new(&namespace);
+                        draft.engine = state
+                            .caps
+                            .with_untracked(|c| c.as_ref().map(|c| c.default_engine.clone()))
+                            .unwrap_or_default();
+                        state.draft.set(draft);
                         state.launch_error.set(None);
                         state.launching.set(false);
                         state.launch_open.set(true);
@@ -1559,12 +1603,12 @@ pub(crate) fn vllm(env: &Env, state: &State) -> View {
                 };
                 if count == 0 {
                     return div()
-                        .attr("id", "vllm-instances-grid")
-                        .class("vllm-instances-grid sb-grid")
+                        .attr("id", "instances-grid")
+                        .class("instances-grid sb-grid")
                         .child(
                             p().attr("id", "no-instances")
                                 .class("fui-empty")
-                                .text(env.t.t("ui_vllm_no_instances")),
+                                .text(env.t.t("ui_inference_no_instances")),
                         )
                         .into_view();
                 }
@@ -1572,8 +1616,8 @@ pub(crate) fn vllm(env: &Env, state: &State) -> View {
                 let items = state.instances.clone();
                 let (env, state) = (env.clone(), state.clone());
                 div()
-                    .attr("id", "vllm-instances-grid")
-                    .class("vllm-instances-grid sb-grid")
+                    .attr("id", "instances-grid")
+                    .class("instances-grid sb-grid")
                     .child(View::keyed(
                         move || items.with(|i| i.clone().unwrap_or_default()),
                         move |i: &Instance| instance_key(i, can_stop),

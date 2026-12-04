@@ -7,7 +7,7 @@ nav_order: 4
 
 ## Run locally
 
-`foreman start switchboard` (`foreman.toml`): builds the service and the browser module, runs foundry (`--install switchboard`), waits for Gatehouse, and serves HTTPS on 7443 with `BASE_PATH=/switchboard`, using the shared development certificate (`SERVER_CERT_PATH`, `SERVER_KEY_PATH`). The engine is `native` unless `VLLM_MANAGEMENT_MODE` is set, so launching needs `vllm` on `PATH`. `foreman stop` first runs the `pre_stop` hook (60 s timeout, 3 s settle) that asks Switchboard for its instances and deletes them; foreman warns about `vllm serve` processes that outlive a stop and does not kill them. Never start vLLM for a documentation or test run; use `VLLM_MANAGEMENT_MODE=mock`. `service/run-debug.sh` runs the binary with debug logging. See [Running the estate locally](../../guides/running-locally.md).
+`foreman start switchboard` (`foreman.toml`): builds the service and the browser module, runs foundry (`--install switchboard`), waits for Gatehouse, and serves HTTPS on 7443 with `BASE_PATH=/switchboard`, using the shared development certificate (`SERVER_CERT_PATH`, `SERVER_KEY_PATH`). The engine is `native` unless `INFERENCE_MANAGEMENT_MODE` is set, so launching needs `vllm` on `PATH`. `foreman stop` first runs the `pre_stop` hook (60 s timeout, 3 s settle) that asks Switchboard for its instances and deletes them; foreman warns about `vllm serve` processes that outlive a stop and does not kill them. Never start bellows or vLLM for a documentation or test run; use `INFERENCE_MANAGEMENT_MODE=mock`. `service/run-debug.sh` runs the binary with debug logging. See [Running the estate locally](../../guides/running-locally.md).
 
 ## Cluster
 
@@ -17,7 +17,7 @@ Image `switchboard` (`.anvil/docker.toml`: `RUN_AS=999:999`, `RESOURCE_DIR=web`,
 
 | Symptom | Cause |
 |---|---|
-| Launch returns `500` text `api_error_vllm_launch_failed` | native: `vllm` missing, no free port, or the process exited within 1.2 s (the log tail is in the service log and `last_error`); kubernetes: pod or service creation refused (name exists, quota, RBAC). The reason is only in the service log. |
+| Launch returns `500` text `api_error_instance_launch_failed` | native: `vllm` missing, no free port, or the process exited within 1.2 s (the log tail is in the service log and `last_error`); kubernetes: pod or service creation refused (name exists, quota, RBAC). The reason is only in the service log. |
 | Pod stays `starting` | the readiness probe `GET /health` fails (model still loading, or crash loop with `restartPolicy: Never` gives `Failed`). |
 | Instance becomes `Failed` and vanishes | the reaper removed it within 30 s. |
 | Pods `completed` after a reboot, come back one at a time | the restorer; gives up after 5 consecutive restarts and leaves `completed`. |
@@ -29,8 +29,8 @@ Image `switchboard` (`.anvil/docker.toml`: `RUN_AS=999:999`, `RESOURCE_DIR=web`,
 
 ## Logs
 
-`quench_log`; engine messages: `Initializing vLLM management in <mode> mode`, `Enabled native tool calling for model ...`, `Launching model <m> for task <t> (...)`, `vLLM reaper: ...`, `vLLM restorer: ...`, `Registered N vLLM architectures from file: ...`, `Removing N stale models from cache.`, `Discovered or refreshed N HF models.`. vLLM's own output for native launches is in the file named by `log_path`.
+`quench_log`; backend messages: `Initializing instance management in <mode> mode`, `Enabled native tool calling for model ...`, `Launching model <m> for task <t> (...)`, `reaper: ...`, `restorer: ...`, `Registered N vLLM architectures from file: ...`, `Removing N stale models from cache.`, `Discovered or refreshed N HF models.`. vLLM's own output for native launches is in the file named by `log_path`.
 
 ## Tests
 
-Unit tests under `service/tests/unit/` (one file per module: `routers_vllm_*_tests.rs` including a mocked Kubernetes engine, `routers_models_*_tests.rs`, `routers_ui_pages_tests.rs`, `client_tests.rs`), `core/tests/unit/{fit,model,draft}_tests.rs`, `web/tests/unit.rs`, `app/tests/screens.rs`. Run `cargo test -p switchboard-core -p switchboard-app -p switchboard-web -p switchboard`.
+Unit tests under `service/tests/unit/` (one file per module: `routers_instances_*_tests.rs` including a mocked Kubernetes backend, `routers_models_*_tests.rs`, `routers_ui_pages_tests.rs`, `client_tests.rs`), `core/tests/unit/{fit,model,draft}_tests.rs`, `web/tests/unit.rs`, `app/tests/screens.rs`. Run `cargo test -p switchboard-core -p switchboard-app -p switchboard-web -p switchboard`.

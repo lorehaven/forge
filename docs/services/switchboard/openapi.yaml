@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Switchboard
-  version: 0.6.2
-  description: vLLM instance manager and model registry. Everything under /api/v1/{gpu,vllm,models} is behind the realm Auth
+  version: 0.7.0
+  description: Model-server instance manager (bellows and vLLM) and model registry. Everything under /api/v1/{gpu,vllm,models} is behind the realm Auth
     middleware (bearer or session cookie, audience switchboard); launch, stop and delete are additionally checked against
     the grants switchboard:launch, switchboard:stop and switchboard:delete-model. Error bodies are plain-text translation
     keys (api_error_*), not JSON.
@@ -15,8 +15,8 @@ servers:
 tags:
 - name: gpu
   description: GPU memory.
-- name: vllm
-  description: vLLM instances and capabilities.
+- name: inference
+  description: Model-server instances (bellows and vLLM) and capabilities.
 - name: models
   description: Model registry.
 - name: ui
@@ -48,11 +48,11 @@ paths:
                 free_gb: 30.8
         '401':
           $ref: '#/components/responses/Unauthorized'
-  /api/v1/vllm/capabilities:
+  /api/v1/inference/capabilities:
     get:
       tags:
-      - vllm
-      operationId: vllmCapabilities
+      - inference
+      operationId: inferenceCapabilities
       summary: What is switched on and what the caller may do
       description: The `can_*` fields are true when authentication is off, or when the token holds `switchboard:<action>`
         (service name from SERVICE_NAME) or a wildcard role. The caller needs no grant to ask.
@@ -65,31 +65,31 @@ paths:
                 $ref: '#/components/schemas/Capabilities'
               example:
                 models_dashboard: true
-                vllm_management: true
+                inference_management: true
                 can_launch: true
                 can_stop: true
                 can_delete_model: false
                 namespace: native
         '401':
           $ref: '#/components/responses/Unauthorized'
-  /api/v1/vllm/list:
+  /api/v1/inference/list:
     get:
       tags:
-      - vllm
+      - inference
       operationId: listInstancesCanonical
-      summary: List vLLM instances
+      summary: List instances
       description: 'No grant is checked: any identity that passes Auth may list.'
       x-permission: any authenticated identity
       responses:
         '200':
-          description: 'Instances as the active engine sees them (native: processes whose command line contains `vllm serve`,
+          description: 'Instances as the active backend sees them (native: processes whose command line contains `vllm serve` or `bellows serve`,
             plus instances being terminated; kubernetes: managed pods; mock: in-memory).'
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/VllmInstance'
+                  $ref: '#/components/schemas/Instance'
               example:
               - id: pid-48213
                 namespace: native
@@ -105,9 +105,10 @@ paths:
                 enable_tool_calling: false
                 task: null
                 device: null
+                engine: bellows
                 started_at: '2026-10-29T10:00:00.123Z'
                 status: starting
-                log_path: dist/vllm_logs/20261029T100000-...-8000-pid-48213.log
+                log_path: dist/inference_logs/20261029T100000-...-8000-pid-48213.log
                 last_error: null
         '500':
           description: The engine failed to list.
@@ -115,27 +116,27 @@ paths:
             text/plain:
               schema:
                 type: string
-              example: api_error_vllm_list_failed
+              example: api_error_instance_list_failed
         '401':
           $ref: '#/components/responses/Unauthorized'
-  /api/v1/vllm/instances:
+  /api/v1/inference/instances:
     get:
       tags:
-      - vllm
+      - inference
       operationId: listInstances
-      summary: List vLLM instances (alias of /api/v1/vllm/list)
+      summary: List instances (alias of /api/v1/inference/list)
       description: 'No grant is checked: any identity that passes Auth may list.'
       x-permission: any authenticated identity
       responses:
         '200':
-          description: 'Instances as the active engine sees them (native: processes whose command line contains `vllm serve`,
+          description: 'Instances as the active backend sees them (native: processes whose command line contains `vllm serve` or `bellows serve`,
             plus instances being terminated; kubernetes: managed pods; mock: in-memory).'
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/VllmInstance'
+                  $ref: '#/components/schemas/Instance'
               example:
               - id: pid-48213
                 namespace: native
@@ -151,9 +152,10 @@ paths:
                 enable_tool_calling: false
                 task: null
                 device: null
+                engine: bellows
                 started_at: '2026-10-29T10:00:00.123Z'
                 status: starting
-                log_path: dist/vllm_logs/20261029T100000-...-8000-pid-48213.log
+                log_path: dist/inference_logs/20261029T100000-...-8000-pid-48213.log
                 last_error: null
         '500':
           description: The engine failed to list.
@@ -161,14 +163,14 @@ paths:
             text/plain:
               schema:
                 type: string
-              example: api_error_vllm_list_failed
+              example: api_error_instance_list_failed
         '401':
           $ref: '#/components/responses/Unauthorized'
     post:
       tags:
-      - vllm
+      - inference
       operationId: launchInstance
-      summary: Launch a vLLM instance
+      summary: Launch an instance
       description: 'The engine error text is logged, not returned. Native: the first free port at or above `port` is used
         (so the reported `port` can differ); Kubernetes: `host` in the request is ignored, the container binds 0.0.0.0 and
         the reported host is `<pod>.<namespace>.svc.cluster.local`. See launching.md.'
@@ -193,7 +195,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VllmInstance'
+                $ref: '#/components/schemas/Instance'
               example:
                 id: pid-48213
                 namespace: native
@@ -209,12 +211,14 @@ paths:
                 enable_tool_calling: false
                 task: null
                 device: null
+                engine: bellows
                 started_at: '2026-10-29T10:00:00.123Z'
                 status: starting
-                log_path: dist/vllm_logs/20261029T100000-...-8000-pid-48213.log
+                log_path: dist/inference_logs/20261029T100000-...-8000-pid-48213.log
                 last_error: null
         '400':
-          description: Blank `model`.
+          description: Blank `model` (the key api_error_model_name_empty), or an engine that cannot run the launch, as plain
+            text to show (unknown engine, bellows with device cpu or an unsupported quantization).
           content:
             text/plain:
               schema:
@@ -229,21 +233,28 @@ paths:
             text/plain:
               schema:
                 type: string
-              example: api_error_vllm_launch_failed
+              example: api_error_instance_launch_failed
         '401':
           $ref: '#/components/responses/Unauthorized'
-  /api/v1/vllm/launch:
+  /api/v1/inference/launch:
     post:
       tags:
-      - vllm
+      - inference
       operationId: launchInstanceForm
-      summary: Launch a vLLM instance from an HTML form
-      description: 'Legacy server-rendered form variant, kept in the code; the browser client uses POST /api/v1/vllm/instances.
+      summary: Launch an instance from an HTML form
+      description: 'Legacy server-rendered form variant, kept in the code; the browser client uses POST /api/v1/inference/instances.
         Form fields: model (required), host (default 0.0.0.0), port (default 8000), namespace, quantization, dtype, limit_mm_per_prompt,
         max_model_len, gpu_memory_utilization (default 0.90, none for device cpu), enable_prefix_caching or prefix_caching,
-        enable_tool_calling, task, device. Blank strings are treated as absent. The model name is not checked for blank.'
+        enable_tool_calling, task, device, engine. Blank strings are treated as absent. The model name is not checked for blank.'
       x-permission: switchboard:launch
       responses:
+        '400':
+          description: An engine that cannot run the launch, as plain text to show.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: 'bellows needs a GPU (Vulkan): launch CPU instances with vLLM'
         '202':
           description: HTML fragment `<div id="launch-modal" class="modal launch-modal"></div>`.
           content:
@@ -258,7 +269,7 @@ paths:
             text/plain:
               schema:
                 type: string
-              example: api_error_vllm_launch_failed
+              example: api_error_instance_launch_failed
         '401':
           $ref: '#/components/responses/Unauthorized'
       requestBody:
@@ -267,12 +278,12 @@ paths:
           application/x-www-form-urlencoded:
             schema:
               $ref: '#/components/schemas/LaunchForm'
-  /api/v1/vllm/instances/{id}:
+  /api/v1/inference/instances/{id}:
     delete:
       tags:
-      - vllm
+      - inference
       operationId: stopInstance
-      summary: Stop a vLLM instance
+      summary: Stop an instance
       description: 'Native: sends SIGTERM (`kill -TERM <pid>`) and marks the record `terminating` for 15 seconds. Kubernetes:
         deletes the pod (its service goes with it). A failure whose text contains "not found" (any case) is a 404.'
       x-permission: switchboard:stop
@@ -305,7 +316,7 @@ paths:
             text/plain:
               schema:
                 type: string
-              example: api_error_vllm_stop_failed
+              example: api_error_instance_stop_failed
         '401':
           $ref: '#/components/responses/Unauthorized'
   /api/v1/models/list:
@@ -373,7 +384,7 @@ paths:
             text/plain:
               schema:
                 type: string
-              example: api_error_vllm_list_failed
+              example: api_error_instance_list_failed
         '401':
           $ref: '#/components/responses/Unauthorized'
   /api/v1/models/delete:
@@ -534,12 +545,12 @@ paths:
           description: To {base}/ui/login without a valid session cookie.
         '404':
           $ref: '#/components/responses/ClientMissing'
-  /ui/vllm/manage:
+  /ui/inference:
     get:
       tags:
       - ui
-      operationId: uiVllm
-      summary: Client page, vLLM management
+      operationId: uiInference
+      summary: Client page, inference
       security: []
       responses:
         '200':
@@ -548,12 +559,12 @@ paths:
           description: To {base}/ui/login without a valid session cookie.
         '404':
           $ref: '#/components/responses/ClientMissing'
-  /ui/vllm/manage/:
+  /ui/inference/:
     get:
       tags:
       - ui
-      operationId: uiVllmSlash
-      summary: Same as /ui/vllm/manage
+      operationId: uiInferenceSlash
+      summary: Same as /ui/inference
       security: []
       responses:
         '200':
@@ -732,6 +743,300 @@ paths:
                 roles: []
         '401':
           description: No refresh cookie, or Gatehouse refused it. Empty body.
+  /api/v1/vllm/capabilities:
+    get:
+      tags:
+      - inference
+      operationId: inferenceCapabilitiesLegacy
+      deprecated: true
+      summary: '/api/v1/inference/capabilities under its path before the rename (same handler and checks)'
+      responses:
+        '200':
+          description: Feature flags, the caller's launch/stop/delete grants and the namespace.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Capabilities'
+              example:
+                models_dashboard: true
+                inference_management: true
+                can_launch: true
+                can_stop: true
+                can_delete_model: false
+                namespace: native
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/vllm/list:
+    get:
+      tags:
+      - inference
+      operationId: listInstancesCanonicalLegacy
+      deprecated: true
+      summary: '/api/v1/inference/list under its path before the rename (same handler and checks)'
+      x-permission: any authenticated identity
+      responses:
+        '200':
+          description: 'Instances as the active backend sees them (native: processes whose command line contains `vllm serve` or `bellows serve`,
+            plus instances being terminated; kubernetes: managed pods; mock: in-memory).'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Instance'
+              example:
+              - id: pid-48213
+                namespace: native
+                model: /mnt/dev/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/abc
+                host: 0.0.0.0
+                port: 8000
+                quantization: null
+                dtype: null
+                limit_mm_per_prompt: null
+                max_model_len: 16384
+                gpu_memory_utilization: 0.9
+                enable_prefix_caching: true
+                enable_tool_calling: false
+                task: null
+                device: null
+                engine: bellows
+                started_at: '2026-10-29T10:00:00.123Z'
+                status: starting
+                log_path: dist/inference_logs/20261029T100000-...-8000-pid-48213.log
+                last_error: null
+        '500':
+          description: The engine failed to list.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_instance_list_failed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/vllm/instances:
+    get:
+      tags:
+      - inference
+      operationId: listInstancesLegacy
+      deprecated: true
+      summary: '/api/v1/inference/instances under its path before the rename (same handler and checks)'
+      x-permission: any authenticated identity
+      responses:
+        '200':
+          description: 'Instances as the active backend sees them (native: processes whose command line contains `vllm serve` or `bellows serve`,
+            plus instances being terminated; kubernetes: managed pods; mock: in-memory).'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Instance'
+              example:
+              - id: pid-48213
+                namespace: native
+                model: /mnt/dev/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/abc
+                host: 0.0.0.0
+                port: 8000
+                quantization: null
+                dtype: null
+                limit_mm_per_prompt: null
+                max_model_len: 16384
+                gpu_memory_utilization: 0.9
+                enable_prefix_caching: true
+                enable_tool_calling: false
+                task: null
+                device: null
+                engine: bellows
+                started_at: '2026-10-29T10:00:00.123Z'
+                status: starting
+                log_path: dist/inference_logs/20261029T100000-...-8000-pid-48213.log
+                last_error: null
+        '500':
+          description: The engine failed to list.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_instance_list_failed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags:
+      - inference
+      operationId: launchInstanceLegacy
+      deprecated: true
+      summary: '/api/v1/inference/instances under its path before the rename (same handler and checks)'
+      x-permission: switchboard:launch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LaunchRequest'
+            example:
+              model: /mnt/dev/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/abc
+              host: 0.0.0.0
+              port: 8000
+              max_model_len: 16384
+              gpu_memory_utilization: 0.9
+              enable_prefix_caching: true
+              enable_tool_calling: false
+      responses:
+        '202':
+          description: 'Accepted: the instance exists with status `starting`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Instance'
+              example:
+                id: pid-48213
+                namespace: native
+                model: /mnt/dev/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/abc
+                host: 0.0.0.0
+                port: 8000
+                quantization: null
+                dtype: null
+                limit_mm_per_prompt: null
+                max_model_len: 16384
+                gpu_memory_utilization: 0.9
+                enable_prefix_caching: true
+                enable_tool_calling: false
+                task: null
+                device: null
+                engine: bellows
+                started_at: '2026-10-29T10:00:00.123Z'
+                status: starting
+                log_path: dist/inference_logs/20261029T100000-...-8000-pid-48213.log
+                last_error: null
+        '400':
+          description: Blank `model` (the key api_error_model_name_empty), or an engine that cannot run the launch, as plain
+            text to show (unknown engine, bellows with device cpu or an unsupported quantization).
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_model_name_empty
+        '403':
+          description: The caller lacks `switchboard:launch`. Empty body.
+        '500':
+          description: 'The engine failed (native: the process exited within 1.2 s, the port search failed or `vllm` could
+            not be spawned; kubernetes: pod or service creation failed).'
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_instance_launch_failed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/vllm/launch:
+    post:
+      tags:
+      - inference
+      operationId: launchInstanceFormLegacy
+      deprecated: true
+      summary: '/api/v1/inference/launch under its path before the rename (same handler and checks)'
+      x-permission: switchboard:launch
+      responses:
+        '400':
+          description: An engine that cannot run the launch, as plain text to show.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: 'bellows needs a GPU (Vulkan): launch CPU instances with vLLM'
+        '202':
+          description: HTML fragment `<div id="launch-modal" class="modal launch-modal"></div>`.
+          content:
+            text/html:
+              schema:
+                type: string
+        '403':
+          description: The caller lacks `switchboard:launch`. Empty body.
+        '500':
+          description: Engine failure.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_instance_launch_failed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LaunchForm'
+  /api/v1/vllm/instances/{id}:
+    delete:
+      tags:
+      - inference
+      operationId: stopInstanceLegacy
+      deprecated: true
+      summary: '/api/v1/inference/instances/{id} under its path before the rename (same handler and checks)'
+      x-permission: switchboard:stop
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: 'Native: `pid-<pid>`; Kubernetes: `pod:<namespace>:<name>` (or the older `pod-<name>`); mock: `mock-<millis>`.'
+      responses:
+        '200':
+          description: HTML fragment `<div id="confirm-stop-instance-modal" class="estimates-modal"></div>`.
+          content:
+            text/html:
+              schema:
+                type: string
+        '403':
+          description: The caller lacks `switchboard:stop`. Empty body.
+        '404':
+          description: No such instance.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_instance_not_found
+        '500':
+          description: Stopping failed.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_instance_stop_failed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /ui/vllm/manage:
+    get:
+      tags:
+      - ui
+      operationId: uiInferenceLegacy
+      deprecated: true
+      summary: '/ui/inference under its path before the rename (same handler and checks)'
+      security: []
+      responses:
+        '200':
+          $ref: '#/components/responses/ClientPage'
+        '302':
+          description: To {base}/ui/login without a valid session cookie.
+        '404':
+          $ref: '#/components/responses/ClientMissing'
+  /ui/vllm/manage/:
+    get:
+      tags:
+      - ui
+      operationId: uiInferenceSlashLegacy
+      deprecated: true
+      summary: '/ui/inference/ under its path before the rename (same handler and checks)'
+      security: []
+      responses:
+        '200':
+          $ref: '#/components/responses/ClientPage'
+        '302':
+          description: To {base}/ui/login without a valid session cookie.
+        '404':
+          $ref: '#/components/responses/ClientMissing'
 components:
   schemas:
     GpuInfo:
@@ -755,18 +1060,19 @@ components:
       type: object
       required:
       - models_dashboard
-      - vllm_management
+      - inference_management
       - can_launch
       - can_stop
       - can_delete_model
       - namespace
+      - default_engine
       properties:
         models_dashboard:
           type: boolean
           description: FEATURE_MODELS_DASHBOARD_ENABLED.
-        vllm_management:
+        inference_management:
           type: boolean
-          description: FEATURE_VLLM_MANAGEMENT_ENABLED.
+          description: FEATURE_INFERENCE_MANAGEMENT_ENABLED.
         can_launch:
           type: boolean
         can_stop:
@@ -775,8 +1081,12 @@ components:
           type: boolean
         namespace:
           type: string
-          description: '`native`, `mock`, or the Kubernetes namespace (VLLM_K8S_NAMESPACE, else the pod''s, else `default`).'
-    VllmInstance:
+          description: '`native`, `mock`, or the Kubernetes namespace (INFERENCE_K8S_NAMESPACE, else the pod''s, else `default`).'
+        default_engine:
+          type: string
+          description: The engine of a launch that names none (SWITCHBOARD_DEFAULT_ENGINE, default `bellows`); the launch
+            form starts on it.
+    Instance:
       type: object
       required:
       - id
@@ -842,6 +1152,12 @@ components:
           type:
           - string
           - 'null'
+        engine:
+          type:
+          - string
+          - 'null'
+          description: '`bellows` or `vllm`. Kubernetes: the pod''s `inference-engine` annotation, `vllm` for pods without
+            it; native: `bellows` when the program before `serve` is $BELLOWS_BINARY, else `vllm`.'
         started_at:
           type: string
           description: RFC 3339.
@@ -876,7 +1192,7 @@ components:
           type:
           - string
           - 'null'
-          description: Kubernetes namespace; default the engine's. Ignored natively.
+          description: Kubernetes namespace; default the backend's. Ignored natively.
         quantization:
           type:
           - string
@@ -925,6 +1241,12 @@ components:
           - 'null'
           description: '`cpu` selects the CPU path; empty, gpu, auto and default pass nothing; any other value is passed as
             --device.'
+        engine:
+          type:
+          - string
+          - 'null'
+          description: '`bellows` or `vllm` (case-insensitive); absent or blank: SWITCHBOARD_DEFAULT_ENGINE, default bellows.
+            bellows refuses device cpu and a quantization other than fp8, compressed-tensors, awq or awq_marlin (400).'
     LaunchForm:
       type: object
       required:
@@ -951,6 +1273,8 @@ components:
         task:
           type: string
         device:
+          type: string
+        engine:
           type: string
         enable_prefix_caching:
           type: boolean

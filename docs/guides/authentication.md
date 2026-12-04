@@ -110,7 +110,7 @@ Prefixes are relative to the service's `BASE_PATH`.
 |---|---|---|
 | gatehouse | not wrapped by `wrap_auth`: it mints the tokens; admin routes use an `AdminClaims`/`can("gatehouse", <action>)` extractor | `read-users`, `create-user`, `edit-user`, `delete-user`, `manage-permissions`, `manage-signing-keys`, `notify` per route |
 | warehouse | files, artifacts/apk, rivets, admin | `RequireWrite` over `/admin`, `/api/v1/artifacts`, `/api/v1/apk` and rivets writes; files check `warehouse:write` or `warehouse:storage:<name>:<action>` per request; the Cargo and Docker registry routes are not covered here (*Unverified:* see the warehouse page) |
-| switchboard | `/api/v1/vllm`, models, gpu | no `RequireWrite`; `can(.., "launch")`, `"stop"`, `"delete-model"` per route; `read` on listing |
+| switchboard | `/api/v1/inference`, models, gpu | no `RequireWrite`; `can(.., "launch")`, `"stop"`, `"delete-model"` per route; `read` on listing |
 | sage | `/api/v1/{files,chat,models,conversation-id,conversations,projects,turns,messages}` | `RequireWrite` on the same prefixes |
 | conveyor | `/api/v1` except `/api/v1/webhooks` | no `RequireWrite`: `authz.rs` checks `conveyor:<action>` or `conveyor:project:<id>:<action>` per route |
 | workbench | `/api/v1` | per route `workbench:<action>` or `workbench:project:<id>:<action>` |

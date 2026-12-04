@@ -14,11 +14,11 @@ fn the_gpu_answer_reads_and_an_empty_one_is_absent() {
 #[quench_test::test]
 fn capabilities_read() {
     let caps: Capabilities = json::from_str(
-        r#"{"models_dashboard":true,"vllm_management":false,"can_launch":true,"can_stop":false,"can_delete_model":true,"namespace":"native"}"#,
+        r#"{"models_dashboard":true,"inference_management":false,"can_launch":true,"can_stop":false,"can_delete_model":true,"namespace":"native"}"#,
     )
     .unwrap();
     assert!(caps.models_dashboard && caps.can_launch && caps.can_delete_model);
-    assert!(!caps.vllm_management && !caps.can_stop);
+    assert!(!caps.inference_management && !caps.can_stop);
     assert_eq!(caps.namespace, "native");
 }
 

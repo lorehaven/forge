@@ -47,6 +47,8 @@ pub const DTYPES: [&str; 3] = ["float16", "bfloat16", "float32"];
 /// `(value, label)`: GPU is the empty value.
 pub const DEVICES: [(&str, &str); 2] = [("", "GPU"), ("cpu", "CPU")];
 pub const TASKS: [(&str, &str); 3] = [("", "auto"), ("generate", "generate"), ("embed", "embed")];
+/// `(value, label)`: the inference engines a launch can run on.
+pub const ENGINES: [(&str, &str); 2] = [("bellows", "bellows"), ("vllm", "vLLM")];
 
 /// The registry's filters, as the form holds them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +127,8 @@ pub struct LaunchDraft {
     pub prefix_caching: bool,
     pub task: String,
     pub tool_calling: bool,
+    /// `bellows`, `vllm`, or empty for the service's default.
+    pub engine: String,
 }
 
 impl LaunchDraft {
@@ -145,6 +149,7 @@ impl LaunchDraft {
             prefix_caching: false,
             task: String::new(),
             tool_calling: false,
+            engine: String::new(),
         }
     }
 
@@ -194,6 +199,7 @@ impl LaunchDraft {
             enable_tool_calling: self.tool_calling,
             task: optional(&self.task),
             device,
+            engine: optional(&self.engine),
         })
     }
 }

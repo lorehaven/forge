@@ -531,7 +531,7 @@ async fn regenerate_refuses_what_it_cannot_redo() {
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(crate::mock_estate::json(
             200,
             &quench_serde::json!([crate::mock_estate::instance_json(

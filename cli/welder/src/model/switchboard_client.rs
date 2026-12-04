@@ -2,7 +2,7 @@ use quench_client::BearerAuthClient;
 use quench_core::{Context, Result, bail, err};
 use quench_serde::{Deserialize, Serialize};
 
-/// A vLLM instance as reported by switchboard's `/api/v1/vllm/instances`.
+/// A vLLM instance as reported by switchboard's `/api/v1/inference/instances`.
 ///
 /// Trimmed to the fields welder needs to route chat completions. `Serialize`
 /// is only for tests to build mock response bodies with - welder never
@@ -119,7 +119,7 @@ impl SwitchboardClient {
 
     pub async fn list_instances(&self) -> Result<Vec<VllmInstance>> {
         self.client
-            .get("/api/v1/vllm/instances")
+            .get("/api/v1/inference/instances")
             .await
             .map_err(|e| err!("failed to list switchboard vLLM instances: {e}"))
     }
@@ -127,7 +127,7 @@ impl SwitchboardClient {
     pub async fn launch_instance(&self, req: LaunchInstanceRequest) -> Result<VllmInstance> {
         let model = req.model.clone();
         self.client
-            .post("/api/v1/vllm/instances", &req)
+            .post("/api/v1/inference/instances", &req)
             .await
             .map_err(|e| err!("failed to launch switchboard vLLM instance for '{model}': {e}"))
     }

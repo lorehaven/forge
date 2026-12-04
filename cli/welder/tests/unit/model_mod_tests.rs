@@ -129,7 +129,7 @@ async fn switchboard_manager_initialize_is_a_no_op_with_nothing_registered() {
 async fn switchboard_manager_reuses_an_already_running_instance() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
                 &(vec![VllmInstance {
@@ -159,7 +159,7 @@ async fn switchboard_manager_reuses_an_already_running_instance() {
 async fn switchboard_manager_launches_and_waits_for_a_missing_instance() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(&(Vec::<VllmInstance>::new())),
             "application/json",
@@ -168,7 +168,7 @@ async fn switchboard_manager_launches_and_waits_for_a_missing_instance() {
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
                 &(VllmInstance {
@@ -184,7 +184,7 @@ async fn switchboard_manager_launches_and_waits_for_a_missing_instance() {
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
                 &(vec![VllmInstance {
@@ -211,7 +211,7 @@ async fn switchboard_manager_launches_and_waits_for_a_missing_instance() {
 async fn switchboard_manager_wait_for_running_surfaces_a_failed_instance() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
                 &(vec![VllmInstance {
@@ -236,7 +236,7 @@ async fn switchboard_manager_wait_for_running_surfaces_a_failed_instance() {
 async fn switchboard_manager_wait_for_running_gives_up_after_the_timeout() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(&(Vec::<VllmInstance>::new())),
             "application/json",
@@ -253,7 +253,7 @@ async fn switchboard_manager_wait_for_running_gives_up_after_the_timeout() {
 async fn switchboard_manager_find_running_ignores_embedding_only_instances() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
                 &(vec![VllmInstance {

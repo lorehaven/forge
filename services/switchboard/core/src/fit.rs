@@ -289,7 +289,7 @@ impl LaunchFit {
     /// Running on the CPU: the card does not come into it.
     #[must_use]
     pub const fn cpu() -> Self {
-        Self::plain(FitTone::Ok, "ui_vllm_fit_note_cpu", true)
+        Self::plain(FitTone::Ok, "ui_inference_fit_note_cpu", true)
     }
 }
 
@@ -303,10 +303,10 @@ pub fn launch_fit(
     gpu: &Gpu,
 ) -> LaunchFit {
     let Some(model) = model else {
-        return LaunchFit::plain(FitTone::Warn, "ui_vllm_fit_select_model", false);
+        return LaunchFit::plain(FitTone::Warn, "ui_inference_fit_select_model", false);
     };
     let Some(estimate) = find_launch_estimate(model, quantization, max_model_len) else {
-        return LaunchFit::plain(FitTone::Warn, "ui_vllm_fit_no_estimate", false);
+        return LaunchFit::plain(FitTone::Warn, "ui_inference_fit_no_estimate", false);
     };
     let util = f64::from(gpu_util);
     let model_gb = estimate.kv_gb.mul_add(util, estimate.weights_gb);
@@ -321,13 +321,13 @@ pub fn launch_fit(
         ("remaining", format!("{remaining_gb:.2}")),
     ];
     let (tone, key, enabled) = if model_gb > budget_gb {
-        (FitTone::No, "ui_vllm_fit_wont_fit_budget", false)
+        (FitTone::No, "ui_inference_fit_wont_fit_budget", false)
     } else if required_gb > gpu.free_gb {
-        (FitTone::No, "ui_vllm_fit_wont_fit_free", false)
+        (FitTone::No, "ui_inference_fit_wont_fit_free", false)
     } else if remaining_gb < TIGHT_GB {
-        (FitTone::Warn, "ui_vllm_fit_tight", true)
+        (FitTone::Warn, "ui_inference_fit_tight", true)
     } else {
-        (FitTone::Ok, "ui_vllm_fit_ok", true)
+        (FitTone::Ok, "ui_inference_fit_ok", true)
     };
     LaunchFit {
         tone,

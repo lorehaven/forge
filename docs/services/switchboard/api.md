@@ -5,7 +5,7 @@ grand_parent: Services
 nav_order: 1
 ---
 
-The HTTP API of Switchboard 0.6.2, rendered from [openapi.yaml](openapi.yaml) (OpenAPI 3.1.0). vLLM instance manager and model registry. Everything under /api/v1/{gpu,vllm,models} is behind the realm Auth middleware (bearer or session cookie, audience switchboard); launch, stop and delete are additionally checked against the grants switchboard:launch, switchboard:stop and switchboard:delete-model. Error bodies are plain-text translation keys (api_error_*), not JSON.
+The HTTP API of Switchboard 0.7.0, rendered from [openapi.yaml](openapi.yaml) (OpenAPI 3.1.0). Model-server instance manager (bellows and vLLM) and model registry. Everything under /api/v1/{gpu,vllm,models} is behind the realm Auth middleware (bearer or session cookie, audience switchboard); launch, stop and delete are additionally checked against the grants switchboard:launch, switchboard:stop and switchboard:delete-model. Error bodies are plain-text translation keys (api_error_*), not JSON.
 
 Paths below are relative to the base path (`BASE_PATH`, server variable `base`).
 
@@ -37,13 +37,13 @@ Example `200`:
 }
 ```
 
-## vllm
+## inference
 
-vLLM instances and capabilities.
+Model-server instances (bellows and vLLM) and capabilities.
 
-### `GET /api/v1/vllm/capabilities`
+### `GET /api/v1/inference/capabilities`
 
-What is switched on and what the caller may do. Operation id `vllmCapabilities`.
+What is switched on and what the caller may do. Operation id `inferenceCapabilities`.
 
 The `can_*` fields are true when authentication is off, or when the token holds `switchboard:<action>` (service name from SERVICE_NAME) or a wildcard role. The caller needs no grant to ask.
 
@@ -59,17 +59,18 @@ Example `200`:
 ```json
 {
   "models_dashboard": true,
-  "vllm_management": true,
+  "inference_management": true,
   "can_launch": true,
   "can_stop": true,
   "can_delete_model": false,
-  "namespace": "native"
+  "namespace": "native",
+  "default_engine": "bellows"
 }
 ```
 
-### `GET /api/v1/vllm/list`
+### `GET /api/v1/inference/list`
 
-List vLLM instances. Operation id `listInstancesCanonical`.
+List instances. Operation id `listInstancesCanonical`.
 
 No grant is checked: any identity that passes Auth may list.
 
@@ -79,7 +80,7 @@ Permission: `any authenticated identity`.
 
 | Status | Content type | Body | Meaning |
 |---|---|---|---|
-| 200 | application/json | array of [`VllmInstance`](#vllminstance) | Instances as the active engine sees them (native: processes whose command line contains `vllm serve`, plus instances being terminated; kubernetes: managed pods; mock: in-memory). |
+| 200 | application/json | array of [`Instance`](#instance) | Instances as the active backend sees them (native: processes whose command line contains `vllm serve` or `bellows serve`, plus instances being terminated; kubernetes: managed pods; mock: in-memory). |
 | 500 | text/plain | string | The engine failed to list. |
 | 401 |  |  | No valid token or session (Auth middleware; also unmapped /api/v1 paths). Empty body, or a redirect for a browser. |
 
@@ -102,9 +103,10 @@ Example `200`:
     "enable_tool_calling": false,
     "task": null,
     "device": null,
+    "engine": "bellows",
     "started_at": "2026-10-29T10:00:00.123Z",
     "status": "starting",
-    "log_path": "dist/vllm_logs/20261029T100000-...-8000-pid-48213.log",
+    "log_path": "dist/inference_logs/20261029T100000-...-8000-pid-48213.log",
     "last_error": null
   }
 ]
@@ -113,12 +115,12 @@ Example `200`:
 Example `500`:
 
 ```text
-api_error_vllm_list_failed
+api_error_instance_list_failed
 ```
 
-### `GET /api/v1/vllm/instances`
+### `GET /api/v1/inference/instances`
 
-List vLLM instances (alias of /api/v1/vllm/list). Operation id `listInstances`.
+List instances (alias of /api/v1/inference/list). Operation id `listInstances`.
 
 No grant is checked: any identity that passes Auth may list.
 
@@ -128,7 +130,7 @@ Permission: `any authenticated identity`.
 
 | Status | Content type | Body | Meaning |
 |---|---|---|---|
-| 200 | application/json | array of [`VllmInstance`](#vllminstance) | Instances as the active engine sees them (native: processes whose command line contains `vllm serve`, plus instances being terminated; kubernetes: managed pods; mock: in-memory). |
+| 200 | application/json | array of [`Instance`](#instance) | Instances as the active backend sees them (native: processes whose command line contains `vllm serve` or `bellows serve`, plus instances being terminated; kubernetes: managed pods; mock: in-memory). |
 | 500 | text/plain | string | The engine failed to list. |
 | 401 |  |  | No valid token or session (Auth middleware; also unmapped /api/v1 paths). Empty body, or a redirect for a browser. |
 
@@ -151,9 +153,10 @@ Example `200`:
     "enable_tool_calling": false,
     "task": null,
     "device": null,
+    "engine": "bellows",
     "started_at": "2026-10-29T10:00:00.123Z",
     "status": "starting",
-    "log_path": "dist/vllm_logs/20261029T100000-...-8000-pid-48213.log",
+    "log_path": "dist/inference_logs/20261029T100000-...-8000-pid-48213.log",
     "last_error": null
   }
 ]
@@ -162,12 +165,12 @@ Example `200`:
 Example `500`:
 
 ```text
-api_error_vllm_list_failed
+api_error_instance_list_failed
 ```
 
-### `POST /api/v1/vllm/instances`
+### `POST /api/v1/inference/instances`
 
-Launch a vLLM instance. Operation id `launchInstance`.
+Launch an instance. Operation id `launchInstance`.
 
 The engine error text is logged, not returned. Native: the first free port at or above `port` is used (so the reported `port` can differ); Kubernetes: `host` in the request is ignored, the container binds 0.0.0.0 and the reported host is `<pod>.<namespace>.svc.cluster.local`. See launching.md.
 
@@ -182,7 +185,7 @@ Request body (`application/json`), required: [`LaunchRequest`](#launchrequest)
 | model | string | yes |  |
 | host | string | yes |  |
 | port | integer `uint16` | yes |  |
-| namespace | string or null | no | Kubernetes namespace; default the engine's. Ignored natively. |
+| namespace | string or null | no | Kubernetes namespace; default the backend's. Ignored natively. |
 | quantization | string or null | no | Passed as --quantization. |
 | dtype | string or null | no | Passed as --dtype. |
 | limit_mm_per_prompt | string or null | no | Passed as --limit-mm-per-prompt, e.g. {"image": 4}. |
@@ -193,6 +196,7 @@ Request body (`application/json`), required: [`LaunchRequest`](#launchrequest)
 | enable_tool_calling | boolean | no | --enable-auto-tool-choice --tool-call-parser hermes. Default `false`. |
 | task | string or null | no | embed or embedding: --runner pooling --convert embed; classify: --runner pooling --convert classify; generate: --runner generate; anything else: --runner <value>. |
 | device | string or null | no | `cpu` selects the CPU path; empty, gpu, auto and default pass nothing; any other value is passed as --device. |
+| engine | string or null | no | `bellows` or `vllm` (case-insensitive); absent or blank: SWITCHBOARD_DEFAULT_ENGINE, default bellows. bellows refuses device cpu and a quantization other than fp8, compressed-tensors, awq or awq_marlin (400). |
 
 ```json
 {
@@ -208,8 +212,8 @@ Request body (`application/json`), required: [`LaunchRequest`](#launchrequest)
 
 | Status | Content type | Body | Meaning |
 |---|---|---|---|
-| 202 | application/json | [`VllmInstance`](#vllminstance) | Accepted: the instance exists with status `starting`. |
-| 400 | text/plain | string | Blank `model`. |
+| 202 | application/json | [`Instance`](#instance) | Accepted: the instance exists with status `starting`. |
+| 400 | text/plain | string | Blank `model` (the key api_error_model_name_empty), or an engine that cannot run the launch, as plain text to show (unknown engine, bellows with device cpu or an unsupported quantization). |
 | 403 |  |  | The caller lacks `switchboard:launch`. Empty body. |
 | 500 | text/plain | string | The engine failed (native: the process exited within 1.2 s, the port search failed or `vllm` could not be spawned; kubernetes: pod or service creation failed). |
 | 401 |  |  | No valid token or session (Auth middleware; also unmapped /api/v1 paths). Empty body, or a redirect for a browser. |
@@ -232,9 +236,10 @@ Example `202`:
   "enable_tool_calling": false,
   "task": null,
   "device": null,
+  "engine": "bellows",
   "started_at": "2026-10-29T10:00:00.123Z",
   "status": "starting",
-  "log_path": "dist/vllm_logs/20261029T100000-...-8000-pid-48213.log",
+  "log_path": "dist/inference_logs/20261029T100000-...-8000-pid-48213.log",
   "last_error": null
 }
 ```
@@ -248,14 +253,14 @@ api_error_model_name_empty
 Example `500`:
 
 ```text
-api_error_vllm_launch_failed
+api_error_instance_launch_failed
 ```
 
-### `POST /api/v1/vllm/launch`
+### `POST /api/v1/inference/launch`
 
-Launch a vLLM instance from an HTML form. Operation id `launchInstanceForm`.
+Launch an instance from an HTML form. Operation id `launchInstanceForm`.
 
-Legacy server-rendered form variant, kept in the code; the browser client uses POST /api/v1/vllm/instances. Form fields: model (required), host (default 0.0.0.0), port (default 8000), namespace, quantization, dtype, limit_mm_per_prompt, max_model_len, gpu_memory_utilization (default 0.90, none for device cpu), enable_prefix_caching or prefix_caching, enable_tool_calling, task, device. Blank strings are treated as absent. The model name is not checked for blank.
+Legacy server-rendered form variant, kept in the code; the browser client uses POST /api/v1/inference/instances. Form fields: model (required), host (default 0.0.0.0), port (default 8000), namespace, quantization, dtype, limit_mm_per_prompt, max_model_len, gpu_memory_utilization (default 0.90, none for device cpu), enable_prefix_caching or prefix_caching, enable_tool_calling, task, device, engine. Blank strings are treated as absent. The model name is not checked for blank.
 
 Authentication: bearer token or session cookie.
 
@@ -276,12 +281,14 @@ Request body (`application/x-www-form-urlencoded`), required: [`LaunchForm`](#la
 | gpu_memory_utilization | string | no |  |
 | task | string | no |  |
 | device | string | no |  |
+| engine | string | no |  |
 | enable_prefix_caching | boolean | no |  |
 | prefix_caching | boolean | no |  |
 | enable_tool_calling | boolean | no |  |
 
 | Status | Content type | Body | Meaning |
 |---|---|---|---|
+| 400 | text/plain | string | An engine that cannot run the launch, as plain text to show. |
 | 202 | text/html | string | HTML fragment `<div id="launch-modal" class="modal launch-modal"></div>`. |
 | 403 |  |  | The caller lacks `switchboard:launch`. Empty body. |
 | 500 | text/plain | string | Engine failure. |
@@ -290,12 +297,12 @@ Request body (`application/x-www-form-urlencoded`), required: [`LaunchForm`](#la
 Example `500`:
 
 ```text
-api_error_vllm_launch_failed
+api_error_instance_launch_failed
 ```
 
-### `DELETE /api/v1/vllm/instances/{id}`
+### `DELETE /api/v1/inference/instances/{id}`
 
-Stop a vLLM instance. Operation id `stopInstance`.
+Stop an instance. Operation id `stopInstance`.
 
 Native: sends SIGTERM (`kill -TERM <pid>`) and marks the record `terminating` for 15 seconds. Kubernetes: deletes the pod (its service goes with it). A failure whose text contains "not found" (any case) is a 404.
 
@@ -324,8 +331,22 @@ api_error_instance_not_found
 Example `500`:
 
 ```text
-api_error_vllm_stop_failed
+api_error_instance_stop_failed
 ```
+
+### Paths before the rename
+
+Deprecated: the routes had `vllm` in their paths before Switchboard ran more than one engine. They are still served by the same handlers, with the same sign-in and permission checks, so callers released against them keep working. Operation ids are the current ones with `Legacy` appended.
+
+| Old path | Current path |
+|---|---|
+| `GET /api/v1/vllm/capabilities` | `GET /api/v1/inference/capabilities` |
+| `GET /api/v1/vllm/list` | `GET /api/v1/inference/list` |
+| `GET /api/v1/vllm/instances` | `GET /api/v1/inference/instances` |
+| `POST /api/v1/vllm/instances` | `POST /api/v1/inference/instances` |
+| `POST /api/v1/vllm/launch` | `POST /api/v1/inference/launch` |
+| `DELETE /api/v1/vllm/instances/{id}` | `DELETE /api/v1/inference/instances/{id}` |
+| `GET /ui/vllm/manage`, `GET /ui/vllm/manage/` | `GET /ui/inference`, `GET /ui/inference/` |
 
 ## models
 
@@ -401,7 +422,7 @@ Example `200`:
 Example `500`:
 
 ```text
-api_error_vllm_list_failed
+api_error_instance_list_failed
 ```
 
 ### `POST /api/v1/models/delete`
@@ -554,9 +575,9 @@ Authentication: none (the route checks the session itself where noted).
 | 302 |  |  | To {base}/ui/login without a valid session cookie. |
 | 404 |  |  | app.wasm is not in WEB_DIR ("the browser client is not installed on this server"). |
 
-### `GET /ui/vllm/manage`
+### `GET /ui/inference`
 
-Client page, vLLM management. Operation id `uiVllm`.
+Client page, inference. Operation id `uiInference`.
 
 Authentication: none (the route checks the session itself where noted).
 
@@ -566,9 +587,9 @@ Authentication: none (the route checks the session itself where noted).
 | 302 |  |  | To {base}/ui/login without a valid session cookie. |
 | 404 |  |  | app.wasm is not in WEB_DIR ("the browser client is not installed on this server"). |
 
-### `GET /ui/vllm/manage/`
+### `GET /ui/inference/`
 
-Same as /ui/vllm/manage. Operation id `uiVllmSlash`.
+Same as /ui/inference. Operation id `uiInferenceSlash`.
 
 Authentication: none (the route checks the session itself where noted).
 
@@ -726,13 +747,14 @@ Example `200`:
 | Field | Type | Required | Description |
 |---|---|---|---|
 | models_dashboard | boolean | yes | FEATURE_MODELS_DASHBOARD_ENABLED. |
-| vllm_management | boolean | yes | FEATURE_VLLM_MANAGEMENT_ENABLED. |
+| inference_management | boolean | yes | FEATURE_INFERENCE_MANAGEMENT_ENABLED. |
 | can_launch | boolean | yes |  |
 | can_stop | boolean | yes |  |
 | can_delete_model | boolean | yes |  |
-| namespace | string | yes | `native`, `mock`, or the Kubernetes namespace (VLLM_K8S_NAMESPACE, else the pod's, else `default`). |
+| namespace | string | yes | `native`, `mock`, or the Kubernetes namespace (INFERENCE_K8S_NAMESPACE, else the pod's, else `default`). |
+| default_engine | string | yes | The engine of a launch that names none (SWITCHBOARD_DEFAULT_ENGINE, default `bellows`); the launch form starts on it. |
 
-### VllmInstance
+### Instance
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -750,6 +772,7 @@ Example `200`:
 | enable_tool_calling | boolean | yes |  |
 | task | string or null | yes |  |
 | device | string or null | yes |  |
+| engine | string or null | no | `bellows` or `vllm`. Kubernetes: the pod's `inference-engine` annotation, `vllm` for pods without it; native: `bellows` when the program before `serve` is $BELLOWS_BINARY, else `vllm`. |
 | started_at | string | yes | RFC 3339. |
 | status | string | yes | Native: starting, running, terminating. Kubernetes: starting, running, terminating, completed, interrupted, or the raw pod phase (Failed, Unknown). Mock: running. |
 | log_path | string or null | yes |  |
@@ -762,7 +785,7 @@ Example `200`:
 | model | string | yes |  |
 | host | string | yes |  |
 | port | integer `uint16` | yes |  |
-| namespace | string or null | no | Kubernetes namespace; default the engine's. Ignored natively. |
+| namespace | string or null | no | Kubernetes namespace; default the backend's. Ignored natively. |
 | quantization | string or null | no | Passed as --quantization. |
 | dtype | string or null | no | Passed as --dtype. |
 | limit_mm_per_prompt | string or null | no | Passed as --limit-mm-per-prompt, e.g. {"image": 4}. |
@@ -773,6 +796,7 @@ Example `200`:
 | enable_tool_calling | boolean | no | --enable-auto-tool-choice --tool-call-parser hermes. Default `false`. |
 | task | string or null | no | embed or embedding: --runner pooling --convert embed; classify: --runner pooling --convert classify; generate: --runner generate; anything else: --runner <value>. |
 | device | string or null | no | `cpu` selects the CPU path; empty, gpu, auto and default pass nothing; any other value is passed as --device. |
+| engine | string or null | no | `bellows` or `vllm` (case-insensitive); absent or blank: SWITCHBOARD_DEFAULT_ENGINE, default bellows. bellows refuses device cpu and a quantization other than fp8, compressed-tensors, awq or awq_marlin (400). |
 
 ### LaunchForm
 
@@ -789,6 +813,7 @@ Example `200`:
 | gpu_memory_utilization | string | no |  |
 | task | string | no |  |
 | device | string | no |  |
+| engine | string | no |  |
 | enable_prefix_caching | boolean | no |  |
 | prefix_caching | boolean | no |  |
 | enable_tool_calling | boolean | no |  |

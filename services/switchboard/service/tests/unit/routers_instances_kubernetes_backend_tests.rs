@@ -1,13 +1,13 @@
-//! `KubernetesVllmEngine` against a fake Kubernetes API: a mock server that serves the pods and
+//! `KubernetesBackend` against a fake Kubernetes API: a mock server that serves the pods and
 //! services the engine lists, creates, deletes and re-creates, with a kubeconfig that points at it.
 
 use crate::env_support::env_lock;
 use quench_serde::Value;
 use quench_test::mock::matchers::{method, path};
 use quench_test::mock::{Mock, MockServer, ResponseTemplate};
-use switchboard_service::routers::vllm::LaunchRequest;
-use switchboard_service::routers::vllm::engine::VllmEngine;
-use switchboard_service::routers::vllm::kubernetes::KubernetesVllmEngine;
+use switchboard_service::routers::instances::LaunchRequest;
+use switchboard_service::routers::instances::backend::InstanceBackend;
+use switchboard_service::routers::instances::kubernetes::KubernetesBackend;
 
 const NS: &str = "models";
 
@@ -24,7 +24,7 @@ async fn serve(server: &MockServer, verb: &str, route: &str, response: ResponseT
         .await;
 }
 
-fn engine_for(server: &MockServer, dir: &quench_core::tmp::TempDir) -> KubernetesVllmEngine {
+fn engine_for(server: &MockServer, dir: &quench_core::tmp::TempDir) -> KubernetesBackend {
     let kubeconfig = dir.path().join("kubeconfig");
     std::fs::write(
         &kubeconfig,
@@ -48,7 +48,7 @@ users:
     .unwrap();
     quench_core::env::set("KUBECONFIG", kubeconfig.display().to_string());
     quench_core::env::set("VLLM_K8S_NAMESPACE", NS);
-    KubernetesVllmEngine::new().expect("an engine")
+    KubernetesBackend::new().expect("an engine")
 }
 
 fn request(extra: &Value) -> LaunchRequest {
@@ -61,6 +61,8 @@ fn request(extra: &Value) -> LaunchRequest {
         "max_model_len": null,
         "gpu_memory_utilization": null,
         "enable_prefix_caching": false,
+        // The tests below this helper are about vLLM's pod; bellows' have their own.
+        "engine": "vllm",
     });
     if let (Some(base), Some(extra)) = (base.as_object_mut(), extra.as_object()) {
         for (key, value) in extra {
@@ -228,8 +230,16 @@ async fn a_gpu_launch_mounts_the_devices_and_requests_a_gpu() {
     assert_eq!(instance.quantization.as_deref(), Some("awq"));
 
     let pod = posted(&server, PODS).await;
-    assert_eq!(pod["metadata"]["labels"]["vllm-model"], "org--Model-7B");
-    assert_eq!(pod["metadata"]["annotations"]["vllm-model"], "org/Model-7B");
+    assert_eq!(pod["metadata"]["labels"]["app"], "inference");
+    assert_eq!(
+        pod["metadata"]["labels"]["inference-model"],
+        "org--Model-7B"
+    );
+    assert_eq!(
+        pod["metadata"]["annotations"]["inference-model"],
+        "org/Model-7B"
+    );
+    assert_eq!(container(&pod)["name"], "server");
     let args = args_of(&pod);
     for (flag, value) in [
         ("--model", "org/Model-7B"),
@@ -279,7 +289,7 @@ async fn a_gpu_launch_mounts_the_devices_and_requests_a_gpu() {
     let service = posted(&server, SERVICES).await;
     assert_eq!(service["metadata"]["ownerReferences"][0]["uid"], "uid-1");
     assert_eq!(
-        service["spec"]["selector"]["vllm-pod-name"],
+        service["spec"]["selector"]["inference-pod-name"],
         "vllm-org-model-7b-8000"
     );
     assert_eq!(service["spec"]["ports"][0]["port"], 8000);
@@ -523,7 +533,8 @@ fn leftover(name: &str, phase: &str, restarts: u32) -> Value {
     quench_serde::json!({
         "metadata": {
             "name": name, "namespace": "models", "uid": format!("uid-{name}"),
-            "labels": {"app": "vllm", "vllm-port": "8002"},
+            // Pods from before the rename: vllm-* keys, which the restorer still reads.
+            "labels": {"app": "vllm", "vllm-port": "8002", "vllm-pod-name": name},
             "annotations": {"vllm-model": "org/Model", "vllm-restarts": restarts.to_string()},
             "creationTimestamp": "2026-01-01T00:00:00Z",
         },
@@ -630,7 +641,14 @@ async fn the_restorer_brings_back_one_stopped_pod_at_a_time() {
     assert_eq!(restored.as_deref(), Some("pod:models:vllm-b-stopped"));
 
     let pod = posted(&server, PODS).await;
-    assert_eq!(pod["metadata"]["annotations"]["vllm-restarts"], "2");
+    assert_eq!(pod["metadata"]["annotations"]["inference-restarts"], "2");
+    // The recreated service selects the old pod by the label it carries.
+    let service = posted(&server, SERVICES).await;
+    assert_eq!(
+        service["spec"]["selector"]["vllm-pod-name"],
+        "vllm-b-stopped"
+    );
+    assert_eq!(service["spec"]["ports"][0]["port"], 8002);
     assert!(pod["spec"].get("nodeName").is_none());
     assert_eq!(
         mount_names(&pod).len(),
@@ -766,7 +784,7 @@ async fn connecting_needs_a_cluster() {
     let home = std::env::var("HOME").ok();
     quench_core::env::set("HOME", dir.path().display().to_string());
     quench_core::env::remove("KUBERNETES_SERVICE_HOST");
-    let result = KubernetesVllmEngine::new();
+    let result = KubernetesBackend::new();
     if let Some(home) = home {
         quench_core::env::set("HOME", home);
     }
@@ -774,4 +792,183 @@ async fn connecting_needs_a_cluster() {
         panic!("an engine without a cluster")
     };
     assert!(error.starts_with("Failed to create kube client"), "{error}");
+}
+
+#[quench_test::test]
+async fn a_bellows_launch_runs_the_binary_with_only_the_render_nodes() {
+    let _env = env_lock().lock().await;
+    let server = MockServer::start().await;
+    let dir = quench_core::tmp::TempDir::new().unwrap();
+    serve(&server, "POST", PODS, json(201, &created_pod())).await;
+    serve(
+        &server,
+        "POST",
+        SERVICES,
+        json(201, &quench_serde::json!({})),
+    )
+    .await;
+    let engine = engine_for(&server, &dir);
+    quench_core::env::set("VLLM_K8S_GPU_RESOURCE", "none");
+    quench_core::env::set(
+        "BELLOWS_IMAGE",
+        "registry.test/bellows/bellows/bellows:0.1.0",
+    );
+    quench_core::env::set("HF_CACHE_PATH", "/mnt/tools/vllm/huggingface");
+    quench_core::env::set("HF_ROOTS", "/mnt/tools/vllm/huggingface/hub");
+    quench_core::env::set("GGUF_ROOTS", "/mnt/tools/vllm/quantized");
+
+    let instance = engine
+        .launch_instance(request(&quench_serde::json!({
+            "engine": "bellows", "max_num_seqs": 32, "max_model_len": 8192,
+            "gpu_memory_utilization": 0.28, "enable_tool_calling": true, "task": "classify"
+        })))
+        .await
+        .unwrap();
+    for key in [
+        "VLLM_K8S_GPU_RESOURCE",
+        "BELLOWS_IMAGE",
+        "HF_CACHE_PATH",
+        "HF_ROOTS",
+        "GGUF_ROOTS",
+    ] {
+        quench_core::env::remove(key);
+    }
+    assert_eq!(instance.engine.as_deref(), Some("bellows"));
+    assert_eq!(instance.id, "pod:models:vllm-org-model-7b-8000");
+
+    let pod = posted(&server, PODS).await;
+    let c = container(&pod);
+    assert_eq!(c["image"], "registry.test/bellows/bellows/bellows:0.1.0");
+    assert_eq!(c["command"], quench_serde::json!(["bellows"]));
+    let args = args_of(&pod);
+    assert_eq!(args[0], "serve", "{args:?}");
+    for (flag, value) in [
+        ("--model", "org/Model-7B"),
+        ("--port", "8000"),
+        ("--max-num-seqs", "32"),
+        ("--max-model-len", "8192"),
+        ("--gpu-memory-utilization", "0.28"),
+        ("--tool-call-parser", "hermes"),
+        ("--convert", "classify"),
+    ] {
+        let at = args
+            .iter()
+            .position(|a| a == flag)
+            .unwrap_or_else(|| panic!("{flag} in {args:?}"));
+        assert_eq!(args[at + 1], value, "{args:?}");
+    }
+    // Vulkan through the render nodes: no /dev/kfd, venv, ROCm or vLLM cache, no shared IPC.
+    let mounts = mount_names(&pod);
+    for expected in ["dri", "hf-cache", "model-root-0", "model-root-1"] {
+        assert!(
+            mounts.iter().any(|m| m == expected),
+            "{expected} in {mounts:?}"
+        );
+    }
+    for absent in ["kfd", "venv", "rocm", "vllm-cache"] {
+        assert!(
+            !mounts.iter().any(|m| m == absent),
+            "{absent} in {mounts:?}"
+        );
+    }
+    assert_eq!(pod["spec"]["hostIPC"], false);
+    assert_eq!(c["securityContext"]["privileged"], true);
+    assert_eq!(c["securityContext"]["runAsUser"], 0);
+    assert_eq!(c["resources"], quench_serde::json!({}));
+    let hf = c["volumeMounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "hf-cache")
+        .unwrap();
+    assert_eq!(hf["mountPath"], "/root/.cache/huggingface");
+    assert_eq!(hf["readOnly"], true);
+    let env: Vec<(String, String)> = c["env"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["name"].as_str().unwrap().to_string(),
+                e["value"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert!(
+        env.contains(&("HF_HOME".into(), "/root/.cache/huggingface".into())),
+        "{env:?}"
+    );
+    assert!(env.iter().all(|(k, _)| !k.starts_with("VLLM_")), "{env:?}");
+    assert_eq!(c["readinessProbe"]["httpGet"]["path"], "/health");
+    // The labels the gateway and the restorer select on are vLLM's; the engine is an annotation.
+    assert_eq!(pod["metadata"]["name"], "bellows-org-model-7b-8000");
+    assert_eq!(pod["metadata"]["labels"]["app"], "inference");
+    assert_eq!(
+        pod["metadata"]["annotations"]["inference-engine"],
+        "bellows"
+    );
+}
+
+#[quench_test::test]
+async fn a_bellows_launch_without_an_image_creates_nothing() {
+    let _env = env_lock().lock().await;
+    let server = MockServer::start().await;
+    let dir = quench_core::tmp::TempDir::new().unwrap();
+    let engine = engine_for(&server, &dir);
+    quench_core::env::remove("BELLOWS_IMAGE");
+
+    let err = engine
+        .launch_instance(request(&quench_serde::json!({"engine": "bellows"})))
+        .await
+        .unwrap_err();
+    assert!(err.contains("BELLOWS_IMAGE"), "{err}");
+    let err = engine
+        .launch_instance(request(
+            &quench_serde::json!({"engine": "bellows", "device": "cpu"}),
+        ))
+        .await
+        .unwrap_err();
+    assert!(err.contains("needs a GPU"), "{err}");
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[quench_test::test]
+async fn listed_pods_say_which_engine_runs_them() {
+    let _env = env_lock().lock().await;
+    let server = MockServer::start().await;
+    let dir = quench_core::tmp::TempDir::new().unwrap();
+    let engine = engine_for(&server, &dir);
+    let current = quench_serde::json!({
+        "metadata": {"name": "a", "namespace": NS,
+            "labels": {"app": "inference", "inference-port": "8001"},
+            "annotations": {"inference-model": "org/M", "inference-engine": "bellows", "inference-task": "embed"}},
+        "status": {"phase": "Running"}
+    });
+    let legacy = quench_serde::json!({
+        "metadata": {"name": "b", "namespace": NS,
+            "labels": {"app": "vllm", "vllm-port": "8000"},
+            "annotations": {"vllm-model": "org/Old", "vllm-task": "classify"}},
+        "status": {"phase": "Running"}
+    });
+    serve_pod_list(&server, vec![current, legacy]).await;
+    let mut listed = engine.list_instances().await.unwrap();
+    listed.sort_by(|x, y| x.id.cmp(&y.id));
+    assert_eq!(
+        listed
+            .iter()
+            .map(|i| (i.model.as_str(), i.port, i.task.as_deref()))
+            .collect::<Vec<_>>(),
+        [
+            ("org/M", 8001, Some("embed")),
+            ("org/Old", 8000, Some("classify"))
+        ]
+    );
+    // A pod from before engines were chosen (and before the rename) is vLLM.
+    assert_eq!(
+        listed
+            .iter()
+            .map(|i| i.engine.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("bellows"), Some("vllm")]
+    );
 }

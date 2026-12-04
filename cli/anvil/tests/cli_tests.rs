@@ -134,7 +134,11 @@ fn config_check_accepts_publish_crate_and_rejects_a_non_boolean() {
     };
     let dir = quench_core::tmp::TempDir::new().expect("tempdir");
     std::fs::write(dir.path().join(".anvil.toml"), config("true")).expect("write");
-    anvil().current_dir(dir.path()).args(["config", "check"]).assert().success();
+    anvil()
+        .current_dir(dir.path())
+        .args(["config", "check"])
+        .assert()
+        .success();
 
     std::fs::write(dir.path().join(".anvil.toml"), config("\"yes\"")).expect("write");
     anvil()

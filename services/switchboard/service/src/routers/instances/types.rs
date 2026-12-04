@@ -2,7 +2,7 @@ use quench_core::time::Time;
 use quench_serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct VllmInstance {
+pub struct Instance {
     pub id: String,
     pub namespace: String,
     pub model: String,
@@ -26,6 +26,10 @@ pub struct VllmInstance {
     /// Execution device (`--device`); None/"gpu"/"auto" = vLLM's GPU default.
     #[serde(default)]
     pub device: Option<String>,
+    /// The inference engine serving it (`bellows` or `vllm`); None when unknown (a process or
+    /// pod from before engines were chosen, which is vLLM).
+    #[serde(default)]
+    pub engine: Option<String>,
 
     pub started_at: Time,
 
@@ -66,6 +70,90 @@ pub struct LaunchRequest {
     /// `--gpu-memory-utilization` - see [`device_launch_args`].
     #[serde(default)]
     pub device: Option<String>,
+    /// `bellows` or `vllm`; None = [`default_engine`]. See [`Engine::for_launch`].
+    #[serde(default)]
+    pub engine: Option<String>,
+}
+
+/// The inference engine an instance runs. Both serve the same OpenAI-compatible API and take
+/// `vllm serve`'s arguments; they differ in how they are started (image, devices, binary).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Engine {
+    /// bellows: one Rust binary on Vulkan (`/dev/dri` only, no `ROCm`).
+    Bellows,
+    /// vLLM: Python on `ROCm`/CUDA, or its CPU image.
+    Vllm,
+}
+
+impl Engine {
+    /// The name the API and the pod annotation use.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Bellows => "bellows",
+            Self::Vllm => "vllm",
+        }
+    }
+
+    /// An engine by name (case-insensitive); None for any other name.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim().to_lowercase().as_str() {
+            "bellows" => Some(Self::Bellows),
+            "vllm" => Some(Self::Vllm),
+            _ => None,
+        }
+    }
+
+    /// The engine a launch runs on: the one it names, else [`default_engine`].
+    ///
+    /// # Errors
+    /// An engine name that is neither, or bellows asked to run on the CPU (it needs a GPU).
+    pub fn for_launch(req: &LaunchRequest) -> Result<Self, String> {
+        let engine = match req
+            .engine
+            .as_deref()
+            .map(str::trim)
+            .filter(|e| !e.is_empty())
+        {
+            None => default_engine(),
+            Some(name) => Self::parse(name)
+                .ok_or_else(|| format!("unknown engine {name:?}: expected bellows or vllm"))?,
+        };
+        if engine == Self::Bellows {
+            if is_cpu_device(req.device.as_deref()) {
+                return Err(
+                    "bellows needs a GPU (Vulkan): launch CPU instances with vLLM".to_string(),
+                );
+            }
+            // bellows reads the format from the checkpoint; these are the flags it agrees with.
+            if let Some(q) = req
+                .quantization
+                .as_deref()
+                .map(str::trim)
+                .filter(|q| !q.is_empty())
+                && !BELLOWS_QUANTIZATIONS.contains(&q)
+            {
+                return Err(format!(
+                    "bellows does not run --quantization {q}: it loads bf16, FP8, compressed-tensors int4, AWQ and GGUF checkpoints as they are (leave the quantization on auto, or launch with vLLM)"
+                ));
+            }
+        }
+        Ok(engine)
+    }
+}
+
+/// The `--quantization` values bellows accepts (it reads the format from the checkpoint).
+pub const BELLOWS_QUANTIZATIONS: [&str; 4] = ["fp8", "compressed-tensors", "awq", "awq_marlin"];
+
+/// The engine of a launch that names none: `SWITCHBOARD_DEFAULT_ENGINE` (`bellows` or `vllm`),
+/// default bellows. An unreadable value falls back to bellows.
+#[must_use]
+pub fn default_engine() -> Engine {
+    std::env::var("SWITCHBOARD_DEFAULT_ENGINE")
+        .ok()
+        .and_then(|e| Engine::parse(&e))
+        .unwrap_or(Engine::Bellows)
 }
 
 /// Whether `device` selects CPU execution (case-insensitive `"cpu"`).
@@ -157,4 +245,13 @@ pub fn task_from_args(parts: &[String]) -> Option<String> {
         _ => {}
     }
     flag_value("--task")
+}
+
+/// An env setting by its name, else by the name it had before the rename (`VLLM_...`), so a
+/// deployment configured for an older switchboard keeps working. Unset and empty are absent.
+#[must_use]
+pub fn setting(name: &str, legacy: &str) -> Option<String> {
+    [name, legacy]
+        .into_iter()
+        .find_map(|key| std::env::var(key).ok().filter(|v| !v.trim().is_empty()))
 }

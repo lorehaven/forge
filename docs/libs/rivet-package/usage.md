@@ -85,7 +85,7 @@ default = "running"
 conflicts_with = ["training"]
 
 [[deployment.also_stops]]
-selector = "app=vllm"
+selector = "app.kubernetes.io/managed-by=switchboard"
 namespaces = ["ml"]
 ```
 

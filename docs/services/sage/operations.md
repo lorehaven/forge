@@ -9,7 +9,7 @@ nav_order: 4
 
 `foreman start sage` (`foreman.toml`): starts Gatehouse, Switchboard and Sage (port 8443, `/sage`), runs foundry for `sage` and its dependencies, builds the browser module. The service environment gets `GATEHOUSE_CLIENT_SECRET` and `CLIENT_SECRET_SAGE_SWITCHBOARD`. With `FORGE_SKIP_MODELS` set in foreman's environment, `SAGE_DEFAULT_MODELS=[]` and no GPU is touched. The first screen is the initializing screen until every supported default model is `running`. See [Running the estate locally](../../guides/running-locally.md). `service/run-debug.sh` runs the binary with debug logging.
 
-Never start vLLM or Switchboard's native engine for a documentation or test run: use `VLLM_MANAGEMENT_MODE=mock` on Switchboard, which makes launches instant fakes.
+Never start vLLM or Switchboard's native engine for a documentation or test run: use `INFERENCE_MANAGEMENT_MODE=mock` on Switchboard, which makes launches instant fakes.
 
 ## Cluster
 

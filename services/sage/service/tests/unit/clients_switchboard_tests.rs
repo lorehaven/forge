@@ -50,7 +50,7 @@ async fn get_vllm_instances_parses_a_successful_response() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let server = mock_switchboard().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
                 &(quench_serde::json!([
@@ -110,7 +110,7 @@ async fn stop_instance_succeeds_against_a_mocked_delete() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let server = mock_switchboard().await;
     Mock::given(method("DELETE"))
-        .and(path("/api/v1/vllm/instances/inst-1"))
+        .and(path("/api/v1/inference/instances/inst-1"))
         .respond_with(ResponseTemplate::new(200))
         .mount(&server)
         .await;
@@ -127,7 +127,7 @@ async fn launch_instance_parses_the_created_instance() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let server = mock_switchboard().await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(
                 &(quench_serde::json!({

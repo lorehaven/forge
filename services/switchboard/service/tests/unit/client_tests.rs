@@ -51,6 +51,9 @@ async fn the_pages_start_the_client_for_a_signed_in_visitor() {
         "/ui/home/",
         "/ui/models/dashboard",
         "/ui/models/dashboard/",
+        "/ui/inference",
+        "/ui/inference/",
+        // The page's path before the rename.
         "/ui/vllm/manage",
         "/ui/vllm/manage/",
     ] {
@@ -67,7 +70,7 @@ async fn the_pages_start_the_client_for_a_signed_in_visitor() {
 #[quench_test::test]
 async fn a_visitor_with_no_session_is_sent_to_sign_in() {
     let app = app(true).await;
-    for path in ["/ui/home", "/ui/models/dashboard", "/ui/vllm/manage"] {
+    for path in ["/ui/home", "/ui/models/dashboard", "/ui/inference"] {
         let (status, _) = get(path, &app).await;
         assert!(status.is_redirection(), "{path}: {status}");
     }

@@ -1,25 +1,26 @@
-use crate::routers::vllm::engine::VllmEngine;
-use crate::routers::vllm::{LaunchRequest, VllmInstance};
+use crate::routers::instances::backend::InstanceBackend;
+use crate::routers::instances::{Instance, LaunchRequest};
 use quench_core::async_trait;
 use quench_core::time::Time;
 use std::collections::HashMap;
 use std::sync::{LazyLock, RwLock};
 
-static MOCK_INSTANCES: LazyLock<RwLock<HashMap<String, VllmInstance>>> =
+static MOCK_INSTANCES: LazyLock<RwLock<HashMap<String, Instance>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 
 #[derive(Debug)]
-pub struct MockVllmEngine;
+pub struct MockBackend;
 
 #[async_trait]
-impl VllmEngine for MockVllmEngine {
-    async fn list_instances(&self) -> Result<Vec<VllmInstance>, String> {
+impl InstanceBackend for MockBackend {
+    async fn list_instances(&self) -> Result<Vec<Instance>, String> {
         Ok(MOCK_INSTANCES.read().unwrap().values().cloned().collect())
     }
 
-    async fn launch_instance(&self, req: LaunchRequest) -> Result<VllmInstance, String> {
+    async fn launch_instance(&self, req: LaunchRequest) -> Result<Instance, String> {
         let id = format!("mock-{}", Time::now().timestamp_millis());
-        let instance = VllmInstance {
+        let engine = crate::routers::instances::Engine::for_launch(&req)?;
+        let instance = Instance {
             id: id.clone(),
             namespace: req.namespace.unwrap_or_else(|| "default".to_string()),
             model: req.model,
@@ -34,6 +35,7 @@ impl VllmEngine for MockVllmEngine {
             enable_tool_calling: req.enable_tool_calling,
             task: req.task,
             device: req.device,
+            engine: Some(engine.name().to_string()),
             started_at: Time::now(),
             status: "running".to_string(),
             log_path: None,

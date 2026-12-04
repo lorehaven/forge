@@ -9,13 +9,13 @@ use quench_http::di::ContainerBuilder;
 use quench_http::http::{HeaderMap, Method, StatusCode, Uri};
 use quench_http::prelude::{Form, FromRequest, Inject, Json, Request};
 use std::sync::{Arc, Mutex};
-use switchboard_service::routers::models::mod_impl::OptionalClaims;
-use switchboard_service::routers::vllm::engine::VllmEngine;
-use switchboard_service::routers::vllm::launch::{
+use switchboard_service::routers::instances::backend::InstanceBackend;
+use switchboard_service::routers::instances::launch::{
     launch_instance, launch_instance_form, parse_optional_f32, parse_optional_u16,
     parse_optional_u32,
 };
-use switchboard_service::routers::vllm::types::{LaunchRequest, VllmInstance};
+use switchboard_service::routers::instances::types::{Instance, LaunchRequest};
+use switchboard_service::routers::models::mod_impl::OptionalClaims;
 
 #[quench_test::test]
 fn parse_optional_u16_parses_trims_and_ignores_blank_or_invalid() {
@@ -49,16 +49,16 @@ struct RecordingEngine {
 }
 
 #[async_trait]
-impl VllmEngine for RecordingEngine {
-    async fn list_instances(&self) -> Result<Vec<VllmInstance>, String> {
+impl InstanceBackend for RecordingEngine {
+    async fn list_instances(&self) -> Result<Vec<Instance>, String> {
         unimplemented!()
     }
 
-    async fn launch_instance(&self, req: LaunchRequest) -> Result<VllmInstance, String> {
+    async fn launch_instance(&self, req: LaunchRequest) -> Result<Instance, String> {
         if self.fail {
             return Err("engine refused to launch".to_string());
         }
-        let instance = VllmInstance {
+        let instance = Instance {
             id: "new-instance".to_string(),
             namespace: req
                 .namespace
@@ -76,6 +76,7 @@ impl VllmEngine for RecordingEngine {
             enable_tool_calling: req.enable_tool_calling,
             task: req.task.clone(),
             device: req.device.clone(),
+            engine: req.engine.clone(),
             started_at: quench_core::time::Time::now(),
             status: "starting".to_string(),
             log_path: None,
@@ -92,9 +93,9 @@ impl VllmEngine for RecordingEngine {
 
 type LastRequest = Arc<Mutex<Option<LaunchRequest>>>;
 
-fn engine(fail: bool) -> (Inject<Arc<dyn VllmEngine>>, LastRequest) {
+fn engine(fail: bool) -> (Inject<Arc<dyn InstanceBackend>>, LastRequest) {
     let last_request: LastRequest = Arc::new(Mutex::new(None));
-    let engine: Arc<dyn VllmEngine> = Arc::new(RecordingEngine {
+    let engine: Arc<dyn InstanceBackend> = Arc::new(RecordingEngine {
         last_request: last_request.clone(),
         fail,
     });
@@ -116,12 +117,12 @@ fn launch_request_json(value: &quench_serde::Value) -> Json<LaunchRequest> {
 /// urlencoded-body parsing a real request would go through.
 async fn launch_request_form(
     pairs: &[(&str, &str)],
-) -> Form<switchboard_service::routers::vllm::launch::LaunchRequestForm> {
+) -> Form<switchboard_service::routers::instances::launch::LaunchRequestForm> {
     let encoded = quench_serde::urlencoded::to_string(pairs).unwrap();
     let container = Arc::new(ContainerBuilder::new().build().await.unwrap());
     let mut req = Request::new(
         Method::POST,
-        "/api/v1/vllm/launch".parse::<Uri>().unwrap(),
+        "/api/v1/inference/launch".parse::<Uri>().unwrap(),
         HeaderMap::new(),
         InboundBody::from_bytes(Bytes::from(encoded)),
         container,
@@ -176,7 +177,7 @@ async fn launch_instance_succeeds_and_returns_the_instance_as_json() {
     let resp = launch_instance(OptionalClaims(None), config(false), req, engine).await;
     assert_eq!(resp.status(), StatusCode::ACCEPTED);
 
-    let body: VllmInstance = body_json(resp).await;
+    let body: Instance = body_json(resp).await;
     assert_eq!(body.model, "llama-3-8b");
     assert!(last_request.lock().unwrap().is_some());
 }
@@ -229,4 +230,44 @@ async fn launch_instance_form_is_forbidden_without_the_launch_permission() {
 
     let resp = launch_instance_form(OptionalClaims(None), config(true), form, engine).await;
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+#[quench_test::test]
+async fn a_launch_bellows_cannot_run_is_refused_with_the_reason_before_the_engine() {
+    let (recorder, last_request) = engine(false);
+    let req = launch_request_json(&quench_serde::json!({
+        "model": "llama-3-8b", "host": "0.0.0.0", "port": 8000,
+        "enable_prefix_caching": false, "engine": "bellows", "device": "cpu"
+    }));
+    let resp = launch_instance(OptionalClaims(None), config(false), req, recorder).await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body = resp
+        .into_inner()
+        .body
+        .collect_limited(usize::MAX)
+        .await
+        .unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("needs a GPU"));
+    assert!(last_request.lock().unwrap().is_none());
+
+    let (recorder, last_request) = engine(false);
+    let form = launch_request_form(&[("model", "llama-3-8b"), ("engine", "nope")]).await;
+    let resp = launch_instance_form(OptionalClaims(None), config(false), form, recorder).await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert!(last_request.lock().unwrap().is_none());
+
+    let (recorder, last_request) = engine(false);
+    let form = launch_request_form(&[("model", "llama-3-8b"), ("engine", "vllm")]).await;
+    let resp = launch_instance_form(OptionalClaims(None), config(false), form, recorder).await;
+    assert_eq!(resp.status(), StatusCode::ACCEPTED);
+    assert_eq!(
+        last_request
+            .lock()
+            .unwrap()
+            .take()
+            .unwrap()
+            .engine
+            .as_deref(),
+        Some("vllm")
+    );
 }

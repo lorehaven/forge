@@ -1,15 +1,15 @@
-//! `MockVllmEngine`'s in-process store: launch inserts, list reflects it,
+//! `MockBackend`'s in-process store: launch inserts, list reflects it,
 //! stop removes it (and reports the instance as gone the second time).
 //!
 //! `MOCK_INSTANCES` is a process-global static keyed by `mock-{millisecond
-//! timestamp}`, and `init_engine_selects_mock_mode` (`routers_vllm_mod_tests`)
+//! timestamp}`, and `init_backend_selects_mock_mode` (`routers_instances_mod_tests`)
 //! also touches it - every test here holds `mock_lock` for its duration so
 //! two launches never collide on the same millisecond's key.
 
 use crate::env_support::mock_lock;
-use switchboard_service::routers::vllm::engine::VllmEngine;
-use switchboard_service::routers::vllm::mock::MockVllmEngine;
-use switchboard_service::routers::vllm::types::LaunchRequest;
+use switchboard_service::routers::instances::backend::InstanceBackend;
+use switchboard_service::routers::instances::mock::MockBackend;
+use switchboard_service::routers::instances::types::LaunchRequest;
 
 fn request(model: &str) -> LaunchRequest {
     LaunchRequest {
@@ -27,13 +27,14 @@ fn request(model: &str) -> LaunchRequest {
         enable_tool_calling: false,
         task: None,
         device: None,
+        engine: None,
     }
 }
 
 #[quench_test::test]
 async fn launch_then_list_then_stop_round_trips_through_the_mock_store() {
     let _guard = mock_lock().lock().await;
-    let engine = MockVllmEngine;
+    let engine = MockBackend;
 
     let launched = engine
         .launch_instance(request("mock-round-trip-model"))
@@ -64,7 +65,7 @@ async fn launch_then_list_then_stop_round_trips_through_the_mock_store() {
 #[quench_test::test]
 async fn stopping_an_unknown_instance_errors() {
     let _guard = mock_lock().lock().await;
-    let engine = MockVllmEngine;
+    let engine = MockBackend;
     let err = engine
         .stop_instance("does-not-exist".to_string())
         .await
@@ -75,7 +76,7 @@ async fn stopping_an_unknown_instance_errors() {
 #[quench_test::test]
 async fn launch_honors_an_explicit_namespace() {
     let _guard = mock_lock().lock().await;
-    let engine = MockVllmEngine;
+    let engine = MockBackend;
     let mut req = request("mock-namespaced-model");
     req.namespace = Some("custom-ns".to_string());
 

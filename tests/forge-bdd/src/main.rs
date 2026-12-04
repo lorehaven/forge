@@ -56,7 +56,7 @@ async fn main() {
             .join(", ")
     );
 
-    // sage talks to switchboard and vLLM; the mocks stand in for both so the
+    // sage talks to switchboard and a model server; the mocks stand in for both so the
     // sage suite stays independent of the real switchboard.
     if selected.contains(&Target::Sage) {
         mocks::start().await;

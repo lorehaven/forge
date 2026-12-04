@@ -36,13 +36,24 @@ pub(super) async fn models_slash(who: ActorOrRedirect) -> Response {
     page(who)
 }
 
+#[get("/ui/inference")]
+pub(super) async fn inference(who: ActorOrRedirect) -> Response {
+    page(who)
+}
+
+#[get("/ui/inference/")]
+pub(super) async fn inference_slash(who: ActorOrRedirect) -> Response {
+    page(who)
+}
+
+// The page's path before the rename, for bookmarks; the client shows the same screen there.
 #[get("/ui/vllm/manage")]
-pub(super) async fn vllm(who: ActorOrRedirect) -> Response {
+pub(super) async fn inference_legacy(who: ActorOrRedirect) -> Response {
     page(who)
 }
 
 #[get("/ui/vllm/manage/")]
-pub(super) async fn vllm_slash(who: ActorOrRedirect) -> Response {
+pub(super) async fn inference_legacy_slash(who: ActorOrRedirect) -> Response {
     page(who)
 }
 
@@ -77,8 +88,10 @@ pub(super) fn register_routes() {
     let _ = home_slash as fn(_) -> _;
     let _ = models as fn(_) -> _;
     let _ = models_slash as fn(_) -> _;
-    let _ = vllm as fn(_) -> _;
-    let _ = vllm_slash as fn(_) -> _;
+    let _ = inference as fn(_) -> _;
+    let _ = inference_slash as fn(_) -> _;
+    let _ = inference_legacy as fn(_) -> _;
+    let _ = inference_legacy_slash as fn(_) -> _;
     let _ = script as fn() -> _;
     let _ = style as fn() -> _;
     let _ = shell as fn() -> _;

@@ -173,12 +173,12 @@ fn the_share_is_kept_unless_the_choice_changed() {
 fn the_launch_note_has_five_states() {
     let g = gpu(32.0, 30.0);
     let none = launch_fit(None, "", None, 0.9, &g);
-    assert_eq!(none.key, "ui_vllm_fit_select_model");
+    assert_eq!(none.key, "ui_inference_fit_select_model");
     assert!(!none.launch_enabled);
     let bare = model("FP16", vec![]);
     assert_eq!(
         launch_fit(Some(&bare), "", None, 0.9, &g).key,
-        "ui_vllm_fit_no_estimate"
+        "ui_inference_fit_no_estimate"
     );
 
     let m = model("FP16", vec![est("FP16", 4096, 10.0, 2.0)]);
@@ -186,7 +186,7 @@ fn the_launch_note_has_five_states() {
     let ok = launch_fit(Some(&m), "", None, 0.9, &roomy);
     assert_eq!(
         (ok.key, ok.tone, ok.launch_enabled),
-        ("ui_vllm_fit_ok", FitTone::Ok, true)
+        ("ui_inference_fit_ok", FitTone::Ok, true)
     );
     let get = |k: &str| ok.args.iter().find(|(n, _)| *n == k).unwrap().1.clone();
     // 10 + 2 * 0.9 = 11.8 for the model; 32 * 0.9 = 28.8 is the budget and what vLLM reserves.
@@ -199,21 +199,21 @@ fn the_launch_note_has_five_states() {
     let tight = launch_fit(Some(&m), "", None, 0.9, &g);
     assert_eq!(
         (tight.key, tight.tone, tight.launch_enabled),
-        ("ui_vllm_fit_tight", FitTone::Warn, true)
+        ("ui_inference_fit_tight", FitTone::Warn, true)
     );
     let busy = launch_fit(Some(&m), "", None, 0.9, &gpu(32.0, 20.0));
     assert_eq!(
         (busy.key, busy.tone, busy.launch_enabled),
-        ("ui_vllm_fit_wont_fit_free", FitTone::No, false)
+        ("ui_inference_fit_wont_fit_free", FitTone::No, false)
     );
     let small = launch_fit(Some(&m), "", None, 0.3, &roomy);
     assert_eq!(
         (small.key, small.launch_enabled),
-        ("ui_vllm_fit_wont_fit_budget", false)
+        ("ui_inference_fit_wont_fit_budget", false)
     );
     assert!(launch_fit(Some(&m), "", None, 0.9, &roomy).launch_enabled);
     assert_eq!(
         switchboard_core::fit::LaunchFit::cpu().key,
-        "ui_vllm_fit_note_cpu"
+        "ui_inference_fit_note_cpu"
     );
 }

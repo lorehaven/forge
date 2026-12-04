@@ -138,11 +138,12 @@ fn live(path: &str) -> Live {
 fn caps(models: bool, vllm: bool, all: bool) -> Capabilities {
     Capabilities {
         models_dashboard: models,
-        vllm_management: vllm,
+        inference_management: vllm,
         can_launch: all,
         can_stop: all,
         can_delete_model: all,
         namespace: "native".into(),
+        default_engine: "bellows".into(),
     }
 }
 
@@ -197,6 +198,7 @@ fn instance(id: &str, model: &str, status: &str) -> Instance {
         enable_tool_calling: false,
         task: None,
         device: None,
+        engine: Some("bellows".into()),
         started_at: "2026-10-29T10:01:02Z".into(),
         status: status.into(),
         log_path: None,
@@ -214,15 +216,18 @@ fn the_app_asks_for_what_is_switched_on_and_home_follows_it() {
     assert_eq!(app.asked(), vec![Request::Startup]);
     assert!(present(&app.r, "waiting"));
     app.send(Msg::Capabilities(caps(true, true, true)));
-    assert!(present(&app.r, "tile-models") && present(&app.r, "tile-vllm"));
+    assert!(present(&app.r, "tile-models") && present(&app.r, "tile-inference"));
     assert!(app.text().contains("AI Models Registry"));
-    assert!(app.text().contains("Manage running vLLM instances"));
+    assert!(
+        app.text()
+            .contains("Manage running model servers (bellows, vLLM)")
+    );
     // The side panel has the same two.
-    assert!(present(&app.r, "nav-models") && present(&app.r, "nav-vllm"));
-    let tile = find(&app.r, "a", ("id", "tile-vllm"));
+    assert!(present(&app.r, "nav-models") && present(&app.r, "nav-inference"));
+    let tile = find(&app.r, "a", ("id", "tile-inference"));
     assert_eq!(
         app.r.attr(tile, "href").as_deref(),
-        Some("/switchboard/ui/vllm/manage")
+        Some("/switchboard/ui/inference")
     );
 }
 
@@ -230,8 +235,8 @@ fn the_app_asks_for_what_is_switched_on_and_home_follows_it() {
 fn home_shows_only_what_is_enabled_and_says_so_when_nothing_is() {
     let app = live("/switchboard/ui/home");
     app.send(Msg::Capabilities(caps(true, false, false)));
-    assert!(present(&app.r, "tile-models") && !present(&app.r, "tile-vllm"));
-    assert!(!present(&app.r, "nav-vllm"));
+    assert!(present(&app.r, "tile-models") && !present(&app.r, "tile-inference"));
+    assert!(!present(&app.r, "nav-inference"));
 
     let none = live("/switchboard/ui/home");
     none.send(Msg::Capabilities(caps(false, false, false)));
@@ -450,7 +455,7 @@ fn a_refused_delete_closes_the_window_and_says_why() {
 
 #[quench_test::test]
 fn the_vllm_screen_lists_instances_with_their_details_and_polls() {
-    let app = live("/switchboard/ui/vllm/manage");
+    let app = live("/switchboard/ui/inference");
     assert_eq!(
         app.asked(),
         vec![
@@ -467,6 +472,7 @@ fn the_vllm_screen_lists_instances_with_their_details_and_polls() {
     failed.log_path = Some("/logs/2.log".into());
     let mut cpu = instance("vllm-3", "tiny", "starting");
     cpu.device = Some("cpu".into());
+    cpu.engine = Some("vllm".into());
     app.send(Msg::Instances(vec![
         instance("vllm-1", "llama", "running"),
         failed,
@@ -493,6 +499,10 @@ fn the_vllm_screen_lists_instances_with_their_details_and_polls() {
     }
     assert_eq!(count(&app.r, "badge-cpu"), 1);
     assert_eq!(count(&app.r, "badge-gpu"), 2);
+    // Each card names its engine.
+    assert_eq!(count(&app.r, "badge-engine-bellows"), 2);
+    assert_eq!(count(&app.r, "badge-engine-vllm"), 1);
+    assert!(text.contains("vLLM"), "{text}");
     // A failed instance has nothing to stop.
     assert_eq!(count(&app.r, "card-delete"), 2);
     // Polling: every two seconds for the instances, every second for the GPU.
@@ -503,8 +513,20 @@ fn the_vllm_screen_lists_instances_with_their_details_and_polls() {
 }
 
 #[quench_test::test]
+fn the_page_path_before_the_rename_still_opens_the_instances() {
+    for path in [
+        "/switchboard/ui/vllm/manage",
+        "/switchboard/ui/vllm/manage/",
+    ] {
+        let app = live(path);
+        app.send(Msg::Instances(vec![]));
+        assert!(present(&app.r, "no-instances"), "{path}");
+    }
+}
+
+#[quench_test::test]
 fn no_instances_says_so() {
-    let app = live("/switchboard/ui/vllm/manage");
+    let app = live("/switchboard/ui/inference");
     app.send(Msg::Instances(vec![]));
     assert!(present(&app.r, "no-instances"));
     assert!(app.text().contains("No running instances"));
@@ -512,7 +534,7 @@ fn no_instances_says_so() {
 
 #[quench_test::test]
 fn stopping_an_instance_is_confirmed() {
-    let app = live("/switchboard/ui/vllm/manage");
+    let app = live("/switchboard/ui/inference");
     app.send(Msg::Capabilities(caps(true, true, true)));
     app.send(Msg::Instances(vec![instance("vllm-1", "llama", "running")]));
     app.click_attr("button", "data-stop", "vllm-1");
@@ -533,7 +555,7 @@ fn stopping_an_instance_is_confirmed() {
 
 #[quench_test::test]
 fn without_the_permissions_there_is_no_stop_and_no_launch() {
-    let app = live("/switchboard/ui/vllm/manage");
+    let app = live("/switchboard/ui/inference");
     app.send(Msg::Capabilities(caps(true, true, false)));
     app.send(Msg::Instances(vec![instance("vllm-1", "llama", "running")]));
     assert_eq!(count(&app.r, "card-delete"), 0);
@@ -541,7 +563,7 @@ fn without_the_permissions_there_is_no_stop_and_no_launch() {
 }
 
 fn launch_ready() -> Live {
-    let app = live("/switchboard/ui/vllm/manage");
+    let app = live("/switchboard/ui/inference");
     app.send(Msg::Capabilities(caps(true, true, true)));
     app.send(Msg::Gpu(gpu(32.0, 32.0)));
     app.send(Msg::Catalog(vec![
@@ -557,7 +579,7 @@ fn launch_ready() -> Live {
 fn the_launch_form_opens_with_the_old_defaults_and_waits_for_a_model() {
     let app = launch_ready();
     assert!(present(&app.r, "launch-modal"));
-    assert!(app.text().contains("Launch vLLM Instance"));
+    assert!(app.text().contains("Launch Instance"));
     assert_eq!(app.value("launch-host"), "0.0.0.0");
     assert_eq!(app.value("launch-port"), "8000");
     assert_eq!(app.value("launch-gpu-util"), "0.90");
@@ -666,22 +688,67 @@ fn the_form_sends_every_field_and_closes_when_the_service_accepts() {
 }
 
 #[quench_test::test]
+fn the_engine_starts_on_the_service_default_and_can_be_switched() {
+    let sent_engine = |app: &Live| {
+        app.type_into("select", "launch-model", "llama");
+        app.click("button", "confirm-launch-btn");
+        let Some(Request::Launch(body)) = app.asked().last().cloned() else {
+            panic!("{:?}", app.asked());
+        };
+        body.engine
+    };
+    let app = launch_ready();
+    assert!(present(&app.r, "launch-engine"));
+    assert_eq!(sent_engine(&app).as_deref(), Some("bellows"));
+
+    // A service whose default is vLLM opens the form on vLLM; bellows can still be chosen.
+    let vllm_first = || {
+        let app = live("/switchboard/ui/inference");
+        let mut c = caps(true, true, true);
+        c.default_engine = "vllm".into();
+        app.send(Msg::Capabilities(c));
+        app.send(Msg::Gpu(gpu(32.0, 32.0)));
+        app.send(Msg::Catalog(vec![model(
+            "llama",
+            true,
+            vec![estimate("FP16", 4096, 10.0, 2.0)],
+        )]));
+        app.click("button", "launch-instance-action");
+        app
+    };
+    assert_eq!(sent_engine(&vllm_first()).as_deref(), Some("vllm"));
+    let app = vllm_first();
+    app.type_into("select", "launch-engine", "bellows");
+    assert_eq!(sent_engine(&app).as_deref(), Some("bellows"));
+}
+
+#[quench_test::test]
 fn a_refused_launch_stays_open_and_says_why() {
     let app = launch_ready();
     app.type_into("select", "launch-model", "llama");
     app.click("button", "confirm-launch-btn");
-    app.send(Msg::Rejected("api_error_vllm_launch_failed".into()));
+    app.send(Msg::Rejected("api_error_instance_launch_failed".into()));
     assert!(present(&app.r, "launch-modal"));
     assert!(present(&app.r, "launch-error"));
-    assert!(app.text().contains("Failed to launch vLLM instance"));
+    assert!(app.text().contains("Failed to launch instance"));
     assert!(!app.disabled("button", "confirm-launch-btn"));
+    // An engine's refusal comes as words and is shown as they are.
+    app.click("button", "confirm-launch-btn");
+    app.send(Msg::Rejected(
+        "bellows needs a GPU (Vulkan): launch CPU instances with vLLM".into(),
+    ));
+    assert!(
+        app.text().contains("bellows needs a GPU (Vulkan)"),
+        "{}",
+        app.text()
+    );
     app.click("button", "launch-cancel");
     assert!(!present(&app.r, "launch-modal"));
 }
 
 #[quench_test::test]
 fn the_kubernetes_namespace_can_be_chosen() {
-    let app = live("/switchboard/ui/vllm/manage");
+    let app = live("/switchboard/ui/inference");
     let mut c = caps(true, true, true);
     c.namespace = "ml".into();
     app.send(Msg::Capabilities(c));
@@ -715,11 +782,11 @@ fn the_sidebar_marks_the_open_screen_and_the_links_navigate() {
     app.send(Msg::Capabilities(caps(true, true, true)));
     let models = find(&app.r, "a", ("id", "nav-models"));
     assert_eq!(app.r.attr(models, "aria-current").as_deref(), Some("page"));
-    let vllm = find(&app.r, "a", ("id", "nav-vllm"));
+    let vllm = find(&app.r, "a", ("id", "nav-inference"));
     assert!(app.r.attr(vllm, "aria-current").is_none());
     app.r.fire(vllm, &Event::Click);
-    assert_eq!(app.history.location().path, "/switchboard/ui/vllm/manage");
-    assert!(present(&app.r, "vllm-instances-grid") || present(&app.r, "waiting"));
+    assert_eq!(app.history.location().path, "/switchboard/ui/inference");
+    assert!(present(&app.r, "instances-grid") || present(&app.r, "waiting"));
 }
 
 #[quench_test::test]

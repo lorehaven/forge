@@ -18,6 +18,7 @@ use quench_auth::domain::jwt::JwtConfig;
 use quench_db::prelude::Db;
 use quench_http::http::StatusCode;
 use quench_http::prelude::{Form, Inject, Json};
+use switchboard_service::routers::instances::mock::MockBackend;
 use switchboard_service::routers::models::delete::{
     delete_model, delete_model_form, is_below_root,
 };
@@ -29,7 +30,6 @@ use switchboard_service::routers::models::sync::sync_models;
 use switchboard_service::routers::models::types::{
     Context, DeleteModelRequest, Model, ModelFilters, Quant,
 };
-use switchboard_service::routers::vllm::mock::MockVllmEngine;
 use tokio::sync::OnceCell as AsyncOnceCell;
 
 async fn ensure_store() {
@@ -57,26 +57,27 @@ fn sample_model(path: &str) -> Model {
     }
 }
 
-fn engine() -> std::sync::Arc<dyn switchboard_service::routers::vllm::engine::VllmEngine> {
-    std::sync::Arc::new(MockVllmEngine)
+fn engine() -> std::sync::Arc<dyn switchboard_service::routers::instances::backend::InstanceBackend>
+{
+    std::sync::Arc::new(MockBackend)
 }
 
-/// A `VllmEngine` whose `list_instances` always errors, for exercising
-/// `list_running_models`'s 500 path - `MockVllmEngine` never errors.
+/// A `InstanceBackend` whose `list_instances` always errors, for exercising
+/// `list_running_models`'s 500 path - `MockBackend` never errors.
 struct FailingEngine;
 
 #[quench_core::async_trait]
-impl switchboard_service::routers::vllm::engine::VllmEngine for FailingEngine {
+impl switchboard_service::routers::instances::backend::InstanceBackend for FailingEngine {
     async fn list_instances(
         &self,
-    ) -> Result<Vec<switchboard_service::routers::vllm::types::VllmInstance>, String> {
+    ) -> Result<Vec<switchboard_service::routers::instances::types::Instance>, String> {
         Err("backend unreachable".to_string())
     }
 
     async fn launch_instance(
         &self,
-        _req: switchboard_service::routers::vllm::types::LaunchRequest,
-    ) -> Result<switchboard_service::routers::vllm::types::VllmInstance, String> {
+        _req: switchboard_service::routers::instances::types::LaunchRequest,
+    ) -> Result<switchboard_service::routers::instances::types::Instance, String> {
         unimplemented!("not exercised by this test")
     }
 
@@ -192,8 +193,9 @@ async fn list_running_models_returns_the_mock_engines_instances_when_admin() {
 
 #[quench_test::test]
 async fn list_running_models_maps_an_engine_error_to_500() {
-    let failing: std::sync::Arc<dyn switchboard_service::routers::vllm::engine::VllmEngine> =
-        std::sync::Arc::new(FailingEngine);
+    let failing: std::sync::Arc<
+        dyn switchboard_service::routers::instances::backend::InstanceBackend,
+    > = std::sync::Arc::new(FailingEngine);
     let resp = list_running_models(
         OptionalClaims(None),
         config(false),

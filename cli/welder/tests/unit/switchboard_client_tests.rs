@@ -37,7 +37,7 @@ fn address_joins_host_and_port() {
 async fn list_instances_parses_the_response_body() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(&(vec![instance("running", None)])),
             "application/json",
@@ -55,7 +55,7 @@ async fn list_instances_parses_the_response_body() {
 async fn list_instances_reports_a_non_success_response_as_an_error() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(500))
         .mount(&server)
         .await;
@@ -73,7 +73,7 @@ async fn list_instances_reports_a_non_success_response_as_an_error() {
 async fn launch_instance_parses_the_created_instance() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/vllm/instances"))
+        .and(path("/api/v1/inference/instances"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             quench_serde::json::to_string(&(instance("starting", None))),
             "application/json",

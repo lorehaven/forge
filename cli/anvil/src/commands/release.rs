@@ -706,7 +706,9 @@ pub const fn release_action_label(item: &ReleasePlanItem) -> &'static str {
         ReleaseKind::Docker => "docker release",
         ReleaseKind::Cargo if item.install_after_publish => "cargo publish + install",
         ReleaseKind::Cargo => "cargo publish",
-        ReleaseKind::CargoAndDocker if item.install_after_publish => "cargo publish + install + docker release",
+        ReleaseKind::CargoAndDocker if item.install_after_publish => {
+            "cargo publish + install + docker release"
+        }
         ReleaseKind::CargoAndDocker => "cargo publish + docker release",
     }
 }

@@ -1,17 +1,17 @@
 //! `reap_failed` - removes `Failed`-status instances (which vLLM pods never
 //! recover from, per the module docs) and leaves everything else alone.
-//! `MockVllmEngine` never produces a `Failed` instance itself, so this uses a
+//! `MockBackend` never produces a `Failed` instance itself, so this uses a
 //! small dedicated test engine that can be told exactly what to report.
 
 use quench_core::async_trait;
 use quench_core::time::Time;
 use std::sync::{Arc, Mutex};
-use switchboard_service::routers::vllm::engine::VllmEngine;
-use switchboard_service::routers::vllm::reaper::reap_failed;
-use switchboard_service::routers::vllm::types::{LaunchRequest, VllmInstance};
+use switchboard_service::routers::instances::backend::InstanceBackend;
+use switchboard_service::routers::instances::reaper::reap_failed;
+use switchboard_service::routers::instances::types::{Instance, LaunchRequest};
 
-fn instance(id: &str, status: &str) -> VllmInstance {
-    VllmInstance {
+fn instance(id: &str, status: &str) -> Instance {
+    Instance {
         id: id.to_string(),
         namespace: "default".to_string(),
         model: "m".to_string(),
@@ -26,6 +26,7 @@ fn instance(id: &str, status: &str) -> VllmInstance {
         enable_tool_calling: false,
         task: None,
         device: None,
+        engine: None,
         started_at: Time::now(),
         status: status.to_string(),
         log_path: None,
@@ -34,22 +35,22 @@ fn instance(id: &str, status: &str) -> VllmInstance {
 }
 
 struct RecordingEngine {
-    instances: Vec<VllmInstance>,
+    instances: Vec<Instance>,
     stopped: Arc<Mutex<Vec<String>>>,
     fail_list: bool,
     fail_stop_for: Option<String>,
 }
 
 #[async_trait]
-impl VllmEngine for RecordingEngine {
-    async fn list_instances(&self) -> Result<Vec<VllmInstance>, String> {
+impl InstanceBackend for RecordingEngine {
+    async fn list_instances(&self) -> Result<Vec<Instance>, String> {
         if self.fail_list {
             return Err("backend unreachable".to_string());
         }
         Ok(self.instances.clone())
     }
 
-    async fn launch_instance(&self, _req: LaunchRequest) -> Result<VllmInstance, String> {
+    async fn launch_instance(&self, _req: LaunchRequest) -> Result<Instance, String> {
         unimplemented!("not exercised by reaper tests")
     }
 
@@ -65,7 +66,7 @@ impl VllmEngine for RecordingEngine {
 #[quench_test::test]
 async fn reap_failed_stops_only_failed_instances() {
     let stopped = Arc::new(Mutex::new(Vec::new()));
-    let engine: Arc<dyn VllmEngine> = Arc::new(RecordingEngine {
+    let engine: Arc<dyn InstanceBackend> = Arc::new(RecordingEngine {
         instances: vec![
             instance("running-1", "running"),
             instance("failed-1", "failed"),
@@ -89,7 +90,7 @@ async fn reap_failed_stops_only_failed_instances() {
 #[quench_test::test]
 async fn reap_failed_does_nothing_when_listing_fails() {
     let stopped = Arc::new(Mutex::new(Vec::new()));
-    let engine: Arc<dyn VllmEngine> = Arc::new(RecordingEngine {
+    let engine: Arc<dyn InstanceBackend> = Arc::new(RecordingEngine {
         instances: vec![],
         stopped: stopped.clone(),
         fail_list: true,
@@ -104,7 +105,7 @@ async fn reap_failed_does_nothing_when_listing_fails() {
 #[quench_test::test]
 async fn reap_failed_continues_past_a_stop_failure_to_reap_the_rest() {
     let stopped = Arc::new(Mutex::new(Vec::new()));
-    let engine: Arc<dyn VllmEngine> = Arc::new(RecordingEngine {
+    let engine: Arc<dyn InstanceBackend> = Arc::new(RecordingEngine {
         instances: vec![instance("Failed", "Failed"), instance("Failed-2", "Failed")],
         stopped: stopped.clone(),
         fail_list: false,
@@ -122,7 +123,7 @@ async fn reap_failed_continues_past_a_stop_failure_to_reap_the_rest() {
 #[quench_test::test]
 async fn reap_failed_is_a_no_op_when_nothing_is_failed() {
     let stopped = Arc::new(Mutex::new(Vec::new()));
-    let engine: Arc<dyn VllmEngine> = Arc::new(RecordingEngine {
+    let engine: Arc<dyn InstanceBackend> = Arc::new(RecordingEngine {
         instances: vec![instance("a", "running"), instance("b", "starting")],
         stopped: stopped.clone(),
         fail_list: false,

@@ -29,7 +29,7 @@ pub fn store_lock() -> &'static Mutex<()> {
     LOCK.get_or_init(|| Mutex::new(()))
 }
 
-/// `MockVllmEngine` keeps its instances in a process-global static keyed by
+/// `MockBackend` keeps its instances in a process-global static keyed by
 /// `mock-{millisecond timestamp}`. Two tests launching within the same
 /// millisecond would collide on that key, so every test that launches or
 /// inspects a mock instance holds this lock for the duration.
