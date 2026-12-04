@@ -71,6 +71,7 @@ const OVERRIDE_FIELDS: &[&str] = &[
     "registries",
     "registry",
     "build_args",
+    "publish_crate",
 ];
 const INSTALL_FIELDS: &[&str] = &["packages"];
 const RELEASE_FIELDS: &[&str] = &[
@@ -525,6 +526,14 @@ fn check_package_override(
     }
     if let Some(v) = table.get("registries") {
         expect_string_array(v, &format!("{override_path}.registries"), issues);
+    }
+    if let Some(v) = table.get("publish_crate")
+        && v.as_bool().is_none()
+    {
+        issues.push(ConfigIssue {
+            path: format!("{override_path}.publish_crate"),
+            message: format!("expected true or false, found {}", v.type_name()),
+        });
     }
     if table.contains_key("registry") && table.contains_key("registries") {
         issues.push(ConfigIssue {

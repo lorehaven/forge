@@ -5,11 +5,11 @@ use anvil::commands::release::{
     collect_package_dependencies, compute_package_layers, ensure_release_tags_absent,
     get_transitive_dependencies, git_show_file_at_tag, is_docker_package, is_release_relevant_file,
     latest_package_tag, nothing_to_release_message, package_changed_since_tag, package_tag_name,
-    print_dry_run_plan_with_layers, release_action_label, release_order_graph,
+    print_dry_run_plan_with_layers, release_action_label, release_kind, release_order_graph,
     render_commit_message, resolve_release_targets, resolve_single_package, set_manifest_version,
     should_install_package, tag_exists, workspace_dependencies_table,
 };
-use anvil::config::{Config, DockerConfig, DockerModuleConfig, InstallConfig};
+use anvil::config::{Config, DockerConfig, DockerModuleConfig, DockerPackageOverride, InstallConfig};
 use quench_serde::json;
 use std::collections::{HashMap, HashSet};
 
@@ -288,6 +288,14 @@ fn release_action_label_covers_every_kind_and_install_combination() {
     assert_eq!(
         release_action_label(&plan_item("a", ReleaseKind::Cargo, false, false)),
         "cargo publish"
+    );
+    assert_eq!(
+        release_action_label(&plan_item("a", ReleaseKind::CargoAndDocker, false, true)),
+        "cargo publish + install + docker release"
+    );
+    assert_eq!(
+        release_action_label(&plan_item("a", ReleaseKind::CargoAndDocker, false, false)),
+        "cargo publish + docker release"
     );
 }
 
@@ -818,4 +826,67 @@ fn collect_package_dependencies_tells_publish_dependencies_from_dev_ones() {
     );
     assert!(app.external_workspace_deps.contains("serde"));
     assert!(!app.publish_deps.contains(&"helper".to_string()));
+}
+
+fn docker_config(publish_crate: bool) -> Config {
+    let overrides = std::iter::once((
+        "bellows".to_string(),
+        DockerPackageOverride { publish_crate, ..DockerPackageOverride::default() },
+    ))
+    .collect();
+    Config {
+        docker: DockerConfig {
+            modules: std::iter::once((
+                "bellows".to_string(),
+                DockerModuleConfig {
+                    packages: vec!["bellows".to_string(), "image-only".to_string()],
+                    dockerfile: "Dockerfile".to_string(),
+                    package_overrides: overrides,
+                },
+            ))
+            .collect(),
+            ..DockerConfig::default()
+        },
+        ..Config::default()
+    }
+}
+
+#[quench_test::test]
+fn release_kind_publishes_a_docker_package_as_a_crate_only_when_asked() {
+    let kind = |config: &Config, package: &str, disabled: bool| format!("{:?}", release_kind(config, package, disabled));
+    let both = docker_config(true);
+    assert_eq!(kind(&both, "bellows", false), "CargoAndDocker");
+    // `publish = false` in the manifest wins: there is no crate to publish.
+    assert_eq!(kind(&both, "bellows", true), "Docker");
+    // Another package of the same module is untouched by bellows' flag.
+    assert_eq!(kind(&both, "image-only", false), "Docker");
+    assert_eq!(kind(&both, "some-library", false), "Cargo");
+    // The default: a docker package is an image only.
+    assert_eq!(kind(&docker_config(false), "bellows", false), "Docker");
+}
+
+#[quench_test::test]
+fn publish_crate_is_read_from_the_package_table() {
+    let root = std::env::temp_dir().join(format!("anvil-publish-crate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join(".anvil.toml"),
+        r#"
+[docker]
+registry = "ennor.ddns.net/bellows"
+
+[docker.modules.bellows]
+dockerfile = "Dockerfile"
+packages = ["bellows"]
+
+[docker.modules.bellows.bellows]
+image_name = "bellows"
+publish_crate = true
+"#,
+    )
+    .unwrap();
+    let config = anvil::config::load_from(&root).unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(format!("{:?}", release_kind(&config, "bellows", false)), "CargoAndDocker");
 }

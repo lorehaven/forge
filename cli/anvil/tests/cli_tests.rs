@@ -126,6 +126,26 @@ fn config_check_rejects_a_malformed_anvil_toml_and_lists_every_problem() {
 }
 
 #[quench_test::test]
+fn config_check_accepts_publish_crate_and_rejects_a_non_boolean() {
+    let config = |value: &str| {
+        format!(
+            "[docker]\nregistry = \"r\"\n\n[docker.modules.m]\ndockerfile = \"Dockerfile\"\npackages = [\"p\"]\n\n[docker.modules.m.p]\npublish_crate = {value}\n"
+        )
+    };
+    let dir = quench_core::tmp::TempDir::new().expect("tempdir");
+    std::fs::write(dir.path().join(".anvil.toml"), config("true")).expect("write");
+    anvil().current_dir(dir.path()).args(["config", "check"]).assert().success();
+
+    std::fs::write(dir.path().join(".anvil.toml"), config("\"yes\"")).expect("write");
+    anvil()
+        .current_dir(dir.path())
+        .args(["config", "check"])
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains("docker.modules.m.p.publish_crate"));
+}
+
+#[quench_test::test]
 fn the_configuration_may_be_split_over_the_files_of_an_anvil_directory() {
     let dir = quench_core::tmp::TempDir::new().expect("tempdir");
     let parts = dir.path().join(".anvil");

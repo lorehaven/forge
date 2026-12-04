@@ -38,7 +38,7 @@ anvil release [--all | -p, --package <PACKAGE>] [--dry-run] [-y | --yes] [--no-d
 | `--all` | Release every package in `[release].packages` plus every package of every `[docker.modules.*]`. Conflicts with `--package`. (The `--help` text says `[publish].packages`; the configuration key is `[release].packages`.) |
 | `-p`, `--package <PACKAGE>` | One package. Must be a workspace member (`Package '<p>' is not a workspace member`). |
 | `--dry-run` | Print the plan and stop. |
-| `--no-docker` | Leave out the Docker packages, as targets and as dependencies of a target: only crates are published, tagged and (if configured) installed. For a job that has no Docker daemon, such as a Conveyor job pod. |
+| `--no-docker` | Leave out the Docker packages, as targets and as dependencies of a target: only crates are published, tagged and (if configured) installed. A Docker package with `publish_crate = true` is still published as a crate, without its image. For a job that has no Docker daemon, such as a Conveyor job pod. |
 | `-y`, `--yes` | Do not ask `Proceed with release? (yes/no)`. For a pipeline: the answer can also be piped in (`yes`/`y`), but **with no answer at all** (standard input closed) the release fails with `no answer to the confirmation (standard input is closed): pass --yes to release without asking`, so a pipeline never reports a release that did not happen. |
 
 Without either flag the package whose directory is the current directory is used, or the only workspace package; otherwise `Could not determine release target. Use --package <name> or --all`. With `--all` and nothing configured: `No release packages configured. Set [release].packages and/or [docker.modules.*].packages in .anvil.toml or .anvil/`; a configured name that is not a member: `Configured release package '<p>' is not a workspace member`.
@@ -52,7 +52,7 @@ Anvil collects the targets and all their workspace dependencies (transitively, o
 * a dependency taken with `{ workspace = true }` changed in the root `[workspace.dependencies]` since that tag, or
 * a workspace dependency of it is being released (propagated until stable).
 
-`publish = false` packages that are not Docker packages are never tagged or published; they only matter through their dependents. A package listed under `[docker.modules.*]` is a Docker release, every other one a Cargo release (`cargo publish`, plus `cargo install --path` if it is in `[install].packages`).
+`publish = false` packages that are not Docker packages are never tagged or published; they only matter through their dependents. A package listed under `[docker.modules.*]` is a Docker release, every other one a Cargo release (`cargo publish`, plus `cargo install --path` if it is in `[install].packages`). A Docker package whose override sets `publish_crate = true` is both: the Cargo release first, then the Docker one (unless its manifest says `publish = false`, which makes it a Docker release only). The dry run labels it `cargo publish + docker release` (`+ install` when installed).
 
 For a package that needs a release: if it already has a tag **and** the tag for its current manifest version exists, the version is bumped by one patch; otherwise (never released, or the manifest was bumped by hand past the last tag) the current version is tagged as it is. The tag is `<package>-v<version>`.
 
@@ -79,7 +79,7 @@ Layer 1:
 4. Bump the patch version of every bumped package: the first `version = ...` line in the `[package]` table of its `Cargo.toml` is rewritten to `version = "X.Y.Z"` (a trailing comment is kept). A `version = { workspace = true }` line is replaced by the literal version, which detaches the package from the workspace version. A manifest without `[package] version` fails with `No [package] version found in <path>`.
 5. `cargo build --package <p> ...` for all bumped packages in one call, to refresh `Cargo.lock`.
 6. `git add` the manifests and `Cargo.lock`, `git commit -m <message> -- <files>`, then `git push`. The message comes from `[release].commit_message_template` (default `release: bump package versions ({summary})`); placeholders `{summary}` (`pkg vX.Y.Z, pkg2 vX.Y.Z`), `{changelog}` (one `- pkg vX.Y.Z` per line), `{count}`.
-7. Per layer, per package: Docker packages run `docker release` (build, tag, push); Cargo packages run `cargo publish --registry <[release].registry> --package <p>`, with `CARGO_REGISTRIES_<REGISTRY>_TOKEN` set to a fresh `Bearer ...` token from Gatehouse when a secret file exists and the variable is not already in the environment; then `cargo install --path` when the package is in `[install].packages`.
+7. Per layer, per package: Docker packages run `docker release` (build, tag, push); Cargo packages run `cargo publish --registry <[release].registry> --package <p>`, with `CARGO_REGISTRIES_<REGISTRY>_TOKEN` set to a fresh `Bearer ...` token from Gatehouse when a secret file exists and the variable is not already in the environment; then `cargo install --path` when the package is in `[install].packages`; a `publish_crate` package then runs `docker release` too.
 8. After each package: `git tag <tag>` and `git push origin <tag>` (tags are pushed immediately so a later failure still leaves a record of what shipped).
 9. `✅ Release completed successfully`.
 

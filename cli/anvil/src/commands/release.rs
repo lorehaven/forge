@@ -14,6 +14,9 @@ use std::process::Command;
 pub enum ReleaseKind {
     Docker,
     Cargo,
+    /// `cargo publish` (and install), then the image: a docker package with
+    /// `publish_crate = true`.
+    CargoAndDocker,
 }
 
 /// Extensions that can actually affect what gets built or published.
@@ -87,6 +90,12 @@ pub fn release(
     if no_docker {
         // Nothing of a Docker package is built, pushed or tagged: not as a target, and not as a dependency of one.
         plan.retain(|item| !matches!(item.kind, ReleaseKind::Docker));
+        // A package that is also a crate is still published, just without its image.
+        for item in &mut plan {
+            if matches!(item.kind, ReleaseKind::CargoAndDocker) {
+                item.kind = ReleaseKind::Cargo;
+            }
+        }
     }
     plan.sort_by(|a, b| (a.layer, &a.package).cmp(&(b.layer, &b.package)));
 
@@ -144,7 +153,7 @@ pub fn release(
                 ReleaseKind::Docker => {
                     docker::release(config, &item.package)?;
                 }
-                ReleaseKind::Cargo => {
+                ReleaseKind::Cargo | ReleaseKind::CargoAndDocker => {
                     let mut cmd = Command::new("cargo");
                     cmd.arg("publish")
                         .arg("--registry")
@@ -161,6 +170,9 @@ pub fn release(
                     run_command(cmd, &format!("publish ({})", item.package))?;
                     if item.install_after_publish {
                         install::install(config, Some(item.package.clone()), false)?;
+                    }
+                    if matches!(item.kind, ReleaseKind::CargoAndDocker) {
+                        docker::release(config, &item.package)?;
                     }
                 }
             }
@@ -388,11 +400,7 @@ pub fn build_release_plan(
             .iter()
             .find(|pkg| &pkg.name == package_name)
             .with_context(|| format!("Package '{package_name}' not found in workspace metadata"))?;
-        let kind = if is_docker_package(config, package_name) {
-            ReleaseKind::Docker
-        } else {
-            ReleaseKind::Cargo
-        };
+        let kind = release_kind(config, package_name, pkg.publish_disabled());
 
         let needs_release = packages_to_release.contains(package_name);
 
@@ -698,6 +706,8 @@ pub const fn release_action_label(item: &ReleasePlanItem) -> &'static str {
         ReleaseKind::Docker => "docker release",
         ReleaseKind::Cargo if item.install_after_publish => "cargo publish + install",
         ReleaseKind::Cargo => "cargo publish",
+        ReleaseKind::CargoAndDocker if item.install_after_publish => "cargo publish + install + docker release",
+        ReleaseKind::CargoAndDocker => "cargo publish + docker release",
     }
 }
 
@@ -969,6 +979,27 @@ fn create_release_tag(item: &ReleasePlanItem) -> Result<()> {
     let mut push_cmd = Command::new("git");
     push_cmd.arg("push").arg("origin").arg(&item.tag_to_create);
     run_command(push_cmd, &format!("git push {}", item.tag_to_create))
+}
+
+/// How a package is released: a docker package as an image (and also as a crate
+/// with `publish_crate = true`, unless its manifest says `publish = false`),
+/// any other as a crate.
+#[must_use]
+pub fn release_kind(config: &Config, package: &str, publish_disabled: bool) -> ReleaseKind {
+    if !is_docker_package(config, package) {
+        return ReleaseKind::Cargo;
+    }
+    let publish_crate = config
+        .docker
+        .modules
+        .values()
+        .filter_map(|module| module.package_overrides.get(package))
+        .any(|o| o.publish_crate);
+    if publish_crate && !publish_disabled {
+        ReleaseKind::CargoAndDocker
+    } else {
+        ReleaseKind::Docker
+    }
 }
 
 #[must_use]

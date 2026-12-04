@@ -146,6 +146,13 @@ pub struct DockerPackageOverride {
     /// order is one whose cache misses at random.
     #[serde(default)]
     pub build_args: BTreeMap<String, String>,
+
+    /// Also `cargo publish` the package (and install it, if `[install]` lists
+    /// it) before its image is built: for a binary that ships both as a crate
+    /// and as an image. Off by default, so a service is never published to the
+    /// cargo registry just because its manifest does not say `publish = false`.
+    #[serde(default)]
+    pub publish_crate: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
