@@ -1,6 +1,6 @@
 [package]
 name = "kube-cluster"
-version = "0.1.0"
+version = "0.1.1"
 edition = { workspace = true }
 authors = { workspace = true }
 description = "A Kubernetes cluster spoken to directly: server-side apply, diff, delete, scale, restart, roll back, and waiting for rollouts and Jobs - no kubectl needed"

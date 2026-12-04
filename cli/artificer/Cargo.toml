@@ -1,6 +1,6 @@
 [package]
 name = "artificer"
-version = "0.1.7"
+version = "0.1.8"
 edition = { workspace = true }
 authors = { workspace = true }
 description = "Artificer - a coding assistant and prompt-to-project agent on local models: chat in a directory, or plan, test, code and review a whole Rust project"
