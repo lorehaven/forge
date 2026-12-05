@@ -22,7 +22,9 @@ pub fn pod_name(engine: Engine, model: &str, port: u16) -> String {
     let prefix = format!("{}-", engine.name());
     let prefix = prefix.as_str();
 
-    let safe_model = model.replace(['/', '.'], "-").to_lowercase();
+    // Lowercase letters, digits and single hyphens: a Hub id, but also a GGUF file path
+    // (`/mnt/.../Qwen_Qwen3.5-35B-A3B-Q4_K_M.gguf`) or any other model string bellows accepts.
+    let safe_model = dns_safe(model);
     let suffix = format!("-{port}");
     let full = format!("{prefix}{safe_model}{suffix}");
     if full.len() <= MAX_LEN {
@@ -44,6 +46,57 @@ pub fn pod_name(engine: Engine, model: &str, port: u16) -> String {
     }
 
     format!("{prefix}{truncated}-{hash}{suffix}")
+}
+
+/// `s` lowercased with every run of characters other than `a-z`, `0-9` turned into one `-`,
+/// without leading or trailing hyphens.
+fn dns_safe(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+/// The `inference-model` label value for a model.
+///
+/// `/` is written `--` (as pods have always carried it), other characters a label cannot hold
+/// as `-`, the value trimmed to start and end with a letter or digit, and cut to 63 characters
+/// with a hash of the whole name when longer. The exact model is in the `inference-model`
+/// annotation; the label is only read when that is missing.
+#[must_use]
+pub fn model_label(model: &str) -> String {
+    const MAX_LEN: usize = 63;
+    let mapped: String = model
+        .replace('/', "--")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let trimmed = mapped.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    if trimmed.len() <= MAX_LEN {
+        return trimmed.to_string();
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    model.hash(&mut hasher);
+    let hash = format!("{:08x}", hasher.finish() & u64::from(u32::MAX));
+    // Keep the end (the file or model name), not the common path prefix.
+    let keep = MAX_LEN - hash.len() - 1;
+    let tail = &trimmed[trimmed.len() - keep..];
+    let tail = tail.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
+    format!("{hash}-{tail}")
 }
 
 /// Env var that keeps `huggingface_hub/transformers/vLLM` on the mounted cache.
@@ -700,7 +753,7 @@ fn pod_manifest(
             "labels": {
                 "app": APP,
                 "app.kubernetes.io/managed-by": "switchboard",
-                "inference-model": req.model.replace('/', "--"), // Labels have restrictions
+                "inference-model": model_label(&req.model),
                 "inference-port": req.port.to_string(),
                 "inference-pod-name": pod_name,
             },

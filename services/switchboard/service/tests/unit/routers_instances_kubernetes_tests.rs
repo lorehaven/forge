@@ -6,7 +6,7 @@
 use quench_serde::Value;
 use switchboard_service::routers::instances::Engine;
 use switchboard_service::routers::instances::kubernetes::{
-    hf_offline_env, is_restorable, pod_name, pod_status, restored_pod,
+    hf_offline_env, is_restorable, model_label, pod_name, pod_status, restored_pod,
 };
 
 #[quench_test::test]
@@ -160,4 +160,42 @@ fn restored_pod_keeps_spec_but_drops_scheduler_and_token_state() {
         names(&spec["containers"][0]["volumeMounts"]),
         vec!["hf-cache".to_string()]
     );
+}
+
+/// Kubernetes rejects pod names with `_` and label values that are long or start with `-`: a
+/// GGUF file path (bellows loads GGUF by path) must still give valid ones.
+#[quench_test::test]
+fn gguf_paths_and_underscores_give_valid_names_and_labels() {
+    let path = "/mnt/tools/vllm/huggingface/hub/models--bartowski--Qwen_Qwen3.5-35B-A3B-GGUF/snapshots/abc/Qwen_Qwen3.5-35B-A3B-Q4_K_M.gguf";
+    for model in [path, "bartowski/Qwen_Qwen3.5-35B-A3B-GGUF", "a__b//c..d"] {
+        let name = pod_name(Engine::Bellows, model, 8000);
+        assert!(name.len() <= 63, "{name}");
+        assert!(
+            name.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'),
+            "{name}"
+        );
+        assert!(!name.contains("--") && name.ends_with("-8000"), "{name}");
+        let label = model_label(model);
+        assert!(label.len() <= 63, "{label}");
+        assert!(
+            label
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')),
+            "{label}"
+        );
+        assert!(
+            label.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && label.ends_with(|c: char| c.is_ascii_alphanumeric()),
+            "{label}"
+        );
+    }
+    assert_eq!(
+        pod_name(Engine::Bellows, "bartowski/Qwen_Qwen3.5-35B-A3B-GGUF", 8000),
+        "bellows-bartowski-qwen-qwen3-5-35b-a3b-gguf-8000"
+    );
+    // A Hub id keeps the label pods have always carried; a path keeps its file name.
+    assert_eq!(model_label("org/Model-7B"), "org--Model-7B");
+    assert!(model_label(path).ends_with("Qwen_Qwen3.5-35B-A3B-Q4_K_M.gguf"));
+    assert_ne!(model_label(path), model_label(&path.replace("abc", "abd")));
 }
