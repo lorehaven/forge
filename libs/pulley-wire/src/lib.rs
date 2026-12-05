@@ -54,7 +54,9 @@ pub mod kinds {
     pub const RELOAD: &str = "reload";
     /// Write (or, with no `content`, delete) the configuration file `name`, then reload.
     pub const WRITE_CONFIG: &str = "write_config";
-    pub const ALL: [&str; 4] = [RUN, DRY_RUN, RELOAD, WRITE_CONFIG];
+    /// Install the newest pulley from the crate registry (`cargo install`), then restart as it.
+    pub const UPDATE: &str = "update";
+    pub const ALL: [&str; 5] = [RUN, DRY_RUN, RELOAD, WRITE_CONFIG, UPDATE];
 }
 
 /// Work for an agent: what `next` answers when there is some.
@@ -76,6 +78,52 @@ pub struct Command {
     /// agent writes only if the file is still that: an edit made on the device meanwhile is not overwritten.
     #[serde(default)]
     pub base_sha256: String,
+}
+
+/// Where a device trades a one-time enrollment code for its key (`POST`, no key needed): `pulley agent enroll`.
+pub const ENROLL_PATH: &str = "/agent/v1/pulley/enroll";
+
+/// How long an enrollment code works after Gantry shows it.
+pub const ENROLL_VALID_SECS: i64 = 15 * 60;
+
+/// The letters an enrollment code is made of: no `0`/`O`, `1`/`I`, which are read for each other.
+pub const CODE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/// How many letters an enrollment code has (40 random bits); shown as two groups of four, `K7QM-4XPR`.
+pub const CODE_LEN: usize = 8;
+
+/// An enrollment code as it is compared and hashed: upper case, without dashes or spaces. `None` when it cannot be one.
+#[must_use]
+pub fn normalize_code(code: &str) -> Option<String> {
+    let plain: String = code
+        .chars()
+        .filter(|c| !matches!(c, '-' | ' ' | '\t'))
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    (plain.len() == CODE_LEN && plain.bytes().all(|b| CODE_ALPHABET.contains(&b))).then_some(plain)
+}
+
+/// An enrollment code as shown: `K7QM-4XPR`.
+#[must_use]
+pub fn show_code(plain: &str) -> String {
+    if plain.len() == CODE_LEN && plain.is_ascii() {
+        format!("{}-{}", &plain[..4], &plain[4..])
+    } else {
+        plain.to_string()
+    }
+}
+
+/// What a device sends to enroll.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Enroll {
+    pub code: String,
+}
+
+/// What it gets back: its name and its key, which Gantry never gives again.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Enrolled {
+    pub device: String,
+    pub key: String,
 }
 
 /// What an agent says about a command it is running.
@@ -102,6 +150,9 @@ pub struct Allow {
     /// Write and delete configuration files.
     #[serde(default)]
     pub config: bool,
+    /// Install a newer pulley with `cargo install` and restart.
+    #[serde(default)]
+    pub update: bool,
     /// The local paths a job written from Gantry may read or write under; empty is anywhere.
     #[serde(default)]
     pub roots: Vec<String>,

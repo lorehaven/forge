@@ -42,8 +42,8 @@ pub enum Command {
     /// Run continuous sync in the foreground, polling every job's `interval`
     Daemon,
 
-    /// The agent, which lets Gantry see this device: `check` sends a report now, `report` prints one. The daemon runs it
-    /// by itself once ~/.config/pulley/agent/agent.toml is there.
+    /// The agent, which lets Gantry see this device: `enroll` joins Gantry, `check` sends a report now, `report` prints
+    /// one. The daemon runs it by itself once ~/.config/pulley/agent/agent.toml is there.
     Agent {
         #[command(subcommand)]
         action: AgentAction,
@@ -70,6 +70,27 @@ pub enum ServiceAction {
 
 #[derive(Subcommand, Debug)]
 pub enum AgentAction {
+    /// Join Gantry with the one-time code its Pulley page shows: fetches this device's key, saves the agent's settings,
+    /// sends a first report and installs (or restarts) pulley's service
+    Enroll {
+        /// Gantry's address, with its prefix, as the page shows it (`https://ennor.ddns.net/gantry`)
+        server: String,
+        /// The code, like K7QM-4XPR (works once, for 15 minutes)
+        code: String,
+        /// What Gantry may do here, comma-separated: run (run, dry-run, reload), config (edit configuration files),
+        /// update (update pulley). Nothing when left out
+        #[arg(long, value_name = "WHAT")]
+        allow: Option<String>,
+        /// A local path jobs written from Gantry may use (repeatable); anywhere when none is given
+        #[arg(long = "root", value_name = "PATH")]
+        roots: Vec<String>,
+        /// Replace the agent settings this device has already
+        #[arg(long)]
+        force: bool,
+        /// Do not install or restart pulley's service
+        #[arg(long)]
+        no_service: bool,
+    },
     /// Send a report to Gantry now and say how it went: the way to try the agent's settings
     Check,
     /// Print the report the agent would send, as JSON, without sending it

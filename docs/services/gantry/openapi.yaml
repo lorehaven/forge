@@ -30,6 +30,10 @@ tags:
     description: Requested changes and their progress.
   - name: cluster
     description: The cluster as it is, by kind; its events and logs; delete, scale and edit; shells in pods.
+  - name: pulley
+    description: Devices that run a pulley agent, and the commands given to them (see pulley.md).
+  - name: agent
+    description: What pulley agents call, with their device key instead of a person's token.
   - name: auth
     description: Sign-in forwarded to gatehouse.
   - name: ui
@@ -1015,6 +1019,313 @@ paths:
               schema: {type: object}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/pulley/devices:
+    get:
+      tags: [pulley]
+      operationId: pulleyDevices
+      summary: Every pulley device
+      description: |
+        Each with whether it is online (heard from within 90 s) and its latest report. Configuration files carry their
+        hashes but not their text.
+      security: [{bearer: []}, {sessionCookie: []}]
+      x-permission: gantry:read
+      responses:
+        '200':
+          description: The devices.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/PulleyDevice'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [pulley]
+      operationId: pulleyAddDevice
+      summary: Add a device
+      description: |
+        Answers its key, shown this once (only its SHA-256 is kept), and the address the agent should call: the caller's
+        own (`X-Forwarded-Proto` and `Host`) plus BASE_PATH.
+      security: [{bearer: []}, {sessionCookie: []}]
+      x-permission: gantry:deploy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [id], properties: {id: {type: string, pattern: '^[a-z0-9][a-z0-9-]{0,62}$'}}}
+      responses:
+        '201':
+          description: The device's key.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PulleyNewDevice'}
+        '400': {description: 'Not a device name.', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/pulley/devices/{id}:
+    get:
+      tags: [pulley]
+      operationId: pulleyDevice
+      summary: One device, with its configuration files' text
+      security: [{bearer: []}, {sessionCookie: []}]
+      x-permission: gantry:read
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: The device.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PulleyDevice'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [pulley]
+      operationId: pulleyRemoveDevice
+      summary: Remove a device
+      description: Its key stops working and its commands go. The device keeps its own files.
+      security: [{bearer: []}, {sessionCookie: []}]
+      x-permission: gantry:deploy
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '204': {description: Removed.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/pulley/devices/{id}/key:
+    post:
+      tags: [pulley]
+      operationId: pulleyRekeyDevice
+      summary: A new key for a device
+      description: The old key stops working at once. Answered like adding a device.
+      security: [{bearer: []}, {sessionCookie: []}]
+      x-permission: gantry:deploy
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: The device's new key.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PulleyNewDevice'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/pulley/devices/{id}/commands:
+    get:
+      tags: [pulley]
+      operationId: pulleyCommands
+      summary: The last 20 commands given to a device
+      description: Newest first. Each output is cut to its last 4 KiB (`truncated`).
+      security: [{bearer: []}, {sessionCookie: []}]
+      x-permission: gantry:read
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: The commands.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/PulleyCommand'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [pulley]
+      operationId: pulleyGiveCommand
+      summary: Give a device a command
+      description: |
+        `run` (a job, or `all`), `dry_run` (a job), `reload`, `update` (install the newest pulley with cargo and
+        restart; needs `[allow] update`), or `write_config` (a plain `*.toml` name; no `content`
+        deletes; `base_sha256` is the version edited, empty for a new file). Refused (`400`) when the device has not
+        reported, does not allow it (its `[allow]`), has no such job, or the name or size (64 KiB) is wrong. A device
+        waiting at `next` gets it at once; the device checks it again itself.
+      security: [{bearer: []}, {sessionCookie: []}]
+      x-permission: gantry:deploy
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PulleyGive'}
+      responses:
+        '201':
+          description: The queued command.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PulleyCommand'}
+        '400': {description: 'Refused, with the reason.', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/pulley/commands/{id}:
+    get:
+      tags: [pulley]
+      operationId: pulleyCommand
+      summary: One command, with all its output kept (the last 256 KiB)
+      security: [{bearer: []}, {sessionCookie: []}]
+      x-permission: gantry:read
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: The command.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PulleyCommand'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/pulley/commands/{id}/cancel:
+    post:
+      tags: [pulley]
+      operationId: pulleyCancelCommand
+      summary: Cancel a command the device has not taken
+      security: [{bearer: []}, {sessionCookie: []}]
+      x-permission: gantry:deploy
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '204': {description: Cancelled.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /agent/v1/pulley/enroll:
+    post:
+      tags: [agent]
+      operationId: agentEnroll
+      summary: Trade an enrollment code for a device key
+      description: |
+        What `pulley agent enroll` calls. The one-time code Gantry showed when the device was added or given a new key
+        (8 letters and digits; case, dashes and spaces do not matter) is traded for a new key, which replaces the one
+        shown; the code is spent. A code works for 15 minutes, and not after the device has called with the shown key.
+        No device key is needed. Wrong codes are limited to 20 a minute, from anyone.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: {type: string, example: K7QM-4XPR}
+      responses:
+        '200':
+          description: Enrolled.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [device, key]
+                properties:
+                  device: {type: string}
+                  key: {type: string, description: 'The device''s key (`pdk_...`), given only here.'}
+        '404':
+          description: 'The code is wrong, used or expired.'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '429':
+          description: Too many wrong codes this minute.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+  /agent/v1/pulley/report:
+    post:
+      tags: [agent]
+      operationId: agentReport
+      summary: A device's report
+      description: Kept as the device's latest. Marks the device seen, and marks lost a command it said it ran and no longer lists.
+      security: [{deviceKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PulleyReport'}
+      responses:
+        '204': {description: Kept.}
+        '401':
+          description: 'Missing, unknown, rotated or removed device key.'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+  /agent/v1/pulley/next:
+    get:
+      tags: [agent]
+      operationId: agentNext
+      summary: Wait for work
+      description: |
+        The device's oldest waiting command, at once or as soon as one is given while the call is held open (up to
+        `wait` seconds, at most 25); `204` with none. Marks the device seen. A command handed out 30 s ago that the device
+        never said it took is handed out again.
+      security: [{deviceKey: []}]
+      parameters:
+        - {name: wait, in: query, required: false, schema: {type: integer, minimum: 0, maximum: 25}}
+      responses:
+        '200':
+          description: A command.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PulleyAgentCommand'}
+        '204': {description: Nothing to do.}
+        '401':
+          description: 'Missing, unknown, rotated or removed device key.'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+  /agent/v1/pulley/commands/{id}:
+    post:
+      tags: [agent]
+      operationId: agentCommandUpdate
+      summary: How a command goes
+      description: Output to add, and maybe a state (`running`, `succeeded`, `failed`). Marks the device seen.
+      security: [{deviceKey: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                output: {type: string}
+                state: {type: [string, 'null'], enum: [running, succeeded, failed, null]}
+                error: {type: [string, 'null']}
+      responses:
+        '204': {description: Taken.}
+        '401':
+          description: 'Missing, unknown, rotated or removed device key.'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '410':
+          description: The command is over, or not this device's; send nothing more of it.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+  /ui/pulley:
+    get:
+      tags: [ui]
+      operationId: uiPulley
+      summary: 'The Pulley devices'
+      security: [{sessionCookie: []}]
+      responses:
+        '200': {description: 'The page.'}
+        '302': {description: 'No session.'}
+  /ui/pulley/{id}:
+    get:
+      tags: [ui]
+      operationId: uiPulleyDevice
+      summary: 'One Pulley device'
+      security: [{sessionCookie: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 'The page.'}
+        '302': {description: 'No session.'}
 components:
   securitySchemes:
     bearer:
@@ -1027,6 +1338,11 @@ components:
       in: cookie
       name: forge_session
       description: The realm session cookie (name from AUTH_COOKIE_NAME).
+    deviceKey:
+      type: http
+      scheme: bearer
+      bearerFormat: pdk_ device key
+      description: A pulley device's key, issued by Gantry (`pdk_` and 64 hex digits). Only the agent routes take it.
   responses:
     Unauthorized:
       description: No valid token or session. A browser request is redirected instead.
@@ -1515,3 +1831,120 @@ components:
         next: {type: integer, format: int64, description: Where to ask from next.}
         closed: {type: [string, 'null'], description: Why it ended, when the pod said.}
         ended: {type: boolean}
+    PulleyDevice:
+      type: object
+      required: [id, online]
+      properties:
+        id: {type: string}
+        online: {type: boolean, description: Heard from within 90 s.}
+        silent_secs: {type: [integer, 'null'], description: Since the last call of any kind; null when never.}
+        reported_secs: {type: [integer, 'null'], description: Since the last report.}
+        enroll_secs: {type: [integer, 'null'], description: 'How long its enrollment code still works; null when it has none.'}
+        created_by: {type: string}
+        created_at: {type: string}
+        report:
+          oneOf:
+            - {$ref: '#/components/schemas/PulleyReport'}
+            - {type: 'null'}
+    PulleyNewDevice:
+      type: object
+      required: [id, key, server, code]
+      properties:
+        id: {type: string}
+        key: {type: string, description: 'The device key, shown only here.'}
+        server: {type: string, description: Gantry's address for the agent's settings.}
+        code: {type: string, description: 'One-time enrollment code (`K7QM-4XPR`) for `pulley agent enroll`; works for 15 minutes.', example: K7QM-4XPR}
+    PulleyReport:
+      type: object
+      description: 'What an agent says about its device (pulley-wire `Report`). Times are seconds since the epoch by the device''s clock.'
+      required: [agent]
+      properties:
+        agent:
+          type: object
+          properties:
+            version: {type: string}
+            hostname: {type: string}
+            os: {type: string}
+            arch: {type: string}
+            booted: {type: [integer, 'null']}
+            started: {type: integer}
+            sent: {type: integer}
+        contact_error:
+          type: [object, 'null']
+          properties:
+            since: {type: integer}
+            last: {type: integer}
+            failures: {type: integer}
+            message: {type: string}
+        config_error: {type: [string, 'null']}
+        configs:
+          type: array
+          items:
+            type: object
+            properties:
+              path: {type: string}
+              sha256: {type: string}
+              bytes: {type: integer}
+              content: {type: [string, 'null']}
+              error: {type: [string, 'null']}
+              name: {type: [string, 'null'], description: The name Gantry may edit it by.}
+        jobs:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              desc: {type: string}
+              src: {type: string}
+              dest: {type: string}
+              delete: {type: boolean}
+              interval: {type: [integer, 'null']}
+              state: {type: string}
+              source: {type: [object, 'null']}
+              live: {type: [object, 'null']}
+              runs: {type: array, items: {type: object}}
+        allow:
+          type: object
+          properties:
+            run: {type: boolean}
+            config: {type: boolean}
+            update: {type: boolean}
+            roots: {type: array, items: {type: string}}
+        running: {type: array, items: {type: string}, description: Ids of the commands running now.}
+    PulleyGive:
+      type: object
+      required: [kind]
+      properties:
+        kind: {type: string, enum: [run, dry_run, reload, write_config, update]}
+        job: {type: string}
+        name: {type: string}
+        content: {type: [string, 'null']}
+        base_sha256: {type: string}
+    PulleyAgentCommand:
+      type: object
+      description: A command as the device gets it (pulley-wire `Command`).
+      required: [id, kind]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [run, dry_run, reload, write_config, update]}
+        job: {type: string}
+        name: {type: string}
+        content: {type: [string, 'null']}
+        base_sha256: {type: string}
+    PulleyCommand:
+      type: object
+      required: [id, device, kind, state]
+      properties:
+        id: {type: string}
+        device: {type: string}
+        kind: {type: string, enum: [run, dry_run, reload, write_config, update]}
+        job: {type: string}
+        name: {type: string}
+        deletes: {type: boolean}
+        state: {type: string, enum: [queued, sent, running, succeeded, failed, lost, cancelled]}
+        output: {type: string}
+        truncated: {type: boolean}
+        error: {type: [string, 'null']}
+        requested_by: {type: string}
+        created_at: {type: string}
+        age_secs: {type: integer}

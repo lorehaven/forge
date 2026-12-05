@@ -5,7 +5,7 @@
 //! a machine speak for it, and a command changes what the device does. The device has the last word: it refuses what its
 //! own settings do not allow (`pulley_wire::Allow`), and the page offers only what it allows. The agents' own calls are elsewhere (`routers::agent`): they carry a device key, not a person's token.
 
-use crate::domain::pulley::{Device, Pulley, hash_key, new_key};
+use crate::domain::pulley::{Device, Pulley, hash_key, new_code, new_key};
 use crate::domain::pulley_commands::{CommandRow, tail};
 use crate::routers::api::{ApiError, OptionalClaims, actor, authz, json_error};
 use gantry_core::{NewDevice, PulleyCommand, PulleyDevice};
@@ -46,6 +46,10 @@ pub fn view(device: Device, now: Time, with_text: bool) -> PulleyDevice {
         created_by: device.created_by,
         created_at: device.created_at.to_rfc3339(),
         report,
+        enroll_secs: device
+            .enroll_until
+            .map(|until| until.timestamp() - now.timestamp())
+            .filter(|secs| *secs > 0),
     }
 }
 
@@ -143,10 +147,15 @@ pub async fn add(
             "a device name is 1 to 63 lowercase letters, digits and dashes, starting with a letter or digit",
         ));
     }
-    let key = new_key();
+    let (key, code) = (new_key(), new_code());
     if !pulley
         .devices
-        .add(&id, &hash_key(&key), &actor(claims.as_ref()))
+        .add(
+            &id,
+            &hash_key(&key),
+            &hash_key(&code),
+            &actor(claims.as_ref()),
+        )
         .await?
     {
         return Ok(json_error(
@@ -156,7 +165,16 @@ pub async fn add(
     }
     quench_log::info!("pulley: device {id} added by {}", actor(claims.as_ref()));
     let server = format!("{origin}{}", pulley.base_path);
-    Ok(json(StatusCode::CREATED, &NewDevice { id, key, server }))
+    let code = pulley_wire::show_code(&code);
+    Ok(json(
+        StatusCode::CREATED,
+        &NewDevice {
+            id,
+            key,
+            server,
+            code,
+        },
+    ))
 }
 
 /// A new key for a device whose key was lost or leaked: the old one stops working at once.
@@ -174,8 +192,12 @@ pub async fn rekey(
             "a new key needs deploy access",
         ));
     }
-    let key = new_key();
-    if !pulley.devices.rekey(&id, &hash_key(&key)).await? {
+    let (key, code) = (new_key(), new_code());
+    if !pulley
+        .devices
+        .rekey(&id, &hash_key(&key), &hash_key(&code))
+        .await?
+    {
         return Ok(json_error(StatusCode::NOT_FOUND, "no such device"));
     }
     quench_log::info!(
@@ -183,7 +205,16 @@ pub async fn rekey(
         actor(claims.as_ref())
     );
     let server = format!("{origin}{}", pulley.base_path);
-    Ok(json(StatusCode::OK, &NewDevice { id, key, server }))
+    let code = pulley_wire::show_code(&code);
+    Ok(json(
+        StatusCode::OK,
+        &NewDevice {
+            id,
+            key,
+            server,
+            code,
+        },
+    ))
 }
 
 #[delete("/api/v1/pulley/devices/{id}")]
@@ -308,6 +339,11 @@ pub fn refusal(body: &GiveCommand, report: Option<&Report>) -> Option<&'static s
             "the device does not allow its configuration to be changed from Gantry ([allow] config in its agent.toml)",
         );
     }
+    if body.kind == kinds::UPDATE {
+        return (!report.allow.update).then_some(
+            "the device does not allow updates from Gantry ([allow] update in its agent.toml)",
+        );
+    }
     if !writes && !report.allow.run {
         return Some(
             "the device does not allow commands from Gantry ([allow] run in its agent.toml)",
@@ -355,10 +391,11 @@ pub async fn give(
         return Ok(json_error(StatusCode::BAD_REQUEST, why));
     }
     let writes = body.kind == kinds::WRITE_CONFIG;
+    let about_a_job = matches!(body.kind.as_str(), kinds::RUN | kinds::DRY_RUN);
     let command = Command {
         id: String::new(),
         kind: body.kind,
-        job: if writes { String::new() } else { body.job },
+        job: if about_a_job { body.job } else { String::new() },
         name: if writes { body.name } else { String::new() },
         content: if writes { body.content } else { None },
         base_sha256: if writes {

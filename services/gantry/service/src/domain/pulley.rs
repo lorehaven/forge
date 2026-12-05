@@ -23,6 +23,8 @@ pub struct Device {
     /// The latest report, and when it came.
     pub report: Option<Report>,
     pub reported_at: Option<Time>,
+    /// Until when its enrollment code works; `None` when it has none (used, or replaced by the key's first use).
+    pub enroll_until: Option<Time>,
 }
 
 impl Device {
@@ -43,10 +45,20 @@ impl Device {
 
 #[async_trait]
 pub trait DeviceStore: Send + Sync {
-    /// Adds a device with this key. `false` when the id is taken.
-    async fn add(&self, id: &str, key_hash: &str, by: &str) -> Result<bool, GantryError>;
-    /// Gives a device a new key; the old one stops working. `false` when there is no such device.
-    async fn rekey(&self, id: &str, key_hash: &str) -> Result<bool, GantryError>;
+    /// Adds a device with this key and enrollment code (working for [`pulley_wire::ENROLL_VALID_SECS`]). `false` when
+    /// the id is taken.
+    async fn add(
+        &self,
+        id: &str,
+        key_hash: &str,
+        code_hash: &str,
+        by: &str,
+    ) -> Result<bool, GantryError>;
+    /// Gives a device a new key and enrollment code; the old ones stop working. `false` when there is no such device.
+    async fn rekey(&self, id: &str, key_hash: &str, code_hash: &str) -> Result<bool, GantryError>;
+    /// Trades a working enrollment code for a new key: the device it was for, now with that key and no code. `None`
+    /// when no device has that code, or it expired.
+    async fn enroll(&self, code_hash: &str, key_hash: &str) -> Result<Option<String>, GantryError>;
     /// `false` when there was no such device.
     async fn remove(&self, id: &str) -> Result<bool, GantryError>;
     async fn list(&self) -> Result<Vec<Device>, GantryError>;
@@ -62,6 +74,16 @@ pub trait DeviceStore: Send + Sync {
 pub fn new_key() -> String {
     let bytes = quench_core::random::bytes::<32>();
     format!("{KEY_PREFIX}{}", hex(&bytes))
+}
+
+/// A new enrollment code, as typed (no dash): [`pulley_wire::CODE_LEN`] letters of [`pulley_wire::CODE_ALPHABET`]. The
+/// alphabet has 32 letters, so a random byte picks one without bias.
+#[must_use]
+pub fn new_code() -> String {
+    quench_core::random::bytes::<{ pulley_wire::CODE_LEN }>()
+        .iter()
+        .map(|b| char::from(pulley_wire::CODE_ALPHABET[usize::from(*b) % 32]))
+        .collect()
 }
 
 /// What is stored of a key.
@@ -93,7 +115,7 @@ impl PgDevices {
     }
 }
 
-const COLUMNS: &str = "id, created_by, created_at, last_seen, report, reported_at";
+const COLUMNS: &str = "id, created_by, created_at, last_seen, report, reported_at, enroll_until";
 
 fn from_row(row: &quench_pg::Row) -> Result<Device, GantryError> {
     let report: Option<quench_serde::Value> = row.get("report")?;
@@ -105,26 +127,55 @@ fn from_row(row: &quench_pg::Row) -> Result<Device, GantryError> {
         // A report this Gantry cannot read (written by a newer one) is no report, not a broken page.
         report: report.and_then(|value| quench_serde::from_value(&value).ok()),
         reported_at: row.get("reported_at")?,
+        enroll_until: row.get("enroll_until")?,
     })
 }
 
 #[async_trait]
 impl DeviceStore for PgDevices {
-    async fn add(&self, id: &str, key_hash: &str, by: &str) -> Result<bool, GantryError> {
+    async fn add(
+        &self,
+        id: &str,
+        key_hash: &str,
+        code_hash: &str,
+        by: &str,
+    ) -> Result<bool, GantryError> {
         let pool = pool(&self.db)?;
         let schema = schema();
         let sql = format!(
-            "INSERT INTO {schema}.pulley_devices (id, key_hash, created_by) VALUES ($1, $2, $3) \
-             ON CONFLICT (id) DO NOTHING"
+            "INSERT INTO {schema}.pulley_devices (id, key_hash, created_by, enroll_hash, enroll_until) \
+             VALUES ($1, $2, $3, $4, NOW() + make_interval(secs => $5::text::int)) ON CONFLICT (id) DO NOTHING"
         );
-        Ok(pool.execute(&sql, &[&id, &key_hash, &by]).await? == 1)
+        let valid = pulley_wire::ENROLL_VALID_SECS.to_string();
+        Ok(pool
+            .execute(&sql, &[&id, &key_hash, &by, &code_hash, &valid])
+            .await?
+            == 1)
     }
 
-    async fn rekey(&self, id: &str, key_hash: &str) -> Result<bool, GantryError> {
+    async fn rekey(&self, id: &str, key_hash: &str, code_hash: &str) -> Result<bool, GantryError> {
         let pool = pool(&self.db)?;
         let schema = schema();
-        let sql = format!("UPDATE {schema}.pulley_devices SET key_hash = $2 WHERE id = $1");
-        Ok(pool.execute(&sql, &[&id, &key_hash]).await? == 1)
+        let sql = format!(
+            "UPDATE {schema}.pulley_devices SET key_hash = $2, enroll_hash = $3, \
+             enroll_until = NOW() + make_interval(secs => $4::text::int) WHERE id = $1"
+        );
+        let valid = pulley_wire::ENROLL_VALID_SECS.to_string();
+        Ok(pool
+            .execute(&sql, &[&id, &key_hash, &code_hash, &valid])
+            .await?
+            == 1)
+    }
+
+    async fn enroll(&self, code_hash: &str, key_hash: &str) -> Result<Option<String>, GantryError> {
+        let pool = pool(&self.db)?;
+        let schema = schema();
+        let sql = format!(
+            "UPDATE {schema}.pulley_devices SET key_hash = $2, enroll_hash = NULL, enroll_until = NULL \
+             WHERE enroll_hash = $1 AND enroll_until > NOW() RETURNING id"
+        );
+        let row = pool.query_opt(&sql, &[&code_hash, &key_hash]).await?;
+        row.map(|row| row.get("id")).transpose().map_err(Into::into)
     }
 
     async fn remove(&self, id: &str) -> Result<bool, GantryError> {
@@ -154,7 +205,8 @@ impl DeviceStore for PgDevices {
         let pool = pool(&self.db)?;
         let schema = schema();
         let sql = format!(
-            "UPDATE {schema}.pulley_devices SET last_seen = NOW() WHERE key_hash = $1 RETURNING id"
+            "UPDATE {schema}.pulley_devices SET last_seen = NOW(), enroll_hash = NULL, enroll_until = NULL \
+             WHERE key_hash = $1 RETURNING id"
         );
         let row = pool.query_opt(&sql, &[&key_hash]).await?;
         row.map(|row| row.get("id")).transpose().map_err(Into::into)
@@ -177,6 +229,8 @@ impl DeviceStore for PgDevices {
 #[derive(Debug, Default)]
 pub struct MemoryDevices {
     rows: Mutex<BTreeMap<String, (String, Device)>>,
+    /// Enrollment code hashes, by device.
+    codes: Mutex<BTreeMap<String, String>>,
 }
 
 impl MemoryDevices {
@@ -191,6 +245,28 @@ impl MemoryDevices {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    fn codes(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, String>> {
+        self.codes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn set_code(&self, id: &str, code_hash: &str) {
+        self.codes().insert(id.to_string(), code_hash.to_string());
+        if let Some((_, device)) = self.rows().get_mut(id) {
+            device.enroll_until = Some(Time::from_unix(
+                Time::now().timestamp() + pulley_wire::ENROLL_VALID_SECS,
+            ));
+        }
+    }
+
+    /// Sets until when a device's enrollment code works, as a test needs it.
+    pub fn set_enroll_until(&self, id: &str, at: Option<Time>) {
+        if let Some((_, device)) = self.rows().get_mut(id) {
+            device.enroll_until = at;
+        }
+    }
+
     /// Sets when a device was last heard from, as a test needs it.
     pub fn set_last_seen(&self, id: &str, at: Option<Time>) {
         if let Some((_, device)) = self.rows().get_mut(id) {
@@ -201,7 +277,13 @@ impl MemoryDevices {
 
 #[async_trait]
 impl DeviceStore for MemoryDevices {
-    async fn add(&self, id: &str, key_hash: &str, by: &str) -> Result<bool, GantryError> {
+    async fn add(
+        &self,
+        id: &str,
+        key_hash: &str,
+        code_hash: &str,
+        by: &str,
+    ) -> Result<bool, GantryError> {
         let device = Device {
             id: id.to_string(),
             created_by: by.to_string(),
@@ -209,6 +291,7 @@ impl DeviceStore for MemoryDevices {
             last_seen: None,
             report: None,
             reported_at: None,
+            enroll_until: None,
         };
         let mut rows = self.rows();
         let taken = rows.contains_key(id) || rows.values().any(|(hash, _)| hash == key_hash);
@@ -216,17 +299,52 @@ impl DeviceStore for MemoryDevices {
             rows.insert(id.to_string(), (key_hash.to_string(), device));
         }
         drop(rows);
+        if !taken {
+            self.set_code(id, code_hash);
+        }
         Ok(!taken)
     }
 
-    async fn rekey(&self, id: &str, key_hash: &str) -> Result<bool, GantryError> {
-        Ok(self.rows().get_mut(id).is_some_and(|(hash, _)| {
+    async fn rekey(&self, id: &str, key_hash: &str, code_hash: &str) -> Result<bool, GantryError> {
+        let found = self.rows().get_mut(id).is_some_and(|(hash, _)| {
             *hash = key_hash.to_string();
             true
-        }))
+        });
+        if found {
+            self.set_code(id, code_hash);
+        }
+        Ok(found)
+    }
+
+    async fn enroll(&self, code_hash: &str, key_hash: &str) -> Result<Option<String>, GantryError> {
+        let found = self
+            .codes()
+            .iter()
+            .find(|(_, hash)| *hash == code_hash)
+            .map(|(id, _)| id.clone());
+        let Some(id) = found else {
+            return Ok(None);
+        };
+        let now = Time::now().timestamp();
+        let traded = self.rows().get_mut(&id).is_some_and(|(hash, device)| {
+            let works = device
+                .enroll_until
+                .is_some_and(|until| until.timestamp() > now);
+            if works {
+                *hash = key_hash.to_string();
+                device.enroll_until = None;
+            }
+            works
+        });
+        if !traded {
+            return Ok(None);
+        }
+        self.codes().remove(&id);
+        Ok(Some(id))
     }
 
     async fn remove(&self, id: &str) -> Result<bool, GantryError> {
+        self.codes().remove(id);
         Ok(self.rows().remove(id).is_some())
     }
 
@@ -239,14 +357,19 @@ impl DeviceStore for MemoryDevices {
     }
 
     async fn contact(&self, key_hash: &str) -> Result<Option<String>, GantryError> {
-        Ok(self
+        let id = self
             .rows()
             .values_mut()
             .find(|(hash, _)| hash == key_hash)
             .map(|(_, device)| {
                 device.last_seen = Some(Time::now());
+                device.enroll_until = None;
                 device.id.clone()
-            }))
+            });
+        if let Some(id) = &id {
+            self.codes().remove(id);
+        }
+        Ok(id)
     }
 
     async fn report(&self, id: &str, report: &Report) -> Result<(), GantryError> {
@@ -269,6 +392,8 @@ pub struct Pulley {
     pub base_path: String,
     /// Woken when a command is queued, so a device waiting at `next` gets it at once.
     pub wake: tokio::sync::Notify,
+    /// Wrong enrollment codes in the current minute: when it started, and how many.
+    enroll_misses: Mutex<(std::time::Instant, u32)>,
 }
 
 impl Pulley {
@@ -283,9 +408,35 @@ impl Pulley {
             max_wait: std::time::Duration::from_secs(pulley_wire::POLL_WAIT_SECS),
             base_path: String::new(),
             wake: tokio::sync::Notify::new(),
+            enroll_misses: Mutex::new((std::time::Instant::now(), 0)),
         }
     }
+
+    /// Whether another enrollment attempt may be made now: no more than [`ENROLL_MISSES_PER_MINUTE`] wrong codes a
+    /// minute, from anyone. With 40-bit codes that work 15 minutes, guessing is hopeless either way; this keeps it so.
+    pub fn may_try_enroll(&self) -> bool {
+        let mut misses = self
+            .enroll_misses
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if misses.0.elapsed() >= std::time::Duration::from_secs(60) {
+            *misses = (std::time::Instant::now(), 0);
+        }
+        misses.1 < ENROLL_MISSES_PER_MINUTE
+    }
+
+    /// Counts a wrong enrollment code.
+    pub fn missed_enroll(&self) {
+        let mut misses = self
+            .enroll_misses
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        misses.1 = misses.1.saturating_add(1);
+    }
 }
+
+/// Wrong enrollment codes Gantry takes in a minute, from anyone, before it answers `429`.
+pub const ENROLL_MISSES_PER_MINUTE: u32 = 20;
 
 impl std::fmt::Debug for Pulley {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

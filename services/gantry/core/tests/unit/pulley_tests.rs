@@ -163,3 +163,30 @@ fn sizes_read_in_1024s() {
     assert_eq!(bytes(1536), "1.5 KB");
     assert_eq!(bytes(3 * 1024 * 1024 * 1024), "3.0 GB");
 }
+
+#[quench_test::test]
+fn a_device_waiting_to_enroll_says_how_long_its_code_works() {
+    let device = PulleyDevice {
+        id: "nas".into(),
+        enroll_secs: Some(600),
+        ..PulleyDevice::default()
+    };
+    let notes = gantry_core::pulley::notes(&device);
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].key, "ui_pulley_note_enrolling");
+    assert_eq!(notes[0].args[0].0, "for");
+}
+
+#[quench_test::test]
+fn the_enroll_command_is_the_address_and_the_code() {
+    let added = gantry_core::NewDevice {
+        id: "nas".into(),
+        key: "pdk_x".into(),
+        server: "https://ennor.ddns.net/gantry".into(),
+        code: "K7QM-4XPR".into(),
+    };
+    assert_eq!(
+        added.enroll_command(),
+        "pulley agent enroll https://ennor.ddns.net/gantry K7QM-4XPR"
+    );
+}

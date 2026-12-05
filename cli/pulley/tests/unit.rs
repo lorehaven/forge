@@ -9,6 +9,8 @@ mod cli_tests;
 mod config_tests;
 #[path = "unit/daemon_tests.rs"]
 mod daemon_tests;
+#[path = "unit/enroll_tests.rs"]
+mod enroll_tests;
 #[path = "unit/env_support.rs"]
 mod env_support;
 #[path = "unit/job_log_tests.rs"]
@@ -38,6 +40,8 @@ mod service_unix_systemd_tests;
 mod source_tests;
 #[path = "unit/status_tests.rs"]
 mod status_tests;
+#[path = "unit/update_tests.rs"]
+mod update_tests;
 
 /// Runs every test against a scratch `HOME`, set here before any test thread exists. Tests that drive the daemon write job
 /// logs and run history under `~/.config/pulley`; without this they would land in the real home of whoever runs the tests.

@@ -3,9 +3,9 @@
 //! Outside `/api/v1`, so the realm's login does not apply: an agent has no person's token, it has its device's key
 //! (`Authorization: Bearer pdk_...`), and the key alone says which device is calling. Every call marks the device seen.
 
-use crate::domain::pulley::{Pulley, hash_key};
+use crate::domain::pulley::{Pulley, hash_key, new_key};
 use crate::routers::api::{ApiError, json_error};
-use pulley_wire::{CommandUpdate, Report};
+use pulley_wire::{CommandUpdate, Enroll, Enrolled, Report};
 use quench_core::async_trait;
 use quench_core::time::Time;
 use quench_http::prelude::{
@@ -157,7 +157,46 @@ pub async fn progress(
     }
 }
 
+/// A device trades its one-time code for a key of its own (`pulley agent enroll`).
+///
+/// No key is needed: the code is the credential, it works once and for 15 minutes, and wrong ones are limited ([`Pulley::may_try_enroll`]). `200` with
+/// `Enrolled`; `404` for a code that is wrong, used or expired; `429` after too many wrong ones.
+#[post("/agent/v1/pulley/enroll")]
+pub async fn enroll(
+    Inject(pulley): Inject<Pulley>,
+    Json(body): Json<Enroll>,
+) -> Result<Response, ApiError> {
+    if !pulley.may_try_enroll() {
+        return Ok(json_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many wrong enrollment codes: wait a minute",
+        ));
+    }
+    let known = match pulley_wire::normalize_code(&body.code) {
+        Some(code) => {
+            let key = new_key();
+            pulley
+                .devices
+                .enroll(&hash_key(&code), &hash_key(&key))
+                .await?
+                .map(|device| Enrolled { device, key })
+        }
+        None => None,
+    };
+    let Some(enrolled) = known else {
+        pulley.missed_enroll();
+        return Ok(json_error(
+            StatusCode::NOT_FOUND,
+            "this enrollment code is wrong, used or expired: get a new one with New key in Gantry",
+        ));
+    };
+    quench_log::info!("pulley: device {} enrolled", enrolled.device);
+    Ok(Response::json(StatusCode::OK, &enrolled)
+        .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR)))
+}
+
 pub fn register_routes() {
+    let _ = enroll as fn(_, _) -> _;
     let _ = report as fn(_, _, _) -> _;
     let _ = next as fn(_, _, _) -> _;
     let _ = progress as fn(_, _, _, _) -> _;

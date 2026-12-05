@@ -24,6 +24,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some(Command::Agent { action }) => {
             return match action {
+                AgentAction::Enroll {
+                    server,
+                    code,
+                    allow,
+                    roots,
+                    force,
+                    no_service,
+                } => pulley::enroll::enroll(&pulley::enroll::Request {
+                    server,
+                    code,
+                    allow: pulley::enroll::parse_allow(allow.as_deref(), &roots)?,
+                    force,
+                    service: !no_service,
+                }),
                 AgentAction::Check => pulley::agent::check(),
                 AgentAction::Report => pulley::agent::print_report(),
             };

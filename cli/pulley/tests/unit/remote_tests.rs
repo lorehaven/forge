@@ -33,6 +33,8 @@ const fn everything() -> Allow {
     Allow {
         run: true,
         config: true,
+        // Never in a test: an update runs cargo.
+        update: false,
         roots: Vec::new(),
     }
 }

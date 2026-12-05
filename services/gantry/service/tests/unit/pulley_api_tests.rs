@@ -106,6 +106,7 @@ fn report() -> Report {
         allow: Allow {
             run: true,
             config: true,
+            update: false,
             roots: Vec::new(),
         },
         ..Report::default()
@@ -817,5 +818,184 @@ async fn a_list_of_commands_carries_the_end_of_long_output() {
             .unwrap()
             .len(),
         10_003
+    );
+}
+
+#[quench_test::test]
+async fn an_update_is_given_only_to_a_device_that_allows_updates() {
+    let rig = rig(true).await;
+    let key = add(&rig, "nas").await;
+    send_report(&rig, &key).await;
+    let (status, body) = give(&rig, "gantry:deploy", "nas", r#"{"kind":"update"}"#).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "run and config are allowed, but not updates"
+    );
+    assert!(body.to_string().contains("[allow] update"), "{body}");
+
+    let mut updating = report();
+    updating.allow.update = true;
+    send(&rig, &key, &updating).await;
+    let (status, given) = give(
+        &rig,
+        "gantry:deploy",
+        "nas",
+        r#"{"kind":"update","job":"x"}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        (given["kind"].as_str(), given["job"].as_str()),
+        (Some("update"), Some(""))
+    );
+    assert_eq!(
+        give(&rig, "gantry:read", "nas", r#"{"kind":"update"}"#)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+}
+
+/// Adds a device and answers what the page gets: its key and its enrollment code.
+async fn add_with_code(rig: &Rig, id: &str) -> (String, String) {
+    let response = rig
+        .app
+        .call(as_person(
+            "gantry:deploy",
+            support::req_json(
+                Method::POST,
+                "/api/v1/pulley/devices",
+                &rig.container,
+                &format!(r#"{{"id":"{id}"}}"#),
+            ),
+        ))
+        .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let body = support::json_body(response).await;
+    (
+        body["key"].as_str().unwrap().to_string(),
+        body["code"].as_str().unwrap().to_string(),
+    )
+}
+
+/// Calls the enrollment route, as a device with no key does.
+async fn enroll(rig: &Rig, code: &str) -> (StatusCode, quench_serde::Value) {
+    let response = rig
+        .app
+        .call(support::req_json(
+            Method::POST,
+            "/agent/v1/pulley/enroll",
+            &rig.container,
+            &format!(r#"{{"code":"{code}"}}"#),
+        ))
+        .await;
+    let status = response.status();
+    (status, support::json_body(response).await)
+}
+
+async fn enroll_secs(rig: &Rig, id: &str) -> quench_serde::Value {
+    let device = support::json_body(
+        rig.app
+            .call(as_person(
+                "gantry:read",
+                support::req(
+                    Method::GET,
+                    &format!("/api/v1/pulley/devices/{id}"),
+                    &rig.container,
+                ),
+            ))
+            .await,
+    )
+    .await;
+    device["enroll_secs"].clone()
+}
+
+#[quench_test::test]
+async fn a_code_is_traded_once_for_a_key_of_the_devices_own() {
+    let rig = rig(true).await;
+    let (shown, code) = add_with_code(&rig, "nas").await;
+    assert!(pulley_wire::normalize_code(&code).is_some(), "{code}");
+    assert_eq!(code.len(), 9, "two groups of four: {code}");
+    let left = enroll_secs(&rig, "nas").await.as_i64().unwrap();
+    assert!((800..=900).contains(&left), "{left}");
+
+    let (status, enrolled) = enroll(&rig, &code.to_lowercase()).await;
+    assert_eq!(status, StatusCode::OK, "{enrolled}");
+    assert_eq!(enrolled["device"], "nas");
+    let key = enrolled["key"].as_str().unwrap().to_string();
+    assert!(pulley_wire::is_key(&key));
+    assert_ne!(key, shown);
+
+    assert_eq!(send_report(&rig, &key).await, StatusCode::NO_CONTENT);
+    assert_eq!(
+        send_report(&rig, &shown).await,
+        StatusCode::UNAUTHORIZED,
+        "the shown key is replaced"
+    );
+    assert!(enroll_secs(&rig, "nas").await.is_null());
+    let (again, said) = enroll(&rig, &code).await;
+    assert_eq!(again, StatusCode::NOT_FOUND, "a code works once");
+    assert!(said.to_string().contains("New key"), "{said}");
+}
+
+#[quench_test::test]
+async fn using_the_shown_key_first_spends_the_code() {
+    let rig = rig(true).await;
+    let (shown, code) = add_with_code(&rig, "nas").await;
+    assert_eq!(send_report(&rig, &shown).await, StatusCode::NO_CONTENT);
+    assert_eq!(enroll(&rig, &code).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        send_report(&rig, &shown).await,
+        StatusCode::NO_CONTENT,
+        "the file keeps working"
+    );
+}
+
+#[quench_test::test]
+async fn an_expired_or_malformed_code_is_refused_and_a_new_key_gives_a_new_code() {
+    let rig = rig(true).await;
+    let (_, code) = add_with_code(&rig, "nas").await;
+    rig.devices
+        .set_enroll_until("nas", Some(Time::from_unix(Time::now().timestamp() - 1)));
+    assert_eq!(enroll(&rig, &code).await.0, StatusCode::NOT_FOUND);
+    assert!(
+        enroll_secs(&rig, "nas").await.is_null(),
+        "an expired code is not shown as waiting"
+    );
+    assert_eq!(enroll(&rig, "nonsense").await.0, StatusCode::NOT_FOUND);
+
+    let rekeyed = support::json_body(
+        rig.app
+            .call(as_person(
+                "gantry:deploy",
+                support::req(
+                    Method::POST,
+                    "/api/v1/pulley/devices/nas/key",
+                    &rig.container,
+                ),
+            ))
+            .await,
+    )
+    .await;
+    let fresh = rekeyed["code"].as_str().unwrap();
+    assert_eq!(enroll(&rig, fresh).await.0, StatusCode::OK);
+}
+
+#[quench_test::test]
+async fn wrong_codes_are_limited() {
+    let rig = rig(true).await;
+    let (_, code) = add_with_code(&rig, "nas").await;
+    for _ in 0..gantry_service::domain::pulley::ENROLL_MISSES_PER_MINUTE {
+        assert_eq!(enroll(&rig, "AAAA-AAAA").await.0, StatusCode::NOT_FOUND);
+    }
+    assert_eq!(
+        enroll(&rig, "AAAA-AAAA").await.0,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        enroll(&rig, &code).await.0,
+        StatusCode::TOO_MANY_REQUESTS,
+        "even the right one, until the minute is over"
     );
 }

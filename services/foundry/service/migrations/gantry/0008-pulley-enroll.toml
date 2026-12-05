@@ -1,0 +1,14 @@
+[[migrations]]
+id = "0008-pulley-enroll"
+author = "gantry-service"
+since = "0.1.0"
+
+# A one-time code a device trades for its key (`pulley agent enroll <server> <code>`), so that nobody has to carry the
+# key itself to the device. Adding a device or giving it a new key sets one; only its SHA-256 is kept, and it works until
+# `enroll_until` (15 minutes). Enrolling gives the device a fresh key and clears the code. So does the device's first
+# call with the key shown in the settings file: whichever is used first is the one that counts.
+[[migrations.changes]]
+sql = """
+ALTER TABLE ${schema}.pulley_devices ADD COLUMN IF NOT EXISTS enroll_hash TEXT UNIQUE;
+ALTER TABLE ${schema}.pulley_devices ADD COLUMN IF NOT EXISTS enroll_until TIMESTAMPTZ;
+"""

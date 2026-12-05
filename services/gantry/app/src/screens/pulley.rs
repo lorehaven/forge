@@ -66,16 +66,29 @@ fn key_panel(env: &Env, state: &State) -> View {
             .attr("id", "pulley-key")
             .class("fui-notice fui-notice-ok")
             .child(p().text(env.tr(
-                "ui_pulley_key_intro",
+                "ui_pulley_enroll_intro",
                 &[("device", added.id.clone().into())],
             )))
             .child(
                 element("pre")
                     .class("gt-log")
-                    .attr("id", "pulley-agent-toml")
-                    .text(added.agent_toml()),
+                    .attr("id", "pulley-enroll-command")
+                    .text(added.enroll_command()),
             )
-            .child(p().class("gt-desc").text(env.t.t("ui_pulley_key_next")))
+            .child(p().class("gt-desc").text(env.t.t("ui_pulley_enroll_next")))
+            .child(
+                element("details")
+                    .attr("id", "pulley-key-file")
+                    .child(element("summary").text(env.t.t("ui_pulley_key_manual")))
+                    .child(p().text(env.t.t("ui_pulley_key_intro")))
+                    .child(
+                        element("pre")
+                            .class("gt-log")
+                            .attr("id", "pulley-agent-toml")
+                            .text(added.agent_toml()),
+                    )
+                    .child(p().class("gt-desc").text(env.t.t("ui_pulley_key_next"))),
+            )
             .child(
                 button()
                     .attr("type", "button")
@@ -717,6 +730,29 @@ fn toolbar(env: &Env, state: &State, device: &str, report: &Report) -> Element {
                 .text(env.t.t("ui_pulley_not_allowed_config")),
         );
     }
+    if report.allow.update {
+        bar = bar.child(div().class("gt-right").child(act_confirmed(
+            env,
+            state,
+            "pulley-update",
+            &env.t.t("ui_pulley_update"),
+            "",
+            env.tr(
+                "ui_pulley_confirm_update",
+                &[
+                    ("device", device.to_string().into()),
+                    ("version", report.agent.version.clone().into()),
+                ],
+            ),
+            give(device, PulleyGive::job(kinds::UPDATE, "")),
+        )));
+    } else {
+        bar = bar.child(
+            p().class("gt-desc")
+                .attr("id", "pulley-no-update")
+                .text(env.t.t("ui_pulley_not_allowed_update")),
+        );
+    }
     bar
 }
 
@@ -830,6 +866,7 @@ fn command_label(env: &Env, command: &PulleyCommand) -> String {
             &[("job", command.job.clone().into())],
         ),
         kinds::RELOAD => env.t.t("ui_pulley_cmd_reload"),
+        kinds::UPDATE => env.t.t("ui_pulley_cmd_update"),
         kinds::WRITE_CONFIG if command.deletes => env.tr(
             "ui_pulley_cmd_delete",
             &[("file", command.name.clone().into())],

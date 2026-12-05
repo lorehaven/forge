@@ -602,6 +602,14 @@ pub fn serve(link: &dyn Link, device: &Device, stop: &AtomicBool) {
                     });
                     teller.finish(&outcome);
                     device.end(&command.id, &outcome);
+                    // An update that installed a new pulley: Gantry has been told, so the restart may come.
+                    if let Some(program) = device.relaunch() {
+                        crate::daemon::restart_after_update(
+                            device,
+                            &program,
+                            Duration::from_secs(1),
+                        );
+                    }
                 });
             };
             let pause = agent.step(link, &build, Instant::now(), &mut work);

@@ -103,3 +103,18 @@ fn a_command_reads_with_only_what_its_kind_needs() {
     assert!(kinds::ALL.contains(&command.kind.as_str()));
     assert_eq!(command_path("c1"), "/agent/v1/pulley/commands/c1");
 }
+
+#[quench_test::test]
+fn enrollment_codes_are_read_loosely_and_shown_in_two_groups() {
+    use pulley_wire::{normalize_code, show_code};
+    assert_eq!(normalize_code("k7qm-4xpr").as_deref(), Some("K7QM4XPR"));
+    assert_eq!(normalize_code(" K7QM 4XPR ").as_deref(), Some("K7QM4XPR"));
+    assert_eq!(normalize_code("K7QM-4XP"), None, "too short");
+    assert_eq!(
+        normalize_code("K7QM-4XP0"),
+        None,
+        "0 is not in the alphabet"
+    );
+    assert_eq!(normalize_code("K7QM-4XPRR"), None, "too long");
+    assert_eq!(show_code("K7QM4XPR"), "K7QM-4XPR");
+}

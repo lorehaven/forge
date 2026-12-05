@@ -38,6 +38,10 @@ pub struct Device {
     finished: Mutex<std::collections::VecDeque<(String, Result<(), String>)>>,
     /// Set to have the job workers stop (once a sync in progress is over) and start again with [`Device::jobs`].
     pub restart: AtomicBool,
+    /// After an update: the program to restart as, once no sync is running. The workers stay stopped meanwhile.
+    relaunch: Mutex<Option<std::path::PathBuf>>,
+    /// The job workers are stopped for the restart.
+    parked: AtomicBool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -53,7 +57,35 @@ impl Device {
             running: Mutex::new(Vec::new()),
             finished: Mutex::new(std::collections::VecDeque::new()),
             restart: AtomicBool::new(false),
+            relaunch: Mutex::new(None),
+            parked: AtomicBool::new(false),
         }
+    }
+
+    /// Stops the job workers (once a sync in progress is over) for a restart as `program`.
+    pub fn restart_as(&self, program: std::path::PathBuf) {
+        *lock(&self.relaunch) = Some(program);
+        self.restart.store(true, Ordering::SeqCst);
+    }
+
+    /// The program to restart as, when an update asked for one.
+    pub fn relaunch(&self) -> Option<std::path::PathBuf> {
+        lock(&self.relaunch).clone()
+    }
+
+    /// Gives up the restart (it could not be done): the workers start again.
+    pub fn resume(&self) {
+        *lock(&self.relaunch) = None;
+    }
+
+    /// The workers say they are stopped for the restart, or running again.
+    pub fn set_parked(&self, parked: bool) {
+        self.parked.store(parked, Ordering::SeqCst);
+    }
+
+    #[must_use]
+    pub fn is_parked(&self) -> bool {
+        self.parked.load(Ordering::SeqCst)
     }
 
     #[must_use]
@@ -200,15 +232,15 @@ pub fn execute(
     say: &mut dyn FnMut(&str),
 ) -> Result<(), String> {
     let allow = device.allow();
-    let writes = command.kind == kinds::WRITE_CONFIG;
-    if writes && !allow.config {
-        return Err("this device does not take configuration from Gantry (`[allow] config` in its agent.toml)".into());
-    }
-    if !writes && !allow.run {
-        return Err(
-            "this device does not take commands from Gantry (`[allow] run` in its agent.toml)"
-                .into(),
-        );
+    let (allowed, setting, what) = match command.kind.as_str() {
+        kinds::WRITE_CONFIG => (allow.config, "config", "configuration"),
+        kinds::UPDATE => (allow.update, "update", "updates"),
+        _ => (allow.run, "run", "commands"),
+    };
+    if !allowed {
+        return Err(format!(
+            "this device does not take {what} from Gantry (`[allow] {setting}` in its agent.toml)"
+        ));
     }
     match command.kind.as_str() {
         kinds::RUN => run(&command.job, device, say),
@@ -219,6 +251,13 @@ pub fn execute(
                 .ok_or("there is no home directory to keep configuration in")?;
             write_config(command, &dir, &allow.roots, say)?;
             reload(device, say)
+        }
+        kinds::UPDATE => {
+            if let crate::update::Updated::Installed { program, .. } = crate::update::install(say)?
+            {
+                device.restart_as(program);
+            }
+            Ok(())
         }
         other => Err(format!(
             "this pulley does not know the command `{other}`: update it"

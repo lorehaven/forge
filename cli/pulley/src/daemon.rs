@@ -125,6 +125,7 @@ pub fn run_with_agent(
         "agent",
         &format!("reporting to {} as `{}`", agent.server, agent.device),
     );
+    crate::update::tidy();
     let device = Device::new(agent, jobs);
     let stop = AtomicBool::new(false);
     std::thread::scope(|scope| {
@@ -163,8 +164,48 @@ pub fn supervise(
             serve(&groups, &device.restart, tick, probe, run)?;
         }
         device.restart.store(false, Ordering::SeqCst);
+        // An update: the workers stay stopped until the restart (or start again if it could not be done).
+        if device.relaunch().is_some() {
+            print_status(Tone::Info, "daemon", "job workers stopped for the restart");
+            device.set_parked(true);
+            while device.relaunch().is_some() {
+                std::thread::sleep(tick);
+            }
+            device.set_parked(false);
+        }
         print_status(Tone::Info, "daemon", "configuration reloaded");
     }
+}
+
+/// Whether no sync is running in this process.
+#[must_use]
+pub fn idle() -> bool {
+    BUSY.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .is_empty()
+}
+
+/// After an update: waits until the workers have stopped and no sync runs, then becomes the new program. Returns only if
+/// that failed, having set the workers going again.
+pub fn restart_after_update(device: &Device, program: &std::path::Path, tick: Duration) {
+    while !(device.is_parked() && idle()) {
+        std::thread::sleep(tick);
+    }
+    print_status(
+        Tone::Info,
+        "daemon",
+        &format!("restarting as {}", program.display()),
+    );
+    let error = crate::update::relaunch(program);
+    print_status(
+        Tone::Error,
+        "daemon",
+        &format!(
+            "could not restart as {}: {error}; carrying on",
+            program.display()
+        ),
+    );
+    device.resume();
 }
 
 /// Destinations being synced to now, by anyone in this process: the workers and commands from Gantry.

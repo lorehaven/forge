@@ -94,7 +94,7 @@ async fn pg_store_round_trip() {
 
 #[quench_test::test]
 async fn pg_devices_round_trip() {
-    use gantry_service::domain::pulley::{DeviceStore, PgDevices, hash_key, new_key};
+    use gantry_service::domain::pulley::{DeviceStore, PgDevices, hash_key, new_code, new_key};
     let Ok(url) = std::env::var("GANTRY_TEST_DATABASE_URL") else {
         return;
     };
@@ -103,10 +103,62 @@ async fn pg_devices_round_trip() {
         "t{}",
         &quench_core::uuid::Uuid::new_v4().simple().to_string()[..12]
     );
+    let (first, code) = (new_key(), new_code());
+    assert!(
+        devices
+            .add(&id, &hash_key(&first), &hash_key(&code), "me")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !devices
+            .add(&id, &hash_key(&new_key()), &hash_key(&new_code()), "me")
+            .await
+            .unwrap()
+    );
+    let added = devices.get(&id).await.unwrap().unwrap();
+    assert!(added.last_seen.is_none());
+    assert!(
+        added.enroll_until.is_some_and(
+            |until| until.timestamp() > quench_core::time::Time::now().timestamp() + 800
+        )
+    );
+
+    // The code is traded once for a new key; the key shown at the add stops working.
     let key = new_key();
-    assert!(devices.add(&id, &hash_key(&key), "me").await.unwrap());
-    assert!(!devices.add(&id, &hash_key(&new_key()), "me").await.unwrap());
-    assert!(devices.get(&id).await.unwrap().unwrap().last_seen.is_none());
+    assert_eq!(
+        devices
+            .enroll(&hash_key(&new_code()), &hash_key(&key))
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        devices
+            .enroll(&hash_key(&code), &hash_key(&key))
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(id.as_str())
+    );
+    assert_eq!(
+        devices
+            .enroll(&hash_key(&code), &hash_key(&new_key()))
+            .await
+            .unwrap(),
+        None,
+        "once only"
+    );
+    assert_eq!(devices.contact(&hash_key(&first)).await.unwrap(), None);
+    assert!(
+        devices
+            .get(&id)
+            .await
+            .unwrap()
+            .unwrap()
+            .enroll_until
+            .is_none()
+    );
 
     assert_eq!(
         devices.contact(&hash_key(&key)).await.unwrap().as_deref(),
@@ -126,16 +178,30 @@ async fn pg_devices_round_trip() {
     assert!(device.online(quench_core::time::Time::now()));
     assert!(devices.list().await.unwrap().iter().any(|d| d.id == id));
 
-    let fresh = new_key();
-    assert!(devices.rekey(&id, &hash_key(&fresh)).await.unwrap());
+    let (fresh, code) = (new_key(), new_code());
+    assert!(
+        devices
+            .rekey(&id, &hash_key(&fresh), &hash_key(&code))
+            .await
+            .unwrap()
+    );
     assert_eq!(devices.contact(&hash_key(&key)).await.unwrap(), None);
+    // Using the new key first spends the new code.
+    assert!(devices.contact(&hash_key(&fresh)).await.unwrap().is_some());
+    assert_eq!(
+        devices
+            .enroll(&hash_key(&code), &hash_key(&new_key()))
+            .await
+            .unwrap(),
+        None
+    );
     assert!(devices.remove(&id).await.unwrap());
     assert!(!devices.remove(&id).await.unwrap());
 }
 
 #[quench_test::test]
 async fn pg_commands_round_trip() {
-    use gantry_service::domain::pulley::{DeviceStore, PgDevices, hash_key, new_key};
+    use gantry_service::domain::pulley::{DeviceStore, PgDevices, hash_key, new_code, new_key};
     use gantry_service::domain::pulley_commands::{CommandStore, PgCommands};
     use pulley_wire::{Command, CommandUpdate, MAX_OUTPUT_BYTES};
     use quench_core::time::Time;
@@ -149,7 +215,12 @@ async fn pg_commands_round_trip() {
         "t{}",
         &quench_core::uuid::Uuid::new_v4().simple().to_string()[..12]
     );
-    assert!(devices.add(&id, &hash_key(&new_key()), "me").await.unwrap());
+    assert!(
+        devices
+            .add(&id, &hash_key(&new_key()), &hash_key(&new_code()), "me")
+            .await
+            .unwrap()
+    );
     let give = |kind: &str| Command {
         kind: kind.to_string(),
         job: "docs".to_string(),

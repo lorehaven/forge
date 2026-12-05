@@ -22,9 +22,10 @@ permalink: /libs/pulley-wire/
 | `Agent` | `version`, `hostname`, `os`, `arch`, `booted` (optional), `started`, `sent`. Times are seconds since the epoch by the device's clock; compare them with `sent`. |
 | `ContactError` | `since`, `last`, `failures`, `message`: the agent's last run of failed calls. |
 | `ConfigFile` | `path`, `sha256`, `bytes`, `content` (up to `MAX_CONFIG_BYTES`, 64 KiB, UTF-8 only), `error`, `name` (when Gantry may edit it). |
-| `Allow` | `run`, `config`, `roots`: the agent's `[allow]`. |
-| `Command` | `id`, `kind` (one of `kinds::{RUN, DRY_RUN, RELOAD, WRITE_CONFIG}`), `job`, `name`, `content` (none deletes), `base_sha256`. |
+| `Allow` | `run`, `config`, `update`, `roots`: the agent's `[allow]`. |
+| `Command` | `id`, `kind` (one of `kinds::{RUN, DRY_RUN, RELOAD, WRITE_CONFIG, UPDATE}`), `job`, `name`, `content` (none deletes), `base_sha256`. |
 | `CommandUpdate` | `output` (to add), `state`, `error`. Gantry keeps the last `MAX_OUTPUT_BYTES` (256 KiB). |
+| `ENROLL_PATH`, `ENROLL_VALID_SECS`, `Enroll`, `Enrolled`, `normalize_code`, `show_code` | Enrollment: the route, how long a code works (15 min), what is sent and answered, and how a code is read (case, dashes and spaces ignored; 8 of `CODE_ALPHABET`, which has no `0`, `O`, `1` or `I`) and shown (`K7QM-4XPR`). |
 | `command_path(id)`, `is_config_name` | `/agent/v1/pulley/commands/{id}`; a plain `*.toml` file name. |
 | `JobReport` | `id`, `desc`, `src`, `dest`, `delete`, `interval`, `state`, `source` (`Source`), `live` (`Progress`), `runs` (`RunReport`, newest first, up to `RECENT_RUNS` = 5). |
 | `REPORT_PATH`, `NEXT_PATH` | `/agent/v1/pulley/report`, `/agent/v1/pulley/next`, under Gantry's prefix. |

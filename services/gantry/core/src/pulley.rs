@@ -23,6 +23,9 @@ pub struct PulleyDevice {
     /// The latest report. In a list, the configuration files are there without their text.
     #[serde(default)]
     pub report: Option<Report>,
+    /// Seconds its enrollment code still works; `None` when it has none (used, expired, or the key was used instead).
+    #[serde(default)]
+    pub enroll_secs: Option<i64>,
 }
 
 /// A device that was added: the key, which is never shown again (`POST /api/v1/pulley/devices`).
@@ -33,9 +36,18 @@ pub struct NewDevice {
     /// Gantry's address as the caller reached it (`https://host/gantry`): what the agent is told to call.
     #[serde(default)]
     pub server: String,
+    /// The one-time enrollment code, as shown (`K7QM-4XPR`): the device trades it for a key of its own.
+    #[serde(default)]
+    pub code: String,
 }
 
 impl NewDevice {
+    /// What to type on the device: enrolls it, writes its settings and (re)starts the service.
+    #[must_use]
+    pub fn enroll_command(&self) -> String {
+        format!("pulley agent enroll {} {}", self.server, self.code)
+    }
+
     /// The agent's settings for this device, as the file it reads (`~/.config/pulley/agent/agent.toml`).
     #[must_use]
     pub fn agent_toml(&self) -> String {
@@ -169,11 +181,18 @@ const CONTACT_NOTE_SECS: i64 = 24 * 3600;
 pub fn notes(device: &PulleyDevice) -> Vec<Note> {
     let mut out = Vec::new();
     match device.silent_secs {
-        None => out.push(Note {
-            level: Level::Info,
-            key: "ui_pulley_note_never",
-            args: vec![],
-        }),
+        None => out.push(device.enroll_secs.map_or_else(
+            || Note {
+                level: Level::Info,
+                key: "ui_pulley_note_never",
+                args: vec![],
+            },
+            |secs| Note {
+                level: Level::Info,
+                key: "ui_pulley_note_enrolling",
+                args: vec![("for", span(secs))],
+            },
+        )),
         Some(secs) if !device.online => out.push(Note {
             level: Level::Error,
             key: "ui_pulley_note_offline",

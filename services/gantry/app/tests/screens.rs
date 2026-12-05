@@ -1618,7 +1618,16 @@ fn a_device_is_added_by_name_and_its_key_is_shown_once_as_the_agent_file() {
         id: "nas".into(),
         key: "pdk_secret".into(),
         server: "https://ennor.ddns.net/gantry".into(),
+        code: "K7QM-4XPR".into(),
     }));
+    assert_eq!(
+        l.r.text_of(find(&l.r, "pre", ("id", "pulley-enroll-command"))),
+        "pulley agent enroll https://ennor.ddns.net/gantry K7QM-4XPR"
+    );
+    assert!(
+        present(&l.r, "pulley-key-file"),
+        "the settings file is there too, folded"
+    );
     let toml = l.r.text_of(find(&l.r, "pre", ("id", "pulley-agent-toml")));
     assert!(
         toml.contains("server = \"https://ennor.ddns.net/gantry\""),
@@ -1711,6 +1720,7 @@ fn a_new_key_is_asked_for_first_and_shown_on_the_device_page() {
         id: "nas".into(),
         key: "pdk_fresh".into(),
         server: "https://ennor.ddns.net/gantry".into(),
+        code: "ABCD-EFGH".into(),
     }));
     assert!(
         l.r.text_of(find(&l.r, "pre", ("id", "pulley-agent-toml")))
@@ -1919,4 +1929,38 @@ fn the_commands_show_how_each_went_with_its_output_and_are_asked_for_often() {
     tick(2_100.0);
     assert!(l.asked().len() > before);
     assert_eq!(l.last(), Request::PulleyCommands("nas".into()));
+}
+
+#[quench_test::test]
+fn an_update_is_offered_where_the_device_allows_it_and_asks_first() {
+    let l = live("/gantry/ui/pulley/nas");
+    may(&l, &["read", "deploy"]);
+    l.send(Msg::PulleyDevice(Box::new(allowing(true, true))));
+    assert!(!present(&l.r, "pulley-update"));
+    assert!(
+        l.r.text_of(find(&l.r, "p", ("id", "pulley-no-update")))
+            .contains("update = true")
+    );
+
+    let mut updating = allowing(false, false);
+    if let Some(report) = updating.report.as_mut() {
+        report.allow.update = true;
+    }
+    l.send(Msg::PulleyDevice(Box::new(updating)));
+    l.click("button", "pulley-update");
+    let question = l.r.text_of(find(&l.r, "span", ("id", "confirm-question")));
+    assert!(
+        question.starts_with("Update pulley on nas? It runs pulley 0.3.0 now."),
+        "{question}"
+    );
+    l.click("button", "confirm-yes");
+    assert_eq!(l.last(), given(PulleyGive::job("update", "")));
+
+    l.send(Msg::PulleyCommands(vec![command(
+        "u1", "update", "running",
+    )]));
+    assert!(
+        l.r.text_of(find(&l.r, "details", ("data-command", "u1")))
+            .contains("Update pulley")
+    );
 }
