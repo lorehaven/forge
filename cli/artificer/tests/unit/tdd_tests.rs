@@ -62,7 +62,7 @@ fn extracts_the_first_fenced_block() {
 
 #[quench_test::test]
 fn only_codeless_errors_count_as_syntax_errors() {
-    let out = "error[E0432]: unresolved import `x`\nerror: expected one of `!` or `::`, found `}`\nerror[E0765]: unterminated double quote string\nerror[E0599]: no method named `f`\nerror: could not compile `p` (test \"t\") due to 2 previous errors\n";
+    let out = "error[E0432]: unresolved import `x`\nerror: expected one of `!` or `::`, found `}`\nerror[E0765]: unterminated double quote string\nerror[E0599]: no method named `f`\nerror: process didn't exit successfully: `rustc --crate-name t` (exit status: 1)\nerror: could not compile `p` (test \"t\") due to 2 previous errors\n";
     assert_eq!(
         syntax_errors(out),
         vec![

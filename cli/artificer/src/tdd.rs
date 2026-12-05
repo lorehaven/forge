@@ -139,6 +139,8 @@ pub fn syntax_errors(check_output: &str) -> Vec<String> {
             !l.contains("could not compile")
                 && !l.contains("aborting due to")
                 && !l.contains("test failed")
+                // a rustc wrapper (cargo-llvm-cov's) makes cargo add this after the diagnostics it already printed
+                && !l.contains("process didn't exit successfully")
         })
         .filter(|l| {
             l.strip_prefix("error[")

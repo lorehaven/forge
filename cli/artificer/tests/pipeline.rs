@@ -221,6 +221,7 @@ model = "worker"
 commands = [["cargo", "test", "--quiet"]]
 target_dir = "{}"
 timeout_secs = 300
+sandbox = "{}"
 [limits]
 retries_per_step = 2
 replans = 0
@@ -228,7 +229,14 @@ replans = 0
 # on by default; the tests of that stage switch it on again
 mixed_tests = false
 "#,
-        target.display()
+        target.display(),
+        // where bubblewrap cannot work (the CI runner) the tests run unconfined, without the warning `auto` adds to
+        // every report, which the assertions on warnings and verdicts do not expect
+        if artificer::sandbox::available().bwrap {
+            "auto"
+        } else {
+            "off"
+        }
     ))
     .unwrap()
 }

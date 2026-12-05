@@ -242,11 +242,36 @@ pub fn confined(gate: &Gate, program: impl AsRef<OsStr>, spec: Confined<'_>) -> 
     cmd.args(&words[1..]);
     cmd.current_dir(spec.dir);
     if !confine {
+        forget_coverage(&mut cmd);
         for (name, value) in &spec.env {
             cmd.env(name, value);
         }
     }
     Ok(cmd)
+}
+
+/// Environment that `cargo llvm-cov` sets for the build it measures. A command started without the sandbox (which clears
+/// the environment) would inherit it: generated code would be built through llvm-cov's rustc wrapper (which adds its
+/// own error lines to cargo's output), instrumented, and write profiles into the measured workspace.
+const COVERAGE_ENV: [&str; 3] = ["LLVM_PROFILE_FILE", "CARGO_LLVM_COV", "__CARGO_LLVM_COV"];
+
+/// Drop `cargo llvm-cov`'s environment from an unconfined command, putting back the rustc wrapper it replaced.
+fn forget_coverage(cmd: &mut Command) {
+    let wrapped = std::env::var_os("__CARGO_LLVM_COV_RUSTC_WRAPPER").is_some();
+    for (name, _) in std::env::vars_os() {
+        if name
+            .to_str()
+            .is_some_and(|n| COVERAGE_ENV.iter().any(|p| n.starts_with(p)))
+        {
+            cmd.env_remove(&name);
+        }
+    }
+    if wrapped {
+        match std::env::var_os("__CARGO_LLVM_COV_RUSTC_WRAPPER_PRE_EXISTING") {
+            Some(earlier) if !earlier.is_empty() => cmd.env("RUSTC_WRAPPER", earlier),
+            _ => cmd.env_remove("RUSTC_WRAPPER"),
+        };
+    }
 }
 
 /// The directories of the packages a project is built from that live outside it: its workspace and path dependencies.
