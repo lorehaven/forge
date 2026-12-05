@@ -8,8 +8,8 @@ use gantry_app::{Msg, Request};
 use gantry_core::format::encode;
 use gantry_core::{
     Busy, ClusterEntry, ClusterKind, ClusterObject, ClusterOverview, DeploymentPlan,
-    DeploymentView, ExecRead, FacadeEntry, Group, Info, Operation, PackageBody, PlanRequest,
-    ResourceRef, ResourceYaml, StoredPlan, TargetView,
+    DeploymentView, ExecRead, FacadeEntry, Group, Info, NewDevice, Operation, PackageBody,
+    PlanRequest, PulleyCommand, PulleyDevice, ResourceRef, ResourceYaml, StoredPlan, TargetView,
 };
 use quench_serde::json;
 use quench_serde::{Deserialize, Serialize};
@@ -514,6 +514,85 @@ impl<T: Transport> Client<T> {
             Request::Confirm(id) => {
                 let path = format!("/api/v1/plans/{}/confirm", segment(&id));
                 Self::started(self.send("POST", path, &quench_serde::json!({})).await)
+            }
+            Request::PulleyDevices => {
+                vec![match self
+                    .get::<Vec<PulleyDevice>>("/api/v1/pulley/devices".into())
+                    .await
+                {
+                    Ok(list) => Msg::PulleyDevices(list),
+                    Err(failure) => failure.read(),
+                }]
+            }
+            Request::PulleyDevice(id) => {
+                vec![match self
+                    .get::<PulleyDevice>(format!("/api/v1/pulley/devices/{}", segment(&id)))
+                    .await
+                {
+                    Ok(device) => Msg::PulleyDevice(Box::new(device)),
+                    Err(failure) => failure.read(),
+                }]
+            }
+            Request::PulleyAdd(id) => {
+                match self
+                    .send::<_, NewDevice>(
+                        "POST",
+                        "/api/v1/pulley/devices".into(),
+                        &json!({ "id": id }),
+                    )
+                    .await
+                {
+                    // The list again, so the new device is on it under its key.
+                    Ok(added) => {
+                        let mut out = vec![Msg::PulleyKey(added)];
+                        out.extend(Box::pin(self.execute(Request::PulleyDevices)).await);
+                        out
+                    }
+                    Err(failure) => vec![failure.write()],
+                }
+            }
+            Request::PulleyRekey(id) => {
+                let path = format!("/api/v1/pulley/devices/{}/key", segment(&id));
+                vec![
+                    match self.send::<_, NewDevice>("POST", path, &json!({})).await {
+                        Ok(added) => Msg::PulleyKey(added),
+                        Err(failure) => failure.write(),
+                    },
+                ]
+            }
+            Request::PulleyRemove(id) => {
+                let path = format!("/api/v1/pulley/devices/{}", segment(&id));
+                vec![match self.call("DELETE", path, None).await {
+                    Ok(_) => Msg::PulleyRemoved(id),
+                    Err(failure) => failure.write(),
+                }]
+            }
+            Request::PulleyCommands(id) => {
+                vec![match self
+                    .get::<Vec<PulleyCommand>>(format!(
+                        "/api/v1/pulley/devices/{}/commands",
+                        segment(&id)
+                    ))
+                    .await
+                {
+                    Ok(list) => Msg::PulleyCommands(list),
+                    Err(failure) => failure.read(),
+                }]
+            }
+            // The commands again either way: the new one shows as waiting for the device.
+            Request::PulleyGive { device, give } => {
+                let path = format!("/api/v1/pulley/devices/{}/commands", segment(&device));
+                match self.send::<_, PulleyCommand>("POST", path, &give).await {
+                    Ok(_) => Box::pin(self.execute(Request::PulleyCommands(device))).await,
+                    Err(failure) => vec![failure.write()],
+                }
+            }
+            Request::PulleyCancel { device, id } => {
+                let path = format!("/api/v1/pulley/commands/{}/cancel", segment(&id));
+                match self.call("POST", path, None).await {
+                    Ok(_) => Box::pin(self.execute(Request::PulleyCommands(device))).await,
+                    Err(failure) => vec![failure.write()],
+                }
             }
         }
     }

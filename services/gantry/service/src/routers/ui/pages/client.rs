@@ -76,6 +76,16 @@ pub(super) async fn services(who: ActorOrRedirect) -> Response {
     page(who)
 }
 
+#[get("/ui/pulley")]
+pub(super) async fn pulley(who: ActorOrRedirect) -> Response {
+    page(who)
+}
+
+#[get("/ui/pulley/{id}")]
+pub(super) async fn pulley_device(who: ActorOrRedirect, Path(_id): Path<String>) -> Response {
+    page(who)
+}
+
 #[get("/ui/profile")]
 pub(super) async fn profile(who: ActorOrRedirect) -> Response {
     page(who)
@@ -121,6 +131,8 @@ pub(super) fn register_routes() {
     let _ = cluster_object as fn(_, _) -> _;
     let _ = services as fn(_) -> _;
     let _ = profile as fn(_) -> _;
+    let _ = pulley as fn(_) -> _;
+    let _ = pulley_device as fn(_, _) -> _;
     let _ = script as fn() -> _;
     let _ = style as fn() -> _;
     let _ = shell as fn() -> _;

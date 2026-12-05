@@ -42,6 +42,13 @@ pub enum Command {
     /// Run continuous sync in the foreground, polling every job's `interval`
     Daemon,
 
+    /// The agent, which lets Gantry see this device: `check` sends a report now, `report` prints one. The daemon runs it
+    /// by itself once ~/.config/pulley/agent/agent.toml is there.
+    Agent {
+        #[command(subcommand)]
+        action: AgentAction,
+    },
+
     /// Manage the background service that runs `pulley daemon`
     /// (systemd --user or runit, auto-detected, on Linux; a logon
     /// Scheduled Task on Windows)
@@ -59,4 +66,12 @@ pub enum ServiceAction {
     Uninstall,
     /// Show the service's status
     Status,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum AgentAction {
+    /// Send a report to Gantry now and say how it went: the way to try the agent's settings
+    Check,
+    /// Print the report the agent would send, as JSON, without sending it
+    Report,
 }

@@ -27,6 +27,9 @@ quench-core = { workspace = true }
 quench-tz = { workspace = true }
 quench-args = { workspace = true }
 quench-cli = { workspace = true }
+quench-client = { workspace = true, features = ["blocking"] }
+quench-crypto = { workspace = true }
+pulley-wire = { workspace = true }
 
 [dev-dependencies]
 quench-test = { workspace = true }

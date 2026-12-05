@@ -10,8 +10,8 @@ use std::rc::Rc;
 
 use gantry_core::{
     Busy, ClusterEntry, ClusterKind, ClusterObject, ClusterOverview, ClusterRef, DeploymentView,
-    ExecRead, FacadeEntry, Group, Info, Operation, ResourceRef, ResourceYaml, StoredPlan,
-    TargetView,
+    ExecRead, FacadeEntry, Group, Info, NewDevice, Operation, PulleyCommand, PulleyDevice,
+    PulleyGive, ResourceRef, ResourceYaml, StoredPlan, TargetView,
 };
 use quench_ui::i18n::I18n;
 use quench_ui::prelude::*;
@@ -25,6 +25,11 @@ const POLL_MS: u32 = 3000;
 const CLUSTER_POLL_MS: u32 = 5000;
 /// How often the list of services is asked for again.
 const FACADE_POLL_MS: u32 = 10_000;
+/// How often a device's commands are asked for again, so their output comes in nearly as it is made.
+pub const COMMANDS_POLL_MS: u32 = 2_000;
+
+/// How often the Pulley devices are asked for again: a device that goes quiet turns offline within this of the 90 s.
+const PULLEY_POLL_MS: u32 = 10_000;
 /// How often an open shell is asked what it printed.
 const EXEC_POLL_MS: u32 = 700;
 
@@ -117,6 +122,27 @@ pub enum Request {
     Confirm(String),
     /// The person chose a language (the host keeps it for next time).
     Language(String),
+    /// The devices that run a pulley agent.
+    PulleyDevices,
+    /// One device, with its configuration files' text.
+    PulleyDevice(String),
+    /// Add a device of this name: the answer is its key.
+    PulleyAdd(String),
+    /// A new key for a device; the old one stops working.
+    PulleyRekey(String),
+    PulleyRemove(String),
+    /// The commands given to a device, newest first.
+    PulleyCommands(String),
+    /// Give a device a command; the answer is its commands again.
+    PulleyGive {
+        device: String,
+        give: PulleyGive,
+    },
+    /// Cancel a command the device has not taken yet.
+    PulleyCancel {
+        device: String,
+        id: String,
+    },
 }
 
 /// What the host tells the app.
@@ -143,6 +169,13 @@ pub enum Msg {
     ClusterList(Vec<ClusterEntry>),
     ClusterObject(Box<ClusterObject>),
     ClusterLog(String),
+    PulleyDevices(Vec<PulleyDevice>),
+    PulleyDevice(Box<PulleyDevice>),
+    /// A device was added or re-keyed: its key, to show once.
+    PulleyKey(NewDevice),
+    /// A device was removed: the app goes back to the list.
+    PulleyRemoved(String),
+    PulleyCommands(Vec<PulleyCommand>),
     /// A change was queued: the app opens its operation.
     Started(String),
     /// A change went through (the text is for the person).
@@ -260,6 +293,13 @@ pub(crate) struct State {
     pub cluster_list: Signal<Option<Vec<ClusterEntry>>>,
     pub cluster_object: Signal<Option<ClusterObject>>,
     pub cluster_log: Signal<Option<String>>,
+    pub pulley_devices: Signal<Option<Vec<PulleyDevice>>>,
+    pub pulley_device: Signal<Option<PulleyDevice>>,
+    /// The key of a device just added or re-keyed, until the person is done with it or leaves the page.
+    pub pulley_key: Signal<Option<NewDevice>>,
+    pub pulley_commands: Signal<Option<Vec<PulleyCommand>>>,
+    /// The configuration file being edited on the device page, if one is.
+    pub pulley_edit: Signal<Option<PulleyEdit>>,
     pub problem: Signal<Option<Problem>>,
     pub notice: Signal<Option<Notice>>,
     pub pending: Signal<Option<Pending>>,
@@ -306,6 +346,11 @@ impl State {
             cluster_list: create_signal(None),
             cluster_object: create_signal(None),
             cluster_log: create_signal(None),
+            pulley_devices: create_signal(None),
+            pulley_device: create_signal(None),
+            pulley_key: create_signal(None),
+            pulley_commands: create_signal(None),
+            pulley_edit: create_signal(None),
             problem: create_signal(None),
             notice: create_signal(None),
             pending: create_signal(None),
@@ -317,7 +362,19 @@ impl State {
         self.problem.set(None);
         self.notice.set(None);
         self.pending.set(None);
+        self.pulley_key.set(None);
+        self.pulley_edit.set(None);
     }
+}
+
+/// A configuration file open in the editor.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PulleyEdit {
+    /// Empty for a new file: the person names it.
+    pub name: String,
+    /// The hash of the version being edited; empty for a new file.
+    pub base_sha256: String,
+    pub text: String,
 }
 
 fn receive(state: &State, router: &Router, base: &str, m: Msg) {
@@ -386,6 +443,29 @@ fn receive(state: &State, router: &Router, base: &str, m: Msg) {
             state.cluster_object.set(Some(*object));
         }
         Msg::ClusterLog(text) => state.cluster_log.set(Some(text)),
+        Msg::PulleyDevices(list) => {
+            state.problem.set(None);
+            state.pulley_devices.set(Some(list));
+        }
+        Msg::PulleyDevice(device) => {
+            state.problem.set(None);
+            state.pulley_device.set(Some(*device));
+        }
+        Msg::PulleyKey(key) => state.pulley_key.set(Some(key)),
+        // Only a change redraws: an output the person opened stays open while nothing new comes.
+        Msg::PulleyCommands(list) => {
+            if state.pulley_commands.get_untracked().as_ref() != Some(&list) {
+                state.pulley_commands.set(Some(list));
+            }
+        }
+        Msg::PulleyRemoved(id) => {
+            state.enter();
+            router.navigate(&format!("{base}/ui/pulley"));
+            state.notice.set(Some(Notice {
+                ok: true,
+                text: format!("{id} removed"),
+            }));
+        }
         Msg::Started(id) => {
             state.enter();
             router.navigate(&format!("{base}/ui/operations/{id}"));
@@ -649,7 +729,55 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
             screens::profile(&env, &state)
         }
     };
+    let pulley_devices = {
+        let (env, state) = (env.clone(), state.clone());
+        move |_: &RouteContext| -> View {
+            state.enter();
+            let ask = Rc::clone(&env.ask);
+            ask(Request::PulleyDevices);
+            poll(
+                PULLEY_POLL_MS,
+                Rc::new(move || {
+                    ask(Request::PulleyDevices);
+                    true
+                }),
+            );
+            screens::pulley_devices(&env, &state)
+        }
+    };
+    let pulley_device = {
+        let (env, state) = (env.clone(), state.clone());
+        move |ctx: &RouteContext| -> View {
+            let id = ctx.param("id").unwrap_or_default();
+            state.enter();
+            state.pulley_device.set(None);
+            state.pulley_commands.set(None);
+            let (ask, watched) = (Rc::clone(&env.ask), id.clone());
+            ask(Request::PulleyDevice(id.clone()));
+            ask(Request::PulleyCommands(id.clone()));
+            // The commands often, for their output; the device as often as the list does.
+            let ticks = Rc::new(Cell::new(0u32));
+            poll(
+                COMMANDS_POLL_MS,
+                Rc::new(move || {
+                    ticks.set(ticks.get() + 1);
+                    ask(Request::PulleyCommands(watched.clone()));
+                    if ticks
+                        .get()
+                        .is_multiple_of(PULLEY_POLL_MS / COMMANDS_POLL_MS)
+                    {
+                        ask(Request::PulleyDevice(watched.clone()));
+                    }
+                    true
+                }),
+            );
+            screens::pulley_device(&env, &state, id)
+        }
+    };
     let screen = Routes::new()
+        .route(&format!("{base}/ui/pulley"), pulley_devices.clone())
+        .route(&format!("{base}/ui/pulley/"), pulley_devices)
+        .route(&format!("{base}/ui/pulley/:id"), following(pulley_device))
         .route(&format!("{base}/ui/services"), services)
         .route(&format!("{base}/ui/profile"), profile)
         .route(&format!("{base}/ui/cluster"), cluster_home.clone())

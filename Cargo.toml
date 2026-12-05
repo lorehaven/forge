@@ -199,6 +199,7 @@ hoist = { path = "services/hoist/service" }
 mailroom-app = { path = "services/mailroom/app" }
 mailroom-core = { path = "services/mailroom/core" }
 mailroom-web = { path = "services/mailroom/web" }
+pulley-wire = { path = "libs/pulley-wire", registry = "ennor", version = "0.1.0" }
 rivet-package = { path = "libs/rivet-package", registry = "ennor", version = "0.1.0" }
 kube-cluster = { path = "libs/kube-cluster", registry = "ennor", version = "0.1.0" }
 docs-book = { path = "libs/docs-book", registry = "ennor", version = "0.1.0" }

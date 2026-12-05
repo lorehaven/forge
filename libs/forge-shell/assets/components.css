@@ -135,9 +135,10 @@
 /* a line that says there is nothing (here), a loading line, a "not found": padded, never flush against its neighbours (use on a p or div) */
 .fui-app .fui-empty { margin: 0; color: var(--fui-text-tertiary); }
 .fui-app .fui-empty-sm { padding: 1.25rem 1rem; }
-/* a banner above the content: .fui-notice-error / -ok / -info (default neutral) */
+/* a banner above the content: .fui-notice-error / -warning / -ok / -info (default neutral) */
 .fui-app .fui-notice { display: block; margin: 0 0 1rem; padding: 0.75rem 1rem; border-radius: var(--fui-radius-lg); border: 1px solid var(--fui-gray-soft-border); background: var(--fui-gray-soft-bg); font-size: 0.875rem; overflow-wrap: anywhere; }
 .fui-app .fui-notice-error { background: var(--fui-error-soft-bg); border-color: var(--fui-error-soft-border); color: var(--fui-error-soft-text); }
+.fui-app .fui-notice-warning { background: var(--fui-warning-soft-bg); border-color: var(--fui-warning-soft-border); color: var(--fui-warning-soft-text); }
 .fui-app .fui-notice-ok { background: var(--fui-success-soft-bg); border-color: var(--fui-success-soft-border); color: var(--fui-success-soft-text); }
 .fui-app .fui-notice-info { background: var(--fui-blue-soft-bg); border-color: var(--fui-blue-soft-border); color: var(--fui-blue-soft-text); }
 .fui-app .fui-notice a { text-decoration: underline; }

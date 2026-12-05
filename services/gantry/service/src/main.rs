@@ -82,8 +82,19 @@ async fn main() -> std::io::Result<()> {
     // Picks up any operation a previous run left behind, then keeps going.
     tokio::spawn(reconciler::run(gantry.clone()));
 
+    let mut pulley = gantry_service::domain::pulley::Pulley::new(
+        Arc::new(gantry_service::domain::pulley::PgDevices::new(
+            db_wrapper.db.clone(),
+        )),
+        Arc::new(gantry_service::domain::pulley_commands::PgCommands::new(
+            db_wrapper.db.clone(),
+        )),
+    );
+    pulley.base_path = base_path.trim_end_matches('/').to_string();
+
     let container = ContainerBuilder::new()
         .provide_arc(gantry)
+        .provide(pulley)
         .provide(db_wrapper.db.clone())
         .provide(health_state)
         .provide(jwt_config.clone())
@@ -96,6 +107,7 @@ async fn main() -> std::io::Result<()> {
     let container = Arc::new(container);
 
     routers::api::register_routes();
+    routers::agent::register_routes();
     routers::ui::register_routes();
 
     let app = quench_starter::http::discover_and_mount(base_path.clone());

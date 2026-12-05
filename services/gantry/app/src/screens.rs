@@ -14,7 +14,9 @@ use quench_ui::router::{Router, link};
 use crate::live::{Notice, Pending, Problem, Request, State};
 
 mod cluster;
+mod pulley;
 pub(crate) use cluster::{cluster_home, cluster_list, cluster_object, profile, services};
+pub(crate) use pulley::{device as pulley_device, devices as pulley_devices};
 
 /// What every screen needs of the app.
 #[derive(Clone)]
@@ -72,6 +74,8 @@ pub(crate) fn sidebar(env: &Env, router: &Router, state: &State) -> View {
         let history = env.path("/operations");
         let cluster = env.path("/cluster");
         let in_cluster = here.starts_with(&cluster);
+        let pulley = env.path("/pulley");
+        let in_pulley = here.starts_with(&pulley);
         let services = env.path("/services");
         let profile = env.path("/profile");
         let in_services = here.starts_with(&services);
@@ -79,6 +83,7 @@ pub(crate) fn sidebar(env: &Env, router: &Router, state: &State) -> View {
         let in_history = here.starts_with(&history);
         let in_packages = !in_history
             && !in_cluster
+            && !in_pulley
             && !in_services
             && !in_profile
             && here.starts_with(&env.path(""));
@@ -116,6 +121,14 @@ pub(crate) fn sidebar(env: &Env, router: &Router, state: &State) -> View {
         if in_cluster {
             third = third.attr("aria-current", "page").class("gt-current");
         }
+        let mut pulley_item = link(&pulley)
+            .class("fui-nav-item")
+            .attr("id", "nav-pulley")
+            .child(forge_shell::icon("refresh"))
+            .child(span().text(env.t.t("ui_nav_pulley")));
+        if in_pulley {
+            pulley_item = pulley_item.attr("aria-current", "page").class("gt-current");
+        }
         if in_packages {
             first = first.attr("aria-current", "page").class("gt-current");
         }
@@ -131,6 +144,7 @@ pub(crate) fn sidebar(env: &Env, router: &Router, state: &State) -> View {
             } else {
                 View::Empty
             })
+            .child(pulley_item)
             .child(fourth)
             .child(fifth)
             .into_view()

@@ -1,0 +1,32 @@
+[[migrations]]
+id = "0007-pulley-commands"
+author = "gantry-service"
+since = "0.1.0"
+
+# What a person asked a pulley device to do: run or dry-run a job, reload, write or delete a configuration file. Nothing
+# reaches the device: it collects its commands when it next calls (`queued` -> `sent`), runs them and reports back
+# (`running`, then `succeeded` or `failed`), with the output as it comes. A command handed out that the device no longer
+# says it is running was cut off (`lost`); one cancelled before the device took it never runs (`cancelled`).
+#
+# `body` is the command as the device gets it (pulley-wire's `Command`), which for a configuration file includes its new
+# text. `output` keeps the last 256 KiB.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.pulley_commands (
+    id TEXT PRIMARY KEY,
+    device TEXT NOT NULL REFERENCES ${schema}.pulley_devices(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    job TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '',
+    body JSONB NOT NULL,
+    state TEXT NOT NULL DEFAULT 'queued'
+        CHECK (state IN ('queued', 'sent', 'running', 'succeeded', 'failed', 'lost', 'cancelled')),
+    output TEXT NOT NULL DEFAULT '',
+    error TEXT,
+    requested_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    sent_at TIMESTAMPTZ,
+    finished_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS pulley_commands_device_created ON ${schema}.pulley_commands (device, created_at DESC);
+"""

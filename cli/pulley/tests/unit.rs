@@ -1,6 +1,8 @@
 // The custom harness does not set `cfg(test)`, so clippy no longer treats these files as test code.
 #![allow(clippy::wildcard_imports, clippy::assert_is_empty)]
 
+#[path = "unit/agent_tests.rs"]
+mod agent_tests;
 #[path = "unit/cli_tests.rs"]
 mod cli_tests;
 #[path = "unit/config_tests.rs"]
@@ -13,6 +15,8 @@ mod env_support;
 mod job_log_tests;
 #[path = "unit/paths_tests.rs"]
 mod paths_tests;
+#[path = "unit/remote_tests.rs"]
+mod remote_tests;
 #[path = "unit/repl_tests.rs"]
 mod repl_tests;
 #[path = "unit/report_tests.rs"]

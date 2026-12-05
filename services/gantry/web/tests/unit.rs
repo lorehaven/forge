@@ -469,3 +469,154 @@ fn the_stylesheet_is_the_apps() {
 }
 
 quench_test::main!();
+
+#[quench_test::test]
+fn pulley_devices_are_read_and_a_device_with_its_files() {
+    let (client, seen, _) = client(|request| {
+        match request.path.as_str() {
+        "/api/v1/pulley/devices" => (200, r#"[{"id":"nas","online":true,"silent_secs":4}]"#.into()),
+        "/api/v1/pulley/devices/nas" => (
+            200,
+            r#"{"id":"nas","online":false,"silent_secs":400,"report":{"agent":{"version":"0.3.0","hostname":"h","os":"linux","started":1,"sent":2},
+               "configs":[{"path":"a.toml","sha256":"ab","bytes":1,"content":"x"}]}}"#
+                .into(),
+        ),
+        _ => (404, String::new()),
+    }
+    });
+    let list = block_on(client.execute(Request::PulleyDevices));
+    let Msg::PulleyDevices(devices) = &list[0] else {
+        panic!("{list:?}")
+    };
+    assert_eq!((devices[0].id.as_str(), devices[0].online), ("nas", true));
+
+    let one = block_on(client.execute(Request::PulleyDevice("nas".into())));
+    let Msg::PulleyDevice(device) = &one[0] else {
+        panic!("{one:?}")
+    };
+    assert_eq!(
+        device.report.as_ref().unwrap().configs[0]
+            .content
+            .as_deref(),
+        Some("x")
+    );
+
+    assert_eq!(
+        block_on(client.execute(Request::PulleyDevice("gone".into()))),
+        vec![Msg::NotFound]
+    );
+    assert_eq!(
+        seen.borrow()[1],
+        ("GET".to_string(), "/api/v1/pulley/devices/nas".to_string())
+    );
+}
+
+#[quench_test::test]
+fn adding_a_device_answers_its_key_then_the_list_again() {
+    let (client, seen, bodies) = client(|request| match (request.method, request.path.as_str()) {
+        ("POST", "/api/v1/pulley/devices") => (
+            201,
+            r#"{"id":"nas","key":"pdk_k","server":"https://h/gantry"}"#.into(),
+        ),
+        ("GET", "/api/v1/pulley/devices") => (200, r#"[{"id":"nas","online":false}]"#.into()),
+        _ => (404, String::new()),
+    });
+    let out = block_on(client.execute(Request::PulleyAdd("nas".into())));
+    let Msg::PulleyKey(key) = &out[0] else {
+        panic!("{out:?}")
+    };
+    assert_eq!(key.key, "pdk_k");
+    assert!(matches!(&out[1], Msg::PulleyDevices(list) if list.len() == 1));
+    assert_eq!(bodies.borrow()[0].as_deref(), Some(r#"{"id":"nas"}"#));
+    assert_eq!(seen.borrow().len(), 2);
+}
+
+#[quench_test::test]
+fn a_refused_add_says_why_and_a_new_key_or_a_removal_go_to_the_device() {
+    let (client, seen, _) = client(|request| match (request.method, request.path.as_str()) {
+        ("POST", "/api/v1/pulley/devices") => (
+            409,
+            r#"{"error":"there is already a device of that name"}"#.into(),
+        ),
+        ("POST", "/api/v1/pulley/devices/nas/key") => {
+            (200, r#"{"id":"nas","key":"pdk_new","server":"s"}"#.into())
+        }
+        ("DELETE", "/api/v1/pulley/devices/nas") => (204, String::new()),
+        _ => (404, String::new()),
+    });
+    assert_eq!(
+        block_on(client.execute(Request::PulleyAdd("nas".into()))),
+        vec![Msg::Rejected(
+            "there is already a device of that name".into()
+        )]
+    );
+    let rekeyed = block_on(client.execute(Request::PulleyRekey("nas".into())));
+    assert!(matches!(&rekeyed[0], Msg::PulleyKey(key) if key.key == "pdk_new"));
+    assert_eq!(
+        block_on(client.execute(Request::PulleyRemove("nas".into()))),
+        vec![Msg::PulleyRemoved("nas".into())]
+    );
+    assert_eq!(
+        seen.borrow()[2],
+        (
+            "DELETE".to_string(),
+            "/api/v1/pulley/devices/nas".to_string()
+        )
+    );
+}
+
+#[quench_test::test]
+fn a_command_is_given_then_the_commands_are_read_again() {
+    let (client, seen, bodies) = client(|request| match (request.method, request.path.as_str()) {
+        ("POST", "/api/v1/pulley/devices/nas/commands") => (
+            201,
+            r#"{"id":"c1","device":"nas","kind":"run","state":"queued"}"#.into(),
+        ),
+        ("GET", "/api/v1/pulley/devices/nas/commands") => (
+            200,
+            r#"[{"id":"c1","device":"nas","kind":"run","state":"queued"}]"#.into(),
+        ),
+        ("POST", "/api/v1/pulley/commands/c1/cancel") => (204, String::new()),
+        ("POST", "/api/v1/pulley/devices/shy/commands") => (
+            400,
+            r#"{"error":"the device does not allow commands from Gantry"}"#.into(),
+        ),
+        _ => (404, String::new()),
+    });
+    let out = block_on(client.execute(Request::PulleyGive {
+        device: "nas".into(),
+        give: gantry_core::PulleyGive::job("run", "docs"),
+    }));
+    assert!(
+        matches!(&out[..], [Msg::PulleyCommands(list)] if list[0].id == "c1"),
+        "{out:?}"
+    );
+    let sent = bodies.borrow()[0].clone().unwrap();
+    assert!(
+        sent.contains(r#""kind":"run""#) && sent.contains(r#""job":"docs""#),
+        "{sent}"
+    );
+
+    let out = block_on(client.execute(Request::PulleyCancel {
+        device: "nas".into(),
+        id: "c1".into(),
+    }));
+    assert!(matches!(&out[..], [Msg::PulleyCommands(_)]), "{out:?}");
+    assert_eq!(
+        seen.borrow()[2],
+        (
+            "POST".to_string(),
+            "/api/v1/pulley/commands/c1/cancel".to_string()
+        )
+    );
+
+    assert_eq!(
+        block_on(client.execute(Request::PulleyGive {
+            device: "shy".into(),
+            give: gantry_core::PulleyGive::job("reload", ""),
+        })),
+        vec![Msg::Rejected(
+            "the device does not allow commands from Gantry".into()
+        )]
+    );
+}

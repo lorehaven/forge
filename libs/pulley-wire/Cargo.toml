@@ -1,0 +1,32 @@
+[package]
+name = "pulley-wire"
+version = "0.1.0"
+edition = { workspace = true }
+authors = { workspace = true }
+description = "What a pulley agent tells Gantry about its device: the report and the agent API's constants, shared by both sides"
+keywords = ["pulley", "gantry", "backup"]
+categories = ["development-tools"]
+homepage = { workspace = true }
+repository = { workspace = true }
+license = { workspace = true }
+readme = "README.md"
+autotests = false
+
+# No I/O, and it builds for the browser: pulley sends these, Gantry's service stores them and its page shows them.
+[lib]
+name = "pulley_wire"
+path = "src/lib.rs"
+
+[dependencies]
+quench-serde = { workspace = true }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "unit"
+path = "tests/unit.rs"
+harness = false
+
+[dev-dependencies]
+quench-test = { workspace = true }

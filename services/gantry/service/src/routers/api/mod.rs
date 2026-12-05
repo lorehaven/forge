@@ -14,6 +14,7 @@ pub mod cluster;
 pub mod deployments;
 pub mod info;
 pub mod operations;
+pub mod pulley;
 pub mod resources;
 pub mod targets;
 
@@ -51,6 +52,7 @@ pub fn register_routes() {
     info::register_routes();
     deployments::register_routes();
     operations::register_routes();
+    pulley::register_routes();
     resources::register_routes();
     targets::register_routes();
 }

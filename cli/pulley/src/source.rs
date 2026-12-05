@@ -40,6 +40,16 @@ impl Availability {
         std::mem::discriminant(self) == std::mem::discriminant(other)
     }
 
+    /// `ready`, `unreachable` or `not_ready`: the word a report and the state file use.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Ready => "ready",
+            Self::Unreachable(_) => "unreachable",
+            Self::NotReady(_) => "not_ready",
+        }
+    }
+
     /// Why it is not ready; empty when it is.
     #[must_use]
     pub fn reason(&self) -> &str {

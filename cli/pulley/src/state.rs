@@ -82,6 +82,18 @@ impl Run {
     }
 }
 
+/// What the daemon last found at a job's source.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceState {
+    /// `ready`, `unreachable` or `not_ready` (see [`crate::source::Availability::kind`]).
+    pub state: String,
+    /// Why it is not ready; empty when it is.
+    pub reason: String,
+    /// Since when it has been in this state, and when it was last found so.
+    pub since: i64,
+    pub checked: i64,
+}
+
 /// Seconds since the epoch.
 #[must_use]
 pub fn now() -> i64 {
@@ -134,6 +146,39 @@ impl Store {
 
     fn runs_path(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{}.runs.jsonl", file_name(id)))
+    }
+
+    fn source_path(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{}.source.json", file_name(id)))
+    }
+
+    /// Records what a look at a job's source found. `since` stays put while the state does, so it says how long a source
+    /// has been missing, not when it was last looked at.
+    pub fn note_source(&self, id: &str, state: &str, reason: &str) {
+        let at = now();
+        let since = self
+            .source(id)
+            .filter(|before| before.state == state)
+            .map_or(at, |before| before.since);
+        let record = SourceState {
+            state: state.to_string(),
+            reason: reason.to_string(),
+            since,
+            checked: at,
+        };
+        let _ = fs::create_dir_all(&self.dir);
+        let path = self.source_path(id);
+        let temporary = path.with_extension("json.tmp");
+        if fs::write(&temporary, quench_serde::json::to_string(&record)).is_ok() {
+            let _ = fs::rename(&temporary, &path);
+        }
+    }
+
+    /// What the daemon last found at a job's source; `None` before it has looked.
+    #[must_use]
+    pub fn source(&self, id: &str) -> Option<SourceState> {
+        let text = fs::read_to_string(self.source_path(id)).ok()?;
+        quench_serde::json::from_str(&text).ok()
     }
 
     /// Writes the progress of a run, replacing the last, by writing beside it and renaming so a reader never sees half.

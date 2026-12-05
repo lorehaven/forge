@@ -35,8 +35,8 @@ services:
         condition: service_healthy
     working_dir: /foundry
     volumes:
-      - ../../../target/debug/foundry-service:/usr/local/bin/foundry-service:ro
-      - ../../foundry-service:/foundry:ro
+      - ../../../../target/debug/foundry-service:/usr/local/bin/foundry-service:ro
+      - ../../../foundry/service:/foundry:ro
     environment:
       DATABASE_URL: postgres://postgres:pw@postgres:5432/forge
       LOG_DIR: /tmp/foundry-logs
@@ -53,7 +53,7 @@ services:
     working_dir: /app
     user: "${UID:-1000}:${GID:-1000}"
     volumes:
-      - ../../../target/debug/gantry-service:/usr/local/bin/gantry-service:ro
+      - ../../../../target/debug/gantry-service:/usr/local/bin/gantry-service:ro
       - ..:/app
     ports:
       - "127.0.0.1:11443:8080"

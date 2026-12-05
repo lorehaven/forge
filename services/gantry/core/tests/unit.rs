@@ -7,5 +7,7 @@ mod draft_tests;
 mod filter_tests;
 #[path = "unit/model_tests.rs"]
 mod model_tests;
+#[path = "unit/pulley_tests.rs"]
+mod pulley_tests;
 
 quench_test::main!();

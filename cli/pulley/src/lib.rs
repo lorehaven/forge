@@ -1,8 +1,10 @@
+pub mod agent;
 pub mod cli;
 pub mod config;
 pub mod daemon;
 pub mod job_log;
 pub mod paths;
+pub mod remote;
 pub mod repl;
 pub mod report;
 pub mod rsync;

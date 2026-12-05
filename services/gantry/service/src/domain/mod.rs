@@ -10,6 +10,8 @@ pub mod executor;
 pub mod kubectl;
 pub mod operation;
 pub mod planner;
+pub mod pulley;
+pub mod pulley_commands;
 pub mod reconciler;
 pub mod registry;
 pub mod resources;

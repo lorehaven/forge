@@ -92,4 +92,185 @@ async fn pg_store_round_trip() {
     );
 }
 
+#[quench_test::test]
+async fn pg_devices_round_trip() {
+    use gantry_service::domain::pulley::{DeviceStore, PgDevices, hash_key, new_key};
+    let Ok(url) = std::env::var("GANTRY_TEST_DATABASE_URL") else {
+        return;
+    };
+    let devices = PgDevices::new(Db::connect(&url).await.unwrap());
+    let id = format!(
+        "t{}",
+        &quench_core::uuid::Uuid::new_v4().simple().to_string()[..12]
+    );
+    let key = new_key();
+    assert!(devices.add(&id, &hash_key(&key), "me").await.unwrap());
+    assert!(!devices.add(&id, &hash_key(&new_key()), "me").await.unwrap());
+    assert!(devices.get(&id).await.unwrap().unwrap().last_seen.is_none());
+
+    assert_eq!(
+        devices.contact(&hash_key(&key)).await.unwrap().as_deref(),
+        Some(id.as_str())
+    );
+    assert_eq!(devices.contact(&hash_key(&new_key())).await.unwrap(), None);
+    let report = pulley_wire::Report {
+        agent: pulley_wire::Agent {
+            hostname: "nas".into(),
+            ..pulley_wire::Agent::default()
+        },
+        ..pulley_wire::Report::default()
+    };
+    devices.report(&id, &report).await.unwrap();
+    let device = devices.get(&id).await.unwrap().unwrap();
+    assert_eq!(device.report, Some(report));
+    assert!(device.online(quench_core::time::Time::now()));
+    assert!(devices.list().await.unwrap().iter().any(|d| d.id == id));
+
+    let fresh = new_key();
+    assert!(devices.rekey(&id, &hash_key(&fresh)).await.unwrap());
+    assert_eq!(devices.contact(&hash_key(&key)).await.unwrap(), None);
+    assert!(devices.remove(&id).await.unwrap());
+    assert!(!devices.remove(&id).await.unwrap());
+}
+
+#[quench_test::test]
+async fn pg_commands_round_trip() {
+    use gantry_service::domain::pulley::{DeviceStore, PgDevices, hash_key, new_key};
+    use gantry_service::domain::pulley_commands::{CommandStore, PgCommands};
+    use pulley_wire::{Command, CommandUpdate, MAX_OUTPUT_BYTES};
+    use quench_core::time::Time;
+    let Ok(url) = std::env::var("GANTRY_TEST_DATABASE_URL") else {
+        return;
+    };
+    let db = Db::connect(&url).await.unwrap();
+    let devices = PgDevices::new(db.clone());
+    let commands = PgCommands::new(db);
+    let id = format!(
+        "t{}",
+        &quench_core::uuid::Uuid::new_v4().simple().to_string()[..12]
+    );
+    assert!(devices.add(&id, &hash_key(&new_key()), "me").await.unwrap());
+    let give = |kind: &str| Command {
+        kind: kind.to_string(),
+        job: "docs".to_string(),
+        ..Command::default()
+    };
+
+    let first = commands.queue(&id, give("run"), "ana").await.unwrap();
+    let second = commands.queue(&id, give("dry_run"), "ana").await.unwrap();
+    assert_eq!(first.state, "queued");
+    assert_eq!(first.command.id, first.id);
+
+    let taken = commands.claim(&id).await.unwrap().unwrap();
+    assert_eq!(
+        (taken.id.as_str(), taken.state.as_str()),
+        (first.id.as_str(), "sent")
+    );
+    assert!(taken.sent_at.is_some());
+    assert!(
+        !commands.cancel(&first.id).await.unwrap(),
+        "taken is not cancellable"
+    );
+    assert!(commands.cancel(&second.id).await.unwrap());
+    assert!(commands.claim(&id).await.unwrap().is_none());
+
+    let say = |output: &str, state: Option<&str>| CommandUpdate {
+        output: output.to_string(),
+        state: state.map(str::to_string),
+        error: None,
+    };
+    assert!(
+        commands
+            .progress(&id, &first.id, &say("a\n", Some("running")))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !commands
+            .progress("other", &first.id, &say("x", None))
+            .await
+            .unwrap()
+    );
+    let big = "y".repeat(MAX_OUTPUT_BYTES);
+    assert!(
+        commands
+            .progress(&id, &first.id, &say(&big, None))
+            .await
+            .unwrap()
+    );
+    let row = commands.get(&first.id).await.unwrap().unwrap();
+    assert_eq!(row.output.len(), MAX_OUTPUT_BYTES, "the end is kept");
+    assert_eq!(row.state, "running");
+
+    // Listed as running: kept. Not listed, handed out before the cutoff: lost.
+    let later = Time::from_unix(Time::now().timestamp() + 60);
+    assert_eq!(
+        commands
+            .lose(&id, std::slice::from_ref(&first.id), later)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(commands.lose(&id, &[], later).await.unwrap(), 1);
+    let lost = commands.get(&first.id).await.unwrap().unwrap();
+    assert_eq!(lost.state, "lost");
+    assert!(lost.finished_at.is_some());
+    assert!(
+        !commands
+            .progress(&id, &first.id, &say("late", Some("succeeded")))
+            .await
+            .unwrap()
+    );
+
+    let third = commands.queue(&id, give("reload"), "ana").await.unwrap();
+    commands.claim(&id).await.unwrap();
+    assert!(
+        commands
+            .progress(&id, &third.id, &say("done", Some("failed")))
+            .await
+            .unwrap()
+    );
+    let failed = commands.get(&third.id).await.unwrap().unwrap();
+    assert_eq!(failed.state, "failed");
+    assert!(failed.finished_at.is_some());
+
+    // Handed out and never taken: waiting again; taken (said running) it is not.
+    let fourth = commands.queue(&id, give("reload"), "ana").await.unwrap();
+    commands.claim(&id).await.unwrap();
+    assert_eq!(commands.requeue(&id, &[], later).await.unwrap(), 1);
+    let again = commands.get(&fourth.id).await.unwrap().unwrap();
+    assert_eq!((again.state.as_str(), again.sent_at), ("queued", None));
+    assert!(
+        commands
+            .progress(&id, &fourth.id, &say("", Some("running")))
+            .await
+            .unwrap(),
+        "a late word that it runs counts"
+    );
+    let taken = commands.get(&fourth.id).await.unwrap().unwrap();
+    assert_eq!(taken.state, "running");
+    assert!(taken.sent_at.is_some());
+    assert_eq!(commands.requeue(&id, &[], later).await.unwrap(), 0);
+    commands
+        .progress(&id, &fourth.id, &say("", Some("succeeded")))
+        .await
+        .unwrap();
+
+    let recent = commands.recent(&id, 10).await.unwrap();
+    assert_eq!(
+        recent.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        [
+            fourth.id.as_str(),
+            third.id.as_str(),
+            second.id.as_str(),
+            first.id.as_str()
+        ]
+    );
+    assert!(devices.remove(&id).await.unwrap());
+    assert!(
+        commands.get(&first.id).await.unwrap().is_none(),
+        "removed with the device"
+    );
+}
+
 quench_test::main!();

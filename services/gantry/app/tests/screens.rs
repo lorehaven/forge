@@ -7,8 +7,9 @@ use std::rc::Rc;
 use gantry_app::{Gantry, Msg, Request, Setup, gantry};
 use gantry_core::{
     Busy, ClusterEntry, ClusterEvent, ClusterKind, ClusterObject, ClusterOverview, ClusterRef,
-    DeploymentView, ExecRead, FacadeEntry, Group, Info, Operation, PackageVersion, Plan,
-    ResourceRef, ResourceYaml, Row, StoredPlan, Summary, TargetView, Unit,
+    DeploymentView, ExecRead, FacadeEntry, Group, Info, NewDevice, Operation, PackageVersion, Plan,
+    PulleyCommand, PulleyDevice, PulleyGive, ResourceRef, ResourceYaml, Row, StoredPlan, Summary,
+    TargetView, Unit,
 };
 use quench_ui::Event;
 use quench_ui::prelude::*;
@@ -1467,4 +1468,455 @@ fn moving_from_a_workload_to_one_of_its_pods_loads_the_pod_on_the_same_route() {
         l.r.text_of(find(&l.r, "h3", ("id", "cluster-object-title"))),
         "web-1"
     );
+}
+
+// ── Pulley ───────────────────────────────────────────────────────────────────
+
+fn device_report(sent: i64) -> gantry_core::wire::Report {
+    use gantry_core::wire::{Agent, ConfigFile, JobReport, Report, RunReport, Source};
+    Report {
+        agent: Agent {
+            version: "0.3.0".into(),
+            hostname: "nas-box".into(),
+            os: "windows".into(),
+            arch: "x86_64".into(),
+            booted: None,
+            started: sent - 86_400,
+            sent,
+        },
+        configs: vec![ConfigFile {
+            path: "C:\\Users\\me\\.config\\pulley\\jobs.toml".into(),
+            sha256: "0123456789abcdef".into(),
+            bytes: 9,
+            content: Some("[[jobs]]\n".into()),
+            error: None,
+            name: Some("jobs.toml".into()),
+        }],
+        jobs: vec![
+            JobReport {
+                id: "photos".into(),
+                desc: "Photos to the server".into(),
+                src: "D:/Photos".into(),
+                dest: "me@ossiriand:/srv/photos".into(),
+                interval: Some(3600),
+                state: "idle".into(),
+                source: Some(Source {
+                    state: "ready".into(),
+                    since: sent - 3600,
+                    ..Source::default()
+                }),
+                runs: vec![RunReport {
+                    started: sent - 700,
+                    finished: sent - 600,
+                    outcome: "failed".into(),
+                    error: "rsync exited 23".into(),
+                    ..RunReport::default()
+                }],
+                ..JobReport::default()
+            },
+            JobReport {
+                id: "docs".into(),
+                src: "D:/Docs".into(),
+                dest: "me@ossiriand:/srv/docs".into(),
+                state: "idle".into(),
+                runs: vec![RunReport {
+                    outcome: "synced".into(),
+                    finished: sent - 60,
+                    files: 3,
+                    bytes: 2048,
+                    ..RunReport::default()
+                }],
+                ..JobReport::default()
+            },
+        ],
+        ..Report::default()
+    }
+}
+
+fn devices() -> Vec<PulleyDevice> {
+    vec![
+        PulleyDevice {
+            id: "nas".into(),
+            online: true,
+            silent_secs: Some(5),
+            reported_secs: Some(5),
+            report: Some(device_report(1_000_000)),
+            ..PulleyDevice::default()
+        },
+        PulleyDevice {
+            id: "office".into(),
+            online: false,
+            silent_secs: Some(3 * 3600 + 12 * 60),
+            reported_secs: Some(3 * 3600 + 12 * 60),
+            report: Some(device_report(1_000_000)),
+            ..PulleyDevice::default()
+        },
+        PulleyDevice {
+            id: "new".into(),
+            ..PulleyDevice::default()
+        },
+    ]
+}
+
+fn may(l: &Live, can: &[&str]) {
+    l.send(Msg::Info(Info {
+        actor: "ana".into(),
+        version: String::new(),
+        can: can.iter().map(ToString::to_string).collect(),
+    }));
+}
+
+#[quench_test::test]
+fn the_pulley_page_shows_each_device_up_down_or_never_seen_and_looks_again() {
+    let l = live("/gantry/ui/pulley");
+    assert!(l.asked().contains(&Request::PulleyDevices));
+    assert!(present(&l.r, "waiting"));
+    let nav = find(&l.r, "a", ("id", "nav-pulley"));
+    assert_eq!(l.r.attr(nav, "aria-current").as_deref(), Some("page"));
+
+    l.send(Msg::PulleyDevices(devices()));
+    let status = |id: &str| {
+        l.r.attr(find(&l.r, "a", ("data-device", id)), "data-status")
+            .unwrap()
+    };
+    assert_eq!(status("nas"), "online");
+    assert_eq!(status("office"), "offline");
+    assert_eq!(status("new"), "never");
+    let office = l.r.text_of(find(&l.r, "a", ("data-device", "office")));
+    assert!(office.contains("last seen 3h 12m ago"), "{office}");
+    assert!(
+        office.contains("Offline: not heard from for 3h 12m"),
+        "{office}"
+    );
+    let nas = l.r.text_of(find(&l.r, "a", ("data-device", "nas")));
+    assert!(nas.contains("nas-box · windows · pulley 0.3.0"), "{nas}");
+    assert!(nas.contains("Jobs: 2 · failing: 1"), "{nas}");
+    assert_eq!(
+        l.r.attr(find(&l.r, "a", ("data-device", "nas")), "href")
+            .as_deref(),
+        Some("/gantry/ui/pulley/nas")
+    );
+
+    let before = l.asked().len();
+    tick(10_100.0);
+    assert!(l.asked().len() > before);
+    assert_eq!(l.last(), Request::PulleyDevices);
+}
+
+#[quench_test::test]
+fn a_device_is_added_by_name_and_its_key_is_shown_once_as_the_agent_file() {
+    let l = live("/gantry/ui/pulley");
+    may(&l, &["read"]);
+    assert!(!present(&l.r, "pulley-add"));
+
+    may(&l, &["read", "deploy"]);
+    l.type_into("input", "pulley-name", "nas");
+    l.submit("pulley-add");
+    assert_eq!(l.last(), Request::PulleyAdd("nas".into()));
+
+    l.send(Msg::PulleyKey(NewDevice {
+        id: "nas".into(),
+        key: "pdk_secret".into(),
+        server: "https://ennor.ddns.net/gantry".into(),
+    }));
+    let toml = l.r.text_of(find(&l.r, "pre", ("id", "pulley-agent-toml")));
+    assert!(
+        toml.contains("server = \"https://ennor.ddns.net/gantry\""),
+        "{toml}"
+    );
+    assert!(toml.contains("key = \"pdk_secret\""), "{toml}");
+    l.click("button", "pulley-key-done");
+    assert!(!present(&l.r, "pulley-key"));
+    assert!(!l.text().contains("pdk_secret"));
+}
+
+#[quench_test::test]
+fn a_device_page_puts_its_notes_first_then_its_jobs_and_files() {
+    let l = live("/gantry/ui/pulley/office");
+    assert!(l.asked().contains(&Request::PulleyDevice("office".into())));
+    l.send(Msg::PulleyDevice(Box::new(devices().remove(1))));
+
+    let notes = find(&l.r, "div", ("id", "pulley-notes"));
+    let first = l.r.children(notes)[0];
+    assert_eq!(
+        l.r.attr(first, "data-note").as_deref(),
+        Some("ui_pulley_note_offline")
+    );
+    assert!(
+        l.r.attr(first, "class")
+            .unwrap()
+            .contains("fui-notice-error")
+    );
+    let all = l.r.text_of(notes);
+    assert!(
+        all.contains("photos: the last run failed 10m ago: rsync exited 23"),
+        "{all}"
+    );
+
+    let facts = l.r.text_of(find(&l.r, "table", ("id", "pulley-facts")));
+    assert!(
+        facts.contains("nas-box") && facts.contains("windows (x86_64)"),
+        "{facts}"
+    );
+    // The device's times are as old as the report: 600 s before it was sent, and it was sent 3h 12m ago.
+    let photos = l.r.text_of(find(&l.r, "tr", ("data-job", "photos")));
+    assert!(photos.contains("failed · 3h 22m"), "{photos}");
+    assert!(photos.contains("1h 00m"), "{photos}");
+    let docs = l.r.text_of(find(&l.r, "tr", ("data-job", "docs")));
+    assert!(
+        docs.contains("by hand") && docs.contains("3 files") && docs.contains("2.0 KB"),
+        "{docs}"
+    );
+    find(
+        &l.r,
+        "details",
+        ("data-config", "C:\\Users\\me\\.config\\pulley\\jobs.toml"),
+    );
+
+    let before = l.asked().len();
+    tick(10_100.0);
+    assert!(l.asked().len() > before);
+    assert_eq!(l.last(), Request::PulleyDevice("office".into()));
+}
+
+#[quench_test::test]
+fn removing_a_device_asks_first_and_goes_back_to_the_list() {
+    let l = live("/gantry/ui/pulley/nas");
+    may(&l, &["read"]);
+    l.send(Msg::PulleyDevice(Box::new(devices().remove(0))));
+    assert!(!present(&l.r, "pulley-remove"));
+
+    may(&l, &["read", "deploy"]);
+    l.send(Msg::PulleyDevice(Box::new(devices().remove(0))));
+    l.click("button", "pulley-remove");
+    let question = l.r.text_of(find(&l.r, "span", ("id", "confirm-question")));
+    assert!(question.starts_with("Remove nas?"), "{question}");
+    l.click("button", "confirm-yes");
+    assert_eq!(l.last(), Request::PulleyRemove("nas".into()));
+
+    l.send(Msg::PulleyRemoved("nas".into()));
+    assert_eq!(l.history.location().path, "/gantry/ui/pulley");
+    assert!(l.text().contains("nas removed"));
+}
+
+#[quench_test::test]
+fn a_new_key_is_asked_for_first_and_shown_on_the_device_page() {
+    let l = live("/gantry/ui/pulley/nas");
+    may(&l, &["read", "deploy"]);
+    l.send(Msg::PulleyDevice(Box::new(devices().remove(0))));
+    l.click("button", "pulley-rekey");
+    l.click("button", "confirm-yes");
+    assert_eq!(l.last(), Request::PulleyRekey("nas".into()));
+    l.send(Msg::PulleyKey(NewDevice {
+        id: "nas".into(),
+        key: "pdk_fresh".into(),
+        server: "https://ennor.ddns.net/gantry".into(),
+    }));
+    assert!(
+        l.r.text_of(find(&l.r, "pre", ("id", "pulley-agent-toml")))
+            .contains("pdk_fresh")
+    );
+}
+
+/// The first device, letting Gantry do what `run` and `config` say.
+fn allowing(run: bool, config: bool) -> PulleyDevice {
+    let mut device = devices().remove(0);
+    if let Some(report) = device.report.as_mut() {
+        report.allow.run = run;
+        report.allow.config = config;
+    }
+    device
+}
+
+fn given(give: PulleyGive) -> Request {
+    Request::PulleyGive {
+        device: "nas".into(),
+        give,
+    }
+}
+
+#[quench_test::test]
+fn jobs_are_run_from_the_page_only_by_people_who_may_on_devices_that_allow_it() {
+    let l = live("/gantry/ui/pulley/nas");
+    may(&l, &["read"]);
+    l.send(Msg::PulleyDevice(Box::new(allowing(true, true))));
+    assert!(!present(&l.r, "pulley-run-all"));
+    assert!(!present(&l.r, "pulley-run-photos"));
+    assert!(!present(&l.r, "pulley-new-config"));
+
+    may(&l, &["read", "deploy"]);
+    l.send(Msg::PulleyDevice(Box::new(allowing(false, false))));
+    assert!(!present(&l.r, "pulley-run-photos"));
+    assert!(
+        l.r.text_of(find(&l.r, "p", ("id", "pulley-no-run")))
+            .contains("run = true")
+    );
+    assert!(present(&l.r, "pulley-no-config"));
+    assert!(!present(&l.r, "pulley-edit-jobs.toml"));
+
+    l.send(Msg::PulleyDevice(Box::new(allowing(true, false))));
+    l.click("button", "pulley-run-photos");
+    assert_eq!(l.last(), given(PulleyGive::job("run", "photos")));
+    l.click("button", "pulley-dry-docs");
+    assert_eq!(l.last(), given(PulleyGive::job("dry_run", "docs")));
+    l.click("button", "pulley-run-all");
+    assert_eq!(l.last(), given(PulleyGive::job("run", "all")));
+    l.click("button", "pulley-reload");
+    assert_eq!(l.last(), given(PulleyGive::job("reload", "")));
+}
+
+#[quench_test::test]
+fn a_configuration_file_is_edited_from_the_version_shown_and_survives_the_page_refreshing() {
+    let l = live("/gantry/ui/pulley/nas");
+    may(&l, &["read", "deploy"]);
+    l.send(Msg::PulleyDevice(Box::new(allowing(false, true))));
+    l.click("button", "pulley-edit-jobs.toml");
+    assert!(present(&l.r, "pulley-editor"));
+    assert!(
+        !present(&l.r, "pulley-config-name"),
+        "an existing file keeps its name"
+    );
+
+    l.type_into("textarea", "pulley-config-text", "[[jobs]]\nid = \"x\"\n");
+    // The device is asked for again while the person types: what they typed stays.
+    l.send(Msg::PulleyDevice(Box::new(allowing(false, true))));
+    l.submit("pulley-editor");
+    assert_eq!(
+        l.last(),
+        given(PulleyGive::write(
+            "jobs.toml",
+            Some("[[jobs]]\nid = \"x\"\n".into()),
+            "0123456789abcdef"
+        ))
+    );
+    assert!(!present(&l.r, "pulley-editor"), "closed once sent");
+
+    l.click("button", "pulley-edit-jobs.toml");
+    l.click("button", "pulley-editor-cancel");
+    assert!(!present(&l.r, "pulley-editor"));
+}
+
+#[quench_test::test]
+fn a_new_configuration_file_needs_a_plain_toml_name() {
+    let l = live("/gantry/ui/pulley/nas");
+    may(&l, &["read", "deploy"]);
+    l.send(Msg::PulleyDevice(Box::new(allowing(false, true))));
+    l.click("button", "pulley-new-config");
+    let before = l.asked().len();
+    l.type_into("input", "pulley-config-name", "../evil.toml");
+    l.submit("pulley-editor");
+    assert_eq!(l.asked().len(), before, "nothing was sent");
+    assert!(l.text().contains("ending in .toml"));
+
+    l.type_into("input", "pulley-config-name", "usb.toml");
+    l.submit("pulley-editor");
+    let Request::PulleyGive { give, .. } = l.last() else {
+        panic!("not a command: {:?}", l.last());
+    };
+    assert_eq!(
+        (
+            give.kind.as_str(),
+            give.name.as_str(),
+            give.base_sha256.as_str()
+        ),
+        ("write_config", "usb.toml", "")
+    );
+    assert!(give.content.unwrap().starts_with("[[jobs]]"));
+}
+
+#[quench_test::test]
+fn deleting_a_configuration_file_asks_first() {
+    let l = live("/gantry/ui/pulley/nas");
+    may(&l, &["read", "deploy"]);
+    l.send(Msg::PulleyDevice(Box::new(allowing(false, true))));
+    l.click("button", "pulley-delete-jobs.toml");
+    let question = l.r.text_of(find(&l.r, "span", ("id", "confirm-question")));
+    assert!(
+        question.starts_with("Delete jobs.toml on nas?"),
+        "{question}"
+    );
+    l.click("button", "confirm-yes");
+    assert_eq!(
+        l.last(),
+        given(PulleyGive::write("jobs.toml", None, "0123456789abcdef"))
+    );
+}
+
+fn command(id: &str, kind: &str, state: &str) -> PulleyCommand {
+    PulleyCommand {
+        id: id.into(),
+        device: "nas".into(),
+        kind: kind.into(),
+        job: "photos".into(),
+        state: state.into(),
+        requested_by: "ana".into(),
+        age_secs: 30,
+        ..PulleyCommand::default()
+    }
+}
+
+#[quench_test::test]
+fn the_commands_show_how_each_went_with_its_output_and_are_asked_for_often() {
+    let l = live("/gantry/ui/pulley/nas");
+    may(&l, &["read", "deploy"]);
+    assert!(l.asked().contains(&Request::PulleyCommands("nas".into())));
+    l.send(Msg::PulleyDevice(Box::new(allowing(true, true))));
+    l.send(Msg::PulleyCommands(Vec::new()));
+    assert!(l.text().contains("Nothing asked of this device yet."));
+
+    let waiting = command("c3", "run", "queued");
+    let running = PulleyCommand {
+        output: "running job\nchanges detected\n".into(),
+        ..command("c2", "dry_run", "running")
+    };
+    let failed = PulleyCommand {
+        kind: "write_config".into(),
+        name: "jobs.toml".into(),
+        error: Some("jobs.toml was changed on the device".into()),
+        ..command("c1", "write_config", "failed")
+    };
+    l.send(Msg::PulleyCommands(vec![waiting, running, failed]));
+    let entry = |id: &str| find(&l.r, "details", ("data-command", id));
+    let first = l.r.text_of(entry("c3"));
+    assert!(
+        first.contains("Run photos")
+            && first.contains("waiting for the device")
+            && first.contains("ana"),
+        "{first}"
+    );
+    assert!(first.contains("within half a minute"), "{first}");
+    assert_eq!(
+        l.r.attr(entry("c2"), "open").as_deref(),
+        Some("true"),
+        "what runs is open"
+    );
+    assert!(l.r.text_of(entry("c2")).contains("changes detected"));
+    let last = l.r.text_of(entry("c1"));
+    assert!(
+        last.contains("Write jobs.toml") && last.contains("changed on the device"),
+        "{last}"
+    );
+    assert_eq!(
+        l.r.attr(entry("c1"), "open"),
+        None,
+        "what is over and not newest is closed"
+    );
+
+    l.click("button", "pulley-cancel-c3");
+    assert_eq!(
+        l.last(),
+        Request::PulleyCancel {
+            device: "nas".into(),
+            id: "c3".into()
+        }
+    );
+    assert!(
+        !present(&l.r, "pulley-cancel-c2"),
+        "only what waits can be cancelled"
+    );
+
+    let before = l.asked().len();
+    tick(2_100.0);
+    assert!(l.asked().len() > before);
+    assert_eq!(l.last(), Request::PulleyCommands("nas".into()));
 }

@@ -470,9 +470,11 @@ dependencies = [
  "gantry-core",
  "gantry-web",
  "kube-cluster",
+ "pulley-wire",
  "quench-auth",
  "quench-client",
  "quench-core",
+ "quench-crypto",
  "quench-db",
  "quench-http",
  "quench-k8s",
@@ -501,6 +503,7 @@ dependencies = [
 name = "gantry-core"
 version = "0.1.0"
 dependencies = [
+ "pulley-wire",
  "quench-serde",
  "quench-test",
 ]
@@ -1038,12 +1041,23 @@ name = "pulley"
 version = "0.2.2"
 dependencies = [
  "forge-tui",
+ "pulley-wire",
  "quench-args",
  "quench-cli",
+ "quench-client",
  "quench-core",
+ "quench-crypto",
  "quench-serde",
  "quench-test",
  "quench-tz",
+]
+
+[[package]]
+name = "pulley-wire"
+version = "0.1.0"
+dependencies = [
+ "quench-serde",
+ "quench-test",
 ]
 
 [[package]]

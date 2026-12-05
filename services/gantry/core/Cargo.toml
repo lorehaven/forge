@@ -21,6 +21,7 @@ path = "tests/unit.rs"
 harness = false
 
 [dependencies]
+pulley-wire = { workspace = true }
 quench-serde = { workspace = true }
 
 [dev-dependencies]

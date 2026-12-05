@@ -1,0 +1,23 @@
+[[migrations]]
+id = "0006-pulley-devices"
+author = "gantry-service"
+since = "0.1.0"
+
+# Devices that run a pulley agent: machines nobody can reach (no SSH, behind someone else's router), so they call
+# Gantry instead. A device is added in the Pulley section, which shows its key once; only the key's SHA-256 is kept,
+# so a copy of this table lets no one pose as a device. Removing the row is revoking the key.
+#
+# `last_seen` is Gantry's own clock at the device's last call of any kind: it is what says whether the device is up.
+# `report` is the latest thing the agent said about itself (pulley-wire's `Report`), as it sent it.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.pulley_devices (
+    id TEXT PRIMARY KEY,
+    key_hash TEXT NOT NULL UNIQUE,
+    created_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_seen TIMESTAMPTZ,
+    report JSONB,
+    reported_at TIMESTAMPTZ
+);
+"""

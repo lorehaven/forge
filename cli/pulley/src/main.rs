@@ -1,5 +1,5 @@
 use forge_tui::console::{Tone, print_status};
-use pulley::cli::{Cli, Command, ServiceAction};
+use pulley::cli::{AgentAction, Cli, Command, ServiceAction};
 use pulley::config::Config;
 use pulley::repl::Repl;
 use pulley::{daemon, service};
@@ -22,9 +22,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ServiceAction::Status => service::status(),
             };
         }
+        Some(Command::Agent { action }) => {
+            return match action {
+                AgentAction::Check => pulley::agent::check(),
+                AgentAction::Report => pulley::agent::print_report(),
+            };
+        }
         Some(Command::Daemon) => {
             require_binary("rsync", RSYNC_HINT)?;
-            let config = load_config_or_exit();
+            let agent = match pulley::agent::load() {
+                Ok(agent) => agent,
+                // A device that never shows up in Gantry is worse than a daemon that says why at once.
+                Err(e) => {
+                    print_status(Tone::Error, "agent", &e);
+                    std::process::exit(1);
+                }
+            };
+            // With an agent, a configuration that does not load is reported to Gantry instead of ending the daemon: the
+            // device stays in sight, and says why it runs nothing.
+            let loaded = Config::load_merged();
+            if let Some(agent) = agent {
+                return daemon::run_with_agent(agent, loaded.map_err(|e| e.to_string()));
+            }
+            let config = config_or_exit(loaded);
             return daemon::run(&config);
         }
         Some(Command::List) => {
@@ -52,7 +72,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn load_config_or_exit() -> Config {
-    match Config::load_merged() {
+    config_or_exit(Config::load_merged())
+}
+
+fn config_or_exit(loaded: Result<Config, pulley::config::ConfigError>) -> Config {
+    match loaded {
         Ok(config) => {
             print_status(
                 Tone::Success,

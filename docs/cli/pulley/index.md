@@ -26,6 +26,7 @@ pulley                           # interactive REPL
 pulley list
 pulley run <JOB_ID>... | all
 pulley daemon
+pulley agent check | report
 pulley service install | uninstall | status
 ```
 
@@ -45,4 +46,4 @@ Jobs come from `*.toml` files in `~/.config/pulley/` (global) and `*.pulley.toml
 
 ## Where to go next
 
-[Commands](commands.md) | [REPL](repl.md) | [Configuration](configuration.md) | [Recipes](recipes.md)
+[Commands](commands.md) | [REPL](repl.md) | [Configuration](configuration.md) | [Recipes](recipes.md) | [Agent](agent.md): let Gantry see a device nobody can reach

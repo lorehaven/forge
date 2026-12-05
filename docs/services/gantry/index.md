@@ -44,6 +44,7 @@ All under `services/gantry/`.
 |---|---|
 | [API](api.md) and [openapi.yaml](openapi.yaml) | Every route. |
 | [Cluster](cluster.md) | The cluster by kind, an overview, the services page, a pod's log and shell, delete, scale and edit: what Palantir was. |
+| [Pulley](pulley.md) | Devices that run a pulley agent: up or down, their jobs and files; the agent API. |
 | [Resources](resources.md) | The five resource states, sync states, the cluster side (discovery, labels), the direct actions. |
 | [Deployments](deployments.md) | Start, stop, swap, update while stopped, protected workloads. |
 | [Plans and operations](reconciler.md) | Steps, validation, the reconciler, the runner, outcomes, self-upgrade. |

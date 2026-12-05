@@ -34,6 +34,8 @@ mod local_executor_tests;
 mod operations_api_tests;
 #[path = "unit/planner_tests.rs"]
 mod planner_tests;
+#[path = "unit/pulley_api_tests.rs"]
+mod pulley_api_tests;
 #[path = "unit/reconciler_tests.rs"]
 mod reconciler_tests;
 #[path = "unit/resources_api_tests.rs"]

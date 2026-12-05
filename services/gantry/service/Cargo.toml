@@ -33,6 +33,9 @@ quench-pg = { workspace = true }
 quench-log = { workspace = true }
 quench-serde = { workspace = true, features = ["yaml"] }
 quench-core = { workspace = true }
+quench-crypto = { workspace = true }
+pulley-wire = { workspace = true }
+gantry-core = { workspace = true }
 forge-web = { workspace = true }
 quench-auth = { workspace = true }
 quench-client = { workspace = true }
@@ -48,7 +51,6 @@ kube-cluster = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
-gantry-core = { workspace = true }
 quench-test = { workspace = true }
 
 [[test]]

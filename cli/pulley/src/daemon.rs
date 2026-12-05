@@ -1,11 +1,14 @@
+use crate::agent::{AgentConfig, HttpLink};
 use crate::config::{Config, Job};
 use crate::job_log;
 use crate::paths;
+use crate::remote::Device;
 use crate::rsync;
 use crate::source::{self, Availability};
-use crate::state::{Outcome, Recording};
+use crate::state::{Outcome, Recording, Store};
 use forge_tui::console::{Tone, print_status};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -44,25 +47,29 @@ pub enum Event {
     Failed { job: String, error: String },
 }
 
-pub fn run(config: &Config) -> Result<(), Box<dyn std::error::Error>> {
-    let jobs: Vec<(Job, Duration)> = config
+/// The jobs that have an `interval`, with it.
+fn watched(config: &Config) -> Vec<(Job, Duration)> {
+    config
         .jobs
         .iter()
         .filter_map(|j| {
             j.interval
                 .map(|secs| (j.clone(), Duration::from_secs(secs)))
         })
-        .collect();
+        .collect()
+}
 
+/// Says what is about to be watched, and answers it grouped by destination; empty when nothing has an `interval`.
+fn announce_jobs(config: &Config) -> Vec<Vec<(Job, Duration)>> {
+    let jobs = watched(config);
     if jobs.is_empty() {
         print_status(
             Tone::Warn,
             "daemon",
             "no jobs have `interval` set; nothing to watch. add `interval = <seconds>` to a job to include it.",
         );
-        return Ok(());
+        return Vec::new();
     }
-
     print_status(
         Tone::Info,
         "daemon",
@@ -80,7 +87,18 @@ pub fn run(config: &Config) -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     println!();
+    groups
+}
 
+/// Runs the daemon without an agent: every job that has an `interval`.
+///
+/// # Errors
+/// A worker died; see [`serve`].
+pub fn run(config: &Config) -> Result<(), Box<dyn std::error::Error>> {
+    let groups = announce_jobs(config);
+    if groups.is_empty() {
+        return Ok(());
+    }
     serve(
         &groups,
         &AtomicBool::new(false),
@@ -88,6 +106,90 @@ pub fn run(config: &Config) -> Result<(), Box<dyn std::error::Error>> {
         &source::check,
         &run_job,
     )
+}
+
+/// Runs the daemon with the agent beside the jobs (see [`crate::agent`]): until killed, or a worker dies.
+///
+/// The jobs start again whenever the configuration is reloaded from Gantry. A configuration that does not load, or has no
+/// job with an `interval`, leaves the agent alone running, so the device stays in sight and says why it runs nothing.
+///
+/// # Errors
+/// The agent could not set up its HTTPS client, or a worker died.
+pub fn run_with_agent(
+    agent: AgentConfig,
+    jobs: Result<Config, String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let link = HttpLink::new(agent.clone())?;
+    print_status(
+        Tone::Info,
+        "agent",
+        &format!("reporting to {} as `{}`", agent.server, agent.device),
+    );
+    let device = Device::new(agent, jobs);
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| crate::agent::serve(&link, &device, &stop));
+        let outcome = supervise(&device, TICK, &source::check, &run_job);
+        // Only a dead worker ends it: the agent goes too, so the service manager restarts it all.
+        stop.store(true, Ordering::SeqCst);
+        outcome
+    })
+}
+
+/// The job workers of a daemon with an agent: started with the configuration as loaded, stopped and started again on
+/// every reload.
+///
+/// # Errors
+/// A worker died; see [`serve`].
+pub fn supervise(
+    device: &Device,
+    tick: Duration,
+    probe: &(dyn Fn(&Job) -> Availability + Sync),
+    run: SharedRunner<'_>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    loop {
+        let groups = match device.jobs() {
+            Ok(config) => announce_jobs(&config),
+            Err(e) => {
+                print_status(Tone::Error, "config", &format!("failed to load: {e}"));
+                Vec::new()
+            }
+        };
+        if groups.is_empty() {
+            while !device.restart.load(Ordering::SeqCst) {
+                std::thread::sleep(tick);
+            }
+        } else {
+            serve(&groups, &device.restart, tick, probe, run)?;
+        }
+        device.restart.store(false, Ordering::SeqCst);
+        print_status(Tone::Info, "daemon", "configuration reloaded");
+    }
+}
+
+/// Destinations being synced to now, by anyone in this process: the workers and commands from Gantry.
+static BUSY: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// A destination taken; given back when dropped.
+#[derive(Debug)]
+pub struct Busy(String);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        BUSY.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.0);
+    }
+}
+
+/// Takes `job`'s destination for a sync; `None` while another sync to it runs (two rsyncs into one place fight).
+#[must_use]
+pub fn claim(job: &Job) -> Option<Busy> {
+    let key = job.dest.trim_end_matches(['/', '\\']).to_string();
+    BUSY.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(key.clone())
+        .then(|| Busy(key))
 }
 
 /// The jobs split into groups that may run at the same time: one group per destination.
@@ -183,6 +285,7 @@ pub fn report(events: &[Event]) {
                     ),
                 );
                 job_log::append(job, &format!("source not available: {reason}"));
+                note_source(job, why.kind(), reason);
             }
             Event::Recovered { job } => {
                 print_status(
@@ -191,6 +294,7 @@ pub fn report(events: &[Event]) {
                     &format!("job `{job}`: source is available again"),
                 );
                 job_log::append(job, "source is available again");
+                note_source(job, "ready", "");
             }
             Event::Failed { job, error } => {
                 print_status(
@@ -200,6 +304,13 @@ pub fn report(events: &[Event]) {
                 );
             }
         }
+    }
+}
+
+/// Keeps what a look at a source found, for `pulley status` and the agent's report. Best-effort, like the job log.
+fn note_source(job: &str, kind: &str, reason: &str) {
+    if let Some(store) = Store::global() {
+        store.note_source(job, kind, reason);
     }
 }
 
@@ -280,17 +391,36 @@ pub fn is_due(last_run: Option<Instant>, now: Instant, interval: Duration) -> bo
     last_run.is_none_or(|last| now.duration_since(last) >= interval)
 }
 
-/// Syncs one job as the daemon does: no line per file and no progress, only what happened, in the job's log and as one line
-/// on the terminal (and so in the journal).
+/// Syncs one job as the daemon does: what happened, in the job's log and as one line on the terminal.
+///
+/// No line per file and no progress; the terminal line ends up in the journal. A job whose destination is being synced to
+/// (a run from Gantry) waits for the next pass.
 pub fn run_job(job: &Job) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(_busy) = claim(job) else {
+        return Ok(());
+    };
+    sync_job(job, &mut |_| {})
+}
+
+/// [`run_job`] for a caller that has taken the destination ([`claim`]), telling `say` what the job's log is told.
+///
+/// # Errors
+/// The dry run or the sync failed.
+pub fn sync_job(job: &Job, say: &mut dyn FnMut(&str)) -> Result<(), Box<dyn std::error::Error>> {
+    let mut log = |line: &str| {
+        job_log::append(&job.id, line);
+        say(line);
+    };
     print_status(Tone::Info, "daemon", &format!("running job `{}`", job.id));
-    job_log::append(&job.id, "running job");
+    log("running job");
+    // The daemon runs a job only once its source was found there.
+    note_source(&job.id, "ready", "");
     let mut recording = Recording::begin(&job.id);
 
     let plan = match rsync::scan(job) {
         Ok(plan) => plan,
         Err(e) => {
-            job_log::append(&job.id, &format!("dry-run failed: {e}"));
+            log(&format!("dry-run failed: {e}"));
             recording.finish(Outcome::Failed, 0, 0, &e.to_string());
             return Err(e);
         }
@@ -304,32 +434,29 @@ pub fn run_job(job: &Job) -> Result<(), Box<dyn std::error::Error>> {
     );
 
     if changes.total() == 0 {
-        job_log::append(&job.id, "no changes");
+        log("no changes");
         recording.finish(Outcome::NoChanges, 0, 0, "");
         return Ok(());
     }
 
     let what = changes.describe();
-    job_log::append(&job.id, &format!("changes detected ({what}), syncing"));
+    log(&format!("changes detected ({what}), syncing"));
     let started = Instant::now();
     let stats =
         match rsync::update_measured(job, |p| recording.progress(p.bytes, p.percent, p.rate)) {
             Ok(stats) => stats,
             Err(e) => {
-                job_log::append(&job.id, &format!("sync failed: {e}"));
+                log(&format!("sync failed: {e}"));
                 recording.finish(Outcome::Failed, 0, 0, &e.to_string());
                 return Err(e);
             }
         };
 
     let took = format_duration(started.elapsed());
-    job_log::append(
-        &job.id,
-        &format!(
-            "sync completed in {took}: {} file(s), {} bytes",
-            stats.files, stats.bytes
-        ),
-    );
+    log(&format!(
+        "sync completed in {took}: {} file(s), {} bytes",
+        stats.files, stats.bytes
+    ));
     recording.finish(Outcome::Synced, stats.files, stats.bytes, "");
     print_status(
         Tone::Success,

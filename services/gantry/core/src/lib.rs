@@ -4,6 +4,7 @@ pub mod draft;
 pub mod filter;
 pub mod format;
 pub mod model;
+pub mod pulley;
 
 pub use draft::{DraftError, EditDraft};
 pub use model::{
@@ -12,3 +13,5 @@ pub use model::{
     PackageBody, PackageVersion, Plan, PlanRequest, ResourceBody, ResourceRef, ResourceYaml, Row,
     StoredPlan, Summary, TargetView, Unit, kinds_by_group, plain_terminal,
 };
+pub use pulley::{NewDevice, PulleyCommand, PulleyDevice, PulleyGive};
+pub use pulley_wire as wire;
