@@ -9,6 +9,8 @@ Welder reads `.welder/config.toml` (backend), a workflow TOML file (agents), and
 
 ## .welder/config.toml
 
+The file in this repository (`cli/welder/.welder/config.toml`) selects `switchboard` at `https://ennor.ddns.net/switchboard` (since 2026-12-05; it was `vllm`, which starts `vllm serve` on this machine). Run from `cli/welder` it needs `GATEHOUSE_URL` and the `WELDER_SWITCHBOARD_*` credentials; without them it stops at `WELDER_SWITCHBOARD_USERNAME must be set to use the switchboard backend` after the backend check passes.
+
 Read from the **current directory** only. Optional; all values below are the defaults used when the file is absent.
 
 ```toml

@@ -1,3 +1,8 @@
 [backend]
 debug = false
-kind = "vllm"
+# Models are found or launched through Switchboard (bellows or vLLM on ossiriand), after a Gatehouse login with
+# WELDER_SWITCHBOARD_USERNAME / WELDER_SWITCHBOARD_PASSWORD and GATEHOUSE_URL (https://ennor.ddns.net/gatehouse),
+# from the environment or a .env in the working directory.
+kind = "switchboard"
+switchboard_url = "https://ennor.ddns.net/switchboard"
+switchboard_tls_verify = true
