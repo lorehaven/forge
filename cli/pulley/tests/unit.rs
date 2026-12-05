@@ -35,4 +35,14 @@ mod source_tests;
 #[path = "unit/status_tests.rs"]
 mod status_tests;
 
-quench_test::main!();
+/// Runs every test against a scratch `HOME`, set here before any test thread exists. Tests that drive the daemon write job
+/// logs and run history under `~/.config/pulley`; without this they would land in the real home of whoever runs the tests.
+fn main() {
+    let home = std::env::temp_dir().join(format!("pulley-unit-home-{}", std::process::id()));
+    std::fs::create_dir_all(&home).expect("scratch home");
+    // Single-threaded here: no test has started yet.
+    quench_core::env::set("HOME", &home);
+    let status = quench_test::run_registered();
+    let _ = std::fs::remove_dir_all(&home);
+    std::process::exit(status);
+}

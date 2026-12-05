@@ -88,10 +88,13 @@ fn home_dir_prefers_home_over_userprofile() {
     let _lock = ENV_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let _home = EnvGuard::set("HOME", "/home/me");
-    let _profile = EnvGuard::set("USERPROFILE", "C:\\Users\\me");
+    // Both absolute scratch paths: a daemon test that writes a log while this runs must not land outside the scratch area.
+    let home = scratch("home");
+    let profile = scratch("profile");
+    let _home = EnvGuard::set("HOME", &home.to_string_lossy());
+    let _profile = EnvGuard::set("USERPROFILE", &profile.to_string_lossy());
 
-    assert_eq!(home_dir(), Some(PathBuf::from("/home/me")));
+    assert_eq!(home_dir(), Some(home));
 }
 
 #[quench_test::test]
@@ -99,10 +102,12 @@ fn home_dir_falls_back_to_userprofile_without_home() {
     let _lock = ENV_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Not `C:\\Users\\me`: on Unix that is a relative path, and a daemon test logging meanwhile created it in the crate.
+    let profile = scratch("profile");
     let _home = EnvGuard::unset("HOME");
-    let _profile = EnvGuard::set("USERPROFILE", "C:\\Users\\me");
+    let _profile = EnvGuard::set("USERPROFILE", &profile.to_string_lossy());
 
-    assert_eq!(home_dir(), Some(PathBuf::from("C:\\Users\\me")));
+    assert_eq!(home_dir(), Some(profile));
 }
 
 #[quench_test::test]
