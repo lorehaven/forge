@@ -20,12 +20,21 @@ pub fn install() -> Result<(), Box<dyn std::error::Error>> {
         &format!("registered scheduled task `{TASK_NAME}` to run `pulley daemon` at logon"),
     );
 
+    // A daemon already running keeps its old program and settings until it is restarted: end it first (nothing to end
+    // is fine).
+    let _ = Command::new("schtasks")
+        .args(["/End", "/TN", TASK_NAME])
+        .status();
     let started = Command::new("schtasks")
         .args(["/Run", "/TN", TASK_NAME])
         .status()?
         .success();
     if started {
-        print_status(Tone::Success, "service", "started now via `schtasks /Run`");
+        print_status(
+            Tone::Success,
+            "service",
+            "(re)started now via `schtasks /End` + `/Run`",
+        );
     } else {
         print_status(
             Tone::Warn,

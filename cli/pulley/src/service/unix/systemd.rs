@@ -26,11 +26,14 @@ impl Backend for Systemd {
         );
 
         run_systemctl(&["daemon-reload"])?;
-        run_systemctl(&["enable", "--now", UNIT_NAME])?;
+        run_systemctl(&["enable", UNIT_NAME])?;
+        // `restart`, not `start`: a daemon already running keeps its old program and settings (an agent enrolled since,
+        // a new pulley) until it is restarted. `restart` starts one that is not running.
+        run_systemctl(&["restart", UNIT_NAME])?;
         print_status(
             Tone::Success,
             "service",
-            "enabled and started pulley.service",
+            "enabled and (re)started pulley.service",
         );
 
         if !linger_enabled().unwrap_or(false) {

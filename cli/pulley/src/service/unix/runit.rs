@@ -46,12 +46,13 @@ impl Backend for Runit {
             );
         }
 
+        // `restart`, not `up`: a daemon already running keeps its old program and settings until it is restarted.
         let started = Command::new("sv")
-            .args(["up", &link_path.to_string_lossy()])
+            .args(["restart", &link_path.to_string_lossy()])
             .status()
             .is_ok_and(|s| s.success());
         if started {
-            print_status(Tone::Success, "service", "started via `sv up`");
+            print_status(Tone::Success, "service", "(re)started via `sv restart`");
         } else {
             print_status(
                 Tone::Warn,
