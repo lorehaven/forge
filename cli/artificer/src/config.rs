@@ -303,10 +303,38 @@ const fn default_reviewer() -> Reviewer {
     Reviewer::None
 }
 
-/// A llama-server that `artificer models up` can start.
+/// The program that serves a model (`engine` of a `[servers.*]` entry).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Engine {
+    /// llama.cpp's `llama-server`.
+    Llama,
+    /// forge's own `bellows serve` (Vulkan), the default since bellows 0.3.0 (MTP drafting).
+    #[default]
+    Bellows,
+}
+
+impl Engine {
+    /// The program started when `binary` is not set.
+    #[must_use]
+    pub const fn program(self) -> &'static str {
+        match self {
+            Self::Llama => "llama-server",
+            Self::Bellows => "bellows",
+        }
+    }
+}
+
+/// A model server that `artificer models up` can start.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Server {
+    /// Which program serves the model.
+    #[serde(default)]
+    pub engine: Engine,
+    /// The program to start; default `llama-server` or `bellows` (found on PATH).
+    #[serde(default)]
+    pub binary: Option<String>,
     pub gguf: String,
     pub port: u16,
     /// Context tokens per slot.
@@ -319,7 +347,21 @@ pub struct Server {
     pub cache_type: String,
     #[serde(default)]
     pub alias: Option<String>,
-    /// Extra llama-server flags.
+    /// Tokens the model may think before its reasoning is closed for it (both engines' `--reasoning-budget`).
+    #[serde(default)]
+    pub reasoning_budget: Option<u32>,
+    /// Written before the reasoning is closed at the budget.
+    #[serde(default)]
+    pub reasoning_budget_message: Option<String>,
+    /// bellows: the share of the GPU's memory it may take (weights, state and KV cache together).
+    #[serde(default)]
+    pub gpu_memory_utilization: Option<f64>,
+    /// Draft tokens with the multi-token-prediction head inside the model file (Qwen3.5/3.8), verified by the model:
+    /// llama-server's `--spec-type draft-mtp --spec-draft-n-max 3`, bellows' `--speculative-config {"method":"mtp"}`
+    /// (3 head drafts after prompt lookup). The same output, generated about twice as fast.
+    #[serde(default)]
+    pub mtp: bool,
+    /// Extra flags for the engine's program, as they are.
     #[serde(default)]
     pub extra: Vec<String>,
 }

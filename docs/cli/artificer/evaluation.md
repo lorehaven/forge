@@ -467,6 +467,16 @@ The build with the widened merge, the workspace-path fixes and `failure_is_in_th
 
 Fourteenth session: 43/54 (80 %), thirteenth 60/72 (83 %). Failures (7): `ledger` 2 and `olist` 2 (`done, check these`), `inventory` 2 (plain `done`, the ambiguous task), `patchkit` 1 (`finished with 1 open issue`). Of the 7, 2 said plain `done`. No new failing task, none timed out. 6 runs replanned and **none merged**: the rounds' tasks are single projects that never trip over a coupled change, so the merge is exercised only by the warehouse runs above. The change touches steps that fail, so the unchanged result is the expected one.
 
+### Sixteenth session: bellows as the engine (2026-12-05)
+
+The same pipeline with the planner served by bellows 0.3.0 instead of llama-server (`mtp = true`, `gpu_memory_utilization = 0.85`; the shipped `artificer.toml` of that day), one round, `ARMS=new ROUNDS=1 JUDGE=""`, `/tmp/runs/session-16`. 14:06 to 15:40 (1 h 33 min), no run timed out. Started from an agent's shell, so without the sleep inhibitor (`night.sh` now goes on without it and logs a warning); the machine did not suspend.
+
+| | core (13) | extra (3) | existing (2) | all |
+|---|---|---|---|---|
+| accepted | 12/13, 4.6 min a task | 2/3, 4.8 min | 1/2, 9.3 min | **15/18** (83 %) |
+
+The failures are the usual three: `inventory` (the ambiguous task), `ledger` and `olist`; `patchkit` passed (14 min). Fifteenth session on llama-server: 29/36 (81 %) at about 98 minutes a round; this round took 93. So no change in acceptance, as expected of an engine change with the same model, and little in wall time: most of a run is building and testing the generated code, not generating. One round is not a rate; it shows nothing broke. The GPU junction peaked at 103 C (llama-server's sessions: 94), under the guard's 109.
+
 ### The warehouse change through the pipeline, seven runs (2026-12-02/03)
 
 The original `warehouse-cli` (before the `files` fix) with the coupled task, `artificer feature`, planner and worker the same model, each run 12-100 minutes; the fixed crate was put back after every run. None passed. What each run showed, and what was changed because of it:

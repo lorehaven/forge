@@ -5,7 +5,7 @@ grand_parent: Command-line tools
 nav_order: 4
 ---
 
-Which models artificer runs, what they cost in VRAM, and the `artificer models` commands that list, size, start and stop them. Source: `src/models.rs`, `scripts/serve-*.sh`, `foreman.toml`. Machine: the dev host `lorien`, one Radeon RX 7900 XTX (24 GB, `rocm-smi` reports 25.75 GB total of which about 2.35 GiB is the desktop's), 123 GB of RAM, llama.cpp from the Arch `llama-cpp` and `ggml-hip` packages.
+Which models artificer runs, what they cost in VRAM, and the `artificer models` commands that list, size, start and stop them. Source: `src/models.rs`, `scripts/serve-*.sh`, `foreman.toml`. Machine: the dev host `lorien`, one Radeon RX 7900 XTX (24 GB, `rocm-smi` reports 25.75 GB total of which about 2.35 GiB is the desktop's), 123 GB of RAM, bellows 0.3.0 (the default engine since 2026-12-05), llama.cpp from the Arch `llama-cpp` and `ggml-hip` packages.
 
 ## The model set
 
@@ -13,13 +13,13 @@ Which models artificer runs, what they cost in VRAM, and the `artificer models` 
 
 | Roles | Model | File | Size | Served as |
 |---|---|---|---|---|
-| Planner and coder (first attempts without thinking, retries with it) | Qwen3.8-27B, byteshape `IQ3_S` 3.23 bpw, with the MTP drafter inside the file | `/mnt/dev/quantized/byteshape/Qwen3.8-27B-GGUF/Qwen3.8-27B-IQ3_S-3.23bpw.gguf` | 10.3 GiB | `:8101`, alias `planner`, 131072 context, 1 slot, `--spec-type draft-mtp --spec-draft-n-max 3` |
+| Planner and coder (first attempts without thinking, retries with it) | Qwen3.8-27B, byteshape `IQ3_S` 3.23 bpw, with the MTP drafter inside the file | `/mnt/dev/quantized/byteshape/Qwen3.8-27B-GGUF/Qwen3.8-27B-IQ3_S-3.23bpw.gguf` | 10.3 GiB | `:8101`, alias `planner`, 131072 context, 1 slot, bellows with `mtp = true` (the MTP head drafts), 85% of the GPU's memory |
 
 Both `[models.*]` entries point at that server with `max_tokens = 16384`; `context_bytes = 80000`; `prefetch_tests = false`. Why solo: in 83 logged runs the 9B worker's first attempt passed 24 % of the time (12 % in the last six) at about 17 s per attempt against about 84 s for the planner, roughly break-even, and it cost about 6 GiB. Compared on the eval afterwards (2026-11-27, three rounds of 13 tasks each): solo 34 accepted of 39 at 2.9 minutes a task, the pair 35 of 39 at 6.9 ([Evaluation](evaluation.md#other-comparisons)). Solo stays the default.
 
 ### Speculative decoding, measured
 
-`scripts/bench-spec.py` (six coding prompts, one run each, planner at 131072 context, 7900 XTX; speed is all generated tokens over all generation time; VRAM is the whole card including about 2.6 GiB of desktop):
+With bellows (the default engine): see [Configuration](configuration.md#serversname) for its MTP numbers against llama-server's. The table below is llama-server's, which chose MTP as its drafter. `scripts/bench-spec.py` (six coding prompts, one run each, planner at 131072 context, 7900 XTX; speed is all generated tokens over all generation time; VRAM is the whole card including about 2.6 GiB of desktop):
 
 | Setup | tok/s | Speedup | Peak VRAM | Free |
 |---|---|---|---|---|
@@ -58,7 +58,7 @@ planner  prompt    82 tokens at    490 tok/s · generation  400 tokens at  43.7 
 worker   prompt    82 tokens at   1214 tok/s · generation  400 tokens at 106.2 tok/s
 ```
 
-Prompt speed on such a short prompt is a rough figure. In the pipeline a plan of about 4000 tokens takes about 1m50s, a planner-written test file of 80 lines about 20 s, a worker attempt 3 to 15 s, and an attempt by the planner model (about 3600 tokens on average, with its short thinking) about 90 s.
+A server that sends no timings of its own (bellows) is timed from the client instead: the prompt alone with one output token, then the whole answer, each with a fresh prefix so nothing is cached; generation speed is the difference. Prompt speed on such a short prompt is a rough figure. In the pipeline a plan of about 4000 tokens takes about 1m50s, a planner-written test file of 80 lines about 20 s, a worker attempt 3 to 15 s, and an attempt by the planner model (about 3600 tokens on average, with its short thinking) about 90 s.
 
 The byteshape files were chosen because they allocate bits per tensor to a target average (`IQ3_S-3.23bpw` is the largest 27B variant that leaves room for a context); the alternatives considered for the planner slot were `ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF IQ3_XXS` (9.4 GiB) and `unsloth/Qwen3.8-27B-GGUF UD-IQ3_XXS` (10.2 GiB). No comparison between the quantisations was run. MLX files (`mlx-community/...`) do not run on this machine: MLX is Apple-silicon only.
 
@@ -96,9 +96,9 @@ worker     :8102 up     ~6.1 GiB  Qwen3.5-9B-IQ4_XS-4.20bpw.gguf  (not started b
 VRAM: 19.4 GiB used of 24.0 GiB, 4.5 GiB free
 ```
 
-`up` is `llama-server` with the arguments listed under [Configuration](configuration.md#serversname), started detached in its own process group with its output in `<run-dir>/models/NAME.log` and its pid in `NAME.pid`. It first checks `/health` (an already answering port is left alone), then the estimate against the free VRAM, and then waits up to 3 minutes for `/health`; it prints the estimated and the measured memory. `down` sends SIGTERM to the pid in the pid file, SIGKILL after 20 s, and does nothing for a server it did not start (`not running (no live pid file)`). Verified with a real `llama-server` process: a 0.1 GiB embedding model (`nomic-embed-text-v1.5.Q4_K_M.gguf`) configured as a throw-away `[servers.tiny]` on port 8199 was started by `up` (`tiny: up on :8199 (estimated 1.3 GiB, measured 0.4 GiB)`), seen by `status` with its pid, and stopped by `down` (`tiny: stopped`, port closed). The two real servers were not touched; they were started by foreman.
+`up` starts the server's engine (`bellows serve` by default, `llama-server` with `engine = "llama"`) with the arguments listed under [Configuration](configuration.md#serversname), started detached in its own process group with its output in `<run-dir>/models/NAME.log` and its pid in `NAME.pid`. It first checks `/health` (an already answering port is left alone), then the estimate against the free VRAM, and then waits up to 3 minutes for `/health`; it prints the estimated and the measured memory. `down` sends SIGTERM to the pid in the pid file, SIGKILL after 20 s, and does nothing for a server it did not start (`not running (no live pid file)`). Verified with a real `llama-server` process: a 0.1 GiB embedding model (`nomic-embed-text-v1.5.Q4_K_M.gguf`) configured as a throw-away `[servers.tiny]` on port 8199 was started by `up` (`tiny: up on :8199 (estimated 1.3 GiB, measured 0.4 GiB)`), seen by `status` with its pid, and stopped by `down` (`tiny: stopped`, port closed). The two real servers were not touched; they were started by foreman.
 
-The estimate's fixed 1.2 GiB overhead was fitted on the two large models of the pair and **overestimates small ones**: 1.3 GiB predicted against 0.4 GiB measured for the embedding model. For a server that runs a drafting model (`--spec-type draft-...`), `status` and `up` add 1.5 GiB (the measured difference above); without it, `up` had printed `estimated 15.7 GiB, measured 16.3 GiB` for the shipped server. `fit` on a bare model file knows nothing of a drafter.
+The estimate's fixed 1.2 GiB overhead was fitted on the two large models of the pair and **overestimates small ones**: 1.3 GiB predicted against 0.4 GiB measured for the embedding model. For a llama-server that runs a drafting model (`mtp = true` or `--spec-type draft-...`), `status` and `up` add 1.5 GiB (the measured difference above); without it, `up` had printed `estimated 15.7 GiB, measured 16.3 GiB` for the shipped server. `fit` on a bare model file knows nothing of a drafter.
 
 ## foreman
 

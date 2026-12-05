@@ -71,16 +71,21 @@ context_bytes = 40000    # file content shown to the worker per step
 # Model servers for `artificer models up|down|status|fit` (llama-server, fully offloaded to the GPU). `context` is
 # per slot; the worker serves the coder and the reviewer at once, hence 2 slots. `foreman` (foreman.toml) can run the
 # same servers; use one or the other, not both.
+# Two servers on one card: llama-server, which takes what it needs. bellows takes a fixed share of the GPU
+# (gpu_memory_utilization) and two of them side by side are untested.
 [servers.planner]
+engine = "llama"
 gguf = "/mnt/dev/quantized/byteshape/Qwen3.8-27B-GGUF/Qwen3.8-27B-IQ3_S-3.23bpw.gguf"
 port = 8101
 context = 32768
 slots = 1
 cache_type = "q8_0"
 # Thinking (used when the planner takes over a failing step) is capped, otherwise one attempt can run for minutes.
-extra = ["--reasoning-budget", "3072", "--reasoning-budget-message", "That is enough thinking; I will answer now."]
+reasoning_budget = 3072
+reasoning_budget_message = "That is enough thinking; I will answer now."
 
 [servers.worker]
+engine = "llama"
 gguf = "/mnt/dev/quantized/byteshape/Qwen3.5-9B-GGUF/Qwen3.5-9B-IQ4_XS-4.20bpw.gguf"
 port = 8102
 context = 16384

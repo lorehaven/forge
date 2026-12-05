@@ -1,7 +1,7 @@
 //! Model management: find GGUF files, estimate whether one fits in the GPU's free memory, and start and stop the
-//! llama-server processes configured under `[servers.*]`.
+//! model servers configured under `[servers.*]` (llama.cpp's `llama-server` or `bellows serve`).
 
-use crate::config::Server;
+use crate::config::{Engine, Server};
 use quench_core::bail;
 use quench_core::error::{Context, Result};
 use quench_serde::Value;
@@ -305,9 +305,73 @@ pub fn find_ggufs(roots: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 impl Server {
-    /// The llama-server command line for this server.
+    /// The program to start.
+    #[must_use]
+    pub fn program(&self) -> String {
+        self.binary
+            .clone()
+            .unwrap_or_else(|| self.engine.program().to_string())
+    }
+
+    /// The command line for this server, without the program.
     #[must_use]
     pub fn args(&self, alias: &str) -> Vec<String> {
+        match self.engine {
+            Engine::Llama => self.llama_args(alias),
+            Engine::Bellows => self.bellows_args(alias),
+        }
+    }
+
+    /// `bellows serve`: the same settings in vLLM's flags. A quantized KV-cache type becomes bellows' FP8 cache (one
+    /// byte, as `q8_0`); `<think>` blocks are split off as llama-server does.
+    #[must_use]
+    pub fn bellows_args(&self, alias: &str) -> Vec<String> {
+        let kv = if matches!(self.cache_type.as_str(), "f16" | "f32" | "bf16") {
+            "auto"
+        } else {
+            "fp8"
+        };
+        let mut a: Vec<String> = vec![
+            "serve".into(),
+            self.gguf.clone(),
+            "--host".into(),
+            "127.0.0.1".into(),
+            "--port".into(),
+            self.port.to_string(),
+            "--served-model-name".into(),
+            self.alias.clone().unwrap_or_else(|| alias.to_string()),
+            "--max-model-len".into(),
+            self.context.to_string(),
+            "--max-num-seqs".into(),
+            self.slots.to_string(),
+            "--kv-cache-dtype".into(),
+            kv.into(),
+            "--reasoning-parser".into(),
+            "qwen3".into(),
+        ];
+        if let Some(u) = self.gpu_memory_utilization {
+            a.extend(["--gpu-memory-utilization".into(), u.to_string()]);
+        }
+        if self.mtp {
+            a.extend(["--speculative-config".into(), r#"{"method":"mtp"}"#.into()]);
+        }
+        self.push_budget(&mut a);
+        a.extend(self.extra.iter().cloned());
+        a
+    }
+
+    fn push_budget(&self, a: &mut Vec<String>) {
+        if let Some(n) = self.reasoning_budget {
+            a.extend(["--reasoning-budget".into(), n.to_string()]);
+            if let Some(m) = &self.reasoning_budget_message {
+                a.extend(["--reasoning-budget-message".into(), m.clone()]);
+            }
+        }
+    }
+
+    /// llama-server's command line.
+    #[must_use]
+    pub fn llama_args(&self, alias: &str) -> Vec<String> {
         let mut a: Vec<String> = vec![
             "-m".into(),
             self.gguf.clone(),
@@ -331,6 +395,15 @@ impl Server {
             "--alias".into(),
             self.alias.clone().unwrap_or_else(|| alias.to_string()),
         ];
+        if self.mtp {
+            a.extend([
+                "--spec-type".into(),
+                "draft-mtp".into(),
+                "--spec-draft-n-max".into(),
+                "3".into(),
+            ]);
+        }
+        self.push_budget(&mut a);
         a.extend(self.extra.iter().cloned());
         a
     }
@@ -348,13 +421,17 @@ impl Server {
         Ok(estimate)
     }
 
-    /// Whether the server runs a drafting model beside the main one (`--spec-type draft-...`), which takes memory the
-    /// file size does not show.
+    /// Whether llama-server runs a drafting model beside the main one (`mtp`, or `--spec-type draft-...` in `extra`),
+    /// which takes memory the file size does not show. bellows' MTP head is one more layer of the same model: no
+    /// separate context.
     #[must_use]
     pub fn drafts_with_a_model(&self) -> bool {
-        self.extra
-            .windows(2)
-            .any(|w| w[0] == "--spec-type" && w[1].starts_with("draft"))
+        self.engine == Engine::Llama
+            && (self.mtp
+                || self
+                    .extra
+                    .windows(2)
+                    .any(|w| w[0] == "--spec-type" && w[1].starts_with("draft")))
     }
 }
 
@@ -388,18 +465,25 @@ const BENCH_PROMPT: &str = "Write a Rust function `fn merge_sorted(a: &[i32], b:
 one sorted vector in linear time, then a #[cfg(test)] module with four unit tests (empty inputs, duplicates, unequal \
 lengths, negative numbers). Explain nothing; code only.";
 
-/// Time one completion against `url` (the base URL including /v1) using the server's own timing figures.
-pub async fn bench(url: &str, model: &str) -> Result<Bench> {
+/// One completion of the benchmark prompt, streamed; `tag` makes the prompt unique so no cached prefix is reused.
+async fn bench_once(
+    url: &str,
+    model: &str,
+    tag: &str,
+    max_tokens: u32,
+) -> Result<(Value, Duration)> {
     let body = quench_serde::json!({
         "model": model,
-        "messages": [{ "role": "user", "content": BENCH_PROMPT }],
-        "max_tokens": 400,
+        "messages": [{ "role": "user", "content": format!("{tag}{BENCH_PROMPT}") }],
+        "max_tokens": max_tokens,
         "temperature": 0.2,
         "stream": true,
+        "stream_options": { "include_usage": true },
         "chat_template_kwargs": { "enable_thinking": false },
         "cache_prompt": false,
     });
     let endpoint = format!("{}/chat/completions", url.trim_end_matches('/'));
+    let started = std::time::Instant::now();
     // streamed: the head arrives at once, so the client's 30 seconds for it cannot end a slow benchmark
     let response = quench_client::transport::Client::new()
         .post(&endpoint)
@@ -411,16 +495,42 @@ pub async fn bench(url: &str, model: &str) -> Result<Bench> {
     let reply = crate::llm::whole_reply(response, Duration::from_secs(300))
         .await
         .with_context(|| format!("reading the answer of {endpoint}"))?;
+    Ok((reply, started.elapsed()))
+}
+
+/// Time one completion against `url` (the base URL including /v1).
+///
+/// llama-server's own timing figures are used when it sends them; for other servers (bellows) the prompt is timed
+/// alone (one token) and then with the whole answer, each with a fresh prefix, and generation is the difference.
+#[allow(clippy::cast_precision_loss)]
+pub async fn bench(url: &str, model: &str) -> Result<Bench> {
+    let (reply, _) = bench_once(url, model, "", 400).await?;
     let t = &reply["timings"];
+    if t.is_object() {
+        return Ok(Bench {
+            prompt_tokens: t["prompt_n"].as_u64().unwrap_or(0),
+            prompt_per_second: t["prompt_per_second"].as_f64().unwrap_or(0.0),
+            generated_tokens: t["predicted_n"].as_u64().unwrap_or(0),
+            generation_per_second: t["predicted_per_second"].as_f64().unwrap_or(0.0),
+        });
+    }
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let (first, prefill) = bench_once(url, model, &format!("[{nonce}a] "), 1).await?;
+    let (whole, total) = bench_once(url, model, &format!("[{nonce}b] "), 400).await?;
+    let prompt_tokens = first["usage"]["prompt_tokens"].as_u64().unwrap_or(0);
+    let generated = whole["usage"]["completion_tokens"].as_u64().unwrap_or(0);
     quench_core::ensure!(
-        t.is_object(),
-        "{endpoint} returned no timings (is it llama-server?): {reply}"
+        prompt_tokens > 0 && generated > 1,
+        "{url} returned no token counts (usage) to time the answer with: {whole}"
     );
+    let generating = total.saturating_sub(prefill).as_secs_f64().max(1e-3);
     Ok(Bench {
-        prompt_tokens: t["prompt_n"].as_u64().unwrap_or(0),
-        prompt_per_second: t["prompt_per_second"].as_f64().unwrap_or(0.0),
-        generated_tokens: t["predicted_n"].as_u64().unwrap_or(0),
-        generation_per_second: t["predicted_per_second"].as_f64().unwrap_or(0.0),
+        prompt_tokens,
+        prompt_per_second: prompt_tokens as f64 / prefill.as_secs_f64().max(1e-3),
+        generated_tokens: generated,
+        generation_per_second: (generated - 1) as f64 / generating,
     })
 }
 
@@ -458,14 +568,15 @@ pub fn start(run_dir: &Path, name: &str, server: &Server, force: bool) -> Result
     std::fs::create_dir_all(&dir)?;
     let log = std::fs::File::create(dir.join(format!("{name}.log")))?;
     let before = vram()?.used_gib;
-    let child = std::process::Command::new("llama-server")
+    let program = server.program();
+    let child = std::process::Command::new(&program)
         .args(server.args(name))
         .stdin(std::process::Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log)
         .process_group(0)
         .spawn()
-        .context("starting llama-server (is llama-cpp installed?)")?;
+        .with_context(|| format!("starting {program} (is it installed and on PATH?)"))?;
     std::fs::write(pid_file(run_dir, name), child.id().to_string())?;
     for _ in 0..360 {
         std::thread::sleep(Duration::from_millis(500));

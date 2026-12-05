@@ -118,16 +118,37 @@ Servers that `artificer models up|down|status` manage. The names should match th
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `engine` | `"bellows"` or `"llama"` | `"bellows"` | The program that serves the model: forge's [bellows](https://github.com/lorehaven/bellows) (`bellows serve`, Vulkan; the default since bellows 0.3.0 drafts with the MTP head), or llama.cpp's `llama-server`. |
+| `binary` | string | `bellows` or `llama-server` | The program to start, when it is not the one on `PATH` (a development build, say). |
 | `gguf` | string | required | Path of the model file (the first shard for split files). |
 | `port` | integer | required | Bound on `127.0.0.1`. |
 | `context` | integer | `16384` | Context tokens **per slot**. |
 | `slots` | integer | `1` | Parallel requests; the server's `-c` is `context * slots`. |
 | `cache_type` | string | `"q8_0"` | KV-cache type for K and V (`f16`, `q8_0`, `q4_0`). |
-| `alias` | string | the table name | `--alias`. |
-| `extra` | array of string | `[]` | Further `llama-server` flags, appended last. The shipped planner caps thinking with `--reasoning-budget 3072`. |
+| `alias` | string | the table name | `--alias` (llama-server), `--served-model-name` (bellows). |
+| `reasoning_budget` | integer | none | Tokens of thinking before the reasoning block is closed for the model; both engines' `--reasoning-budget`. |
+| `reasoning_budget_message` | string | none | Written before the block is closed at the budget (`--reasoning-budget-message`). |
+| `gpu_memory_utilization` | number | bellows' default (0.9) | bellows only: the share of the GPU's memory it takes (weights, recurrent state and KV cache). bellows also leaves 1 GiB for the desktop. |
+| `mtp` | bool | `false` | Draft tokens with the multi-token-prediction head inside the model file (Qwen3.5/3.8 files that carry one); the model verifies them, so the output is the same, about twice as fast. bellows: `--speculative-config {"method":"mtp"}` (3 head drafts, after prompt lookup of 5-10 tokens). llama-server: `--spec-type draft-mtp --spec-draft-n-max 3`. |
+| `extra` | array of string | `[]` | Further flags of the engine's program, appended last. The shipped planner needs none: it sets `mtp = true`, `gpu_memory_utilization = 0.85` and `reasoning_budget = 3072`. |
 
-The command line that results: `llama-server -m GGUF --host 127.0.0.1 --port PORT -ngl 99 -c CONTEXT*SLOTS -np SLOTS -ctk TYPE -ctv TYPE --flash-attn on --jinja --alias ALIAS EXTRA...` (unit test `server_command_line_splits_the_context_across_slots`).
+The command line that results for llama-server: `llama-server -m GGUF --host 127.0.0.1 --port PORT -ngl 99 -c CONTEXT*SLOTS -np SLOTS -ctk TYPE -ctv TYPE --flash-attn on --jinja --alias ALIAS [--spec-type draft-mtp --spec-draft-n-max 3] [--reasoning-budget N [--reasoning-budget-message M]] EXTRA...` (unit test `server_command_line_splits_the_context_across_slots`).
+
+For bellows: `bellows serve GGUF --host 127.0.0.1 --port PORT --served-model-name ALIAS --max-model-len CONTEXT --max-num-seqs SLOTS --kv-cache-dtype fp8|auto --reasoning-parser qwen3 [--gpu-memory-utilization U] [--speculative-config {"method":"mtp"}] [--reasoning-budget N [--reasoning-budget-message M]] EXTRA...` (unit tests `bellows_gets_the_same_settings_in_its_own_flags`, `mtp_drafting_reaches_each_engine_in_its_own_flags`). A quantized `cache_type` becomes bellows' one-byte FP8 cache, `f16`/`f32`/`bf16` its default. The 1.5 GiB drafter memory of the estimate applies to llama-server only: bellows' MTP head is one more layer of the same model. The estimate does not know bellows' fixed share either: `status` shows about 15.7 GiB for the shipped planner, where bellows reserves `gpu_memory_utilization` of the card (0.85: about 20.4 GiB).
+
+**bellows against llama-server** (2026-12-05, lorien, the shipped Qwen3.8-27B IQ3_S at 128k context; bellows 0.2.0 plus `--reasoning-budget`, before it could draft):
+
+| | llama-server with the MTP drafter | bellows |
+|---|---:|---:|
+| `models bench` generation | 103 tok/s | 39 tok/s |
+| Prefill, a 4.3k / 15.7k-token code prompt | 957 / 911 tok/s | 985 / 932 tok/s |
+| A long-reasoning question (thinking on) | 32.9 s | 62.6 s |
+| GPU memory | 16.3 GiB | 20.4 GiB at 0.85 (most of it KV cache) |
+
+Both gave the same answers. llama-server stayed the shipped engine until bellows could draft too.
+
+bellows 0.3.0 drafts with the same MTP head and multiplies on the int8 dot instructions. Measured by bellows' own speculative benchmark (same card, model, greedy, thinking off; bellows docs, `guides/performance.md`): rewriting a 250-line Rust file 159 tok/s against llama-server's 105, 400 words of new text 78 against 69. So bellows is now the default engine. Through artificer (same day, `models up` with the shipped planner, `mtp = true`, 0.85): `models bench` generation 110 tok/s in three runs (109.9-110.8; 78% of drafts accepted), against llama-server's 103 in the table above; GPU memory 20.4 GiB as set. *Not yet measured:* an eval round with bellows serving.
 
 ## foreman.toml
 
-The shipped `foreman.toml` runs the solo setup's one server through [foreman](../foreman/index.md) instead of `models up`: `foreman` starts it, `foreman stop` stops it, `foreman run eval` runs the eval. The service is the script `scripts/serve-planner.sh`, which `exec`s `llama-server`, so the pid foreman tracks is the server. Use either `foreman` or `models up`, not both: they bind the same port. `artificer-duo.toml` holds the two-model setup.
+The shipped `foreman.toml` runs the solo setup's one server through [foreman](../foreman/index.md) instead of `models up`: `foreman` starts it, `foreman stop` stops it, `foreman run eval` runs the eval. The service is the script `scripts/serve-planner.sh`, which `exec`s `bellows serve` with the settings `models up` gives the shipped planner, so the pid foreman tracks is the server. foreman warns about a `llama-server` or a `bellows serve` still holding VRAM. Use either `foreman` or `models up`, not both: they bind the same port. `artificer-duo.toml` holds the two-model setup.

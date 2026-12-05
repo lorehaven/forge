@@ -25,6 +25,8 @@ check=0
 OUT=${1:?usage: night.sh [--check] OUT [DEADLINE]}
 BASE=${BASE-}
 say() { echo "$(date '+%F %T') $*" | tee -a "$OUT/night.log"; }
+# A model server of either engine (bellows, the default, or llama-server) holding the GPU.
+server_running() { pgrep -x bellows >/dev/null || pgrep -x llama-server >/dev/null; }
 
 mkdir -p "$OUT/judge"
 # frozen copies: rebuilding or editing the project during the session must not change what is measured
@@ -77,7 +79,7 @@ if [ "$check" = 1 ]; then
     need "bubblewrap sandbox" bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev true
     need "memory scope (systemd --user)" systemd-run --user --scope --quiet --collect -- true
     need "GPU temperature" scripts/guard.sh "$(date -d '+1 min' '+%F %T')" /dev/null true
-    need "llama-server installed" command -v llama-server
+    need "bellows or llama-server installed" sh -c 'command -v bellows || command -v llama-server' 
     for c in new verify votes quick; do
         need "configuration $c.toml" "$OUT/new" --config "$OUT/$c.toml" memory --run-dir "$OUT/check" --project x list
     done
@@ -85,7 +87,7 @@ if [ "$check" = 1 ]; then
     need "model file" test -f "$(sed -n 's/^gguf = "\(.*\)"/\1/p' "$OUT/new.toml" | head -1)"
     rm -rf "$OUT/check"
     echo "GPU power cap: $(($(cat /sys/class/drm/card1/device/hwmon/hwmon0/power1_cap) / 1000000)) W"
-    echo "llama-server running now: $(pgrep -x llama-server >/dev/null && echo YES || echo no)"
+    echo "model server running now: $(server_running && echo YES || echo no)"
     echo "steps: ${steps[*]}"
     exit "$failed"
 fi
@@ -93,17 +95,21 @@ fi
 end=${2:?give the time to stop at, as \"YYYY-MM-DD HH:MM\"}
 date -d "$end" >/dev/null || exit 1
 if [ -z "${NIGHT_INHIBITED:-}" ]; then
-    NIGHT_INHIBITED=1 exec systemd-inhibit --what=sleep:idle --who=artificer-eval --why="artificer eval" \
-        scripts/night.sh "$OUT" "$end"
+    # Without an interactive session (an agent's shell, say) polkit refuses the lock: go on without it and say so.
+    if systemd-inhibit --what=sleep:idle --who=artificer-eval --why="check" true >/dev/null 2>&1; then
+        NIGHT_INHIBITED=1 exec systemd-inhibit --what=sleep:idle --who=artificer-eval --why="artificer eval" \
+            scripts/night.sh "$OUT" "$end"
+    fi
+    say "WARNING: no sleep inhibitor (systemd-inhibit was refused); nothing stops the machine from suspending"
 fi
-if pgrep -x llama-server >/dev/null; then
-    say "FAIL: a llama-server is already running; stop it first (it might not be the model to be measured)"
+if server_running; then
+    say "FAIL: a model server (bellows or llama-server) is already running; stop it first (it might not be the model to be measured)"
     exit 1
 fi
 cleanup() {
     "$OUT/new" --config "$OUT/new.toml" models --run-dir "$OUT/run" down >>"$OUT/servers.log" 2>&1
     python3 scripts/night-summary.py "$OUT" >"$OUT/SUMMARY.md" 2>>"$OUT/night.log"
-    say "ended; model stopped; llama-server running: $(pgrep -x llama-server >/dev/null && echo YES || echo no)"
+    say "ended; model stopped; model server running: $(server_running && echo YES || echo no)"
 }
 trap cleanup EXIT
 say "session until $end; GPU power cap $(($(cat /sys/class/drm/card1/device/hwmon/hwmon0/power1_cap) / 1000000)) W"

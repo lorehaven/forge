@@ -36,6 +36,11 @@ name = "llama-server"
 pgrep = "llama-server"
 message = "a llama-server is still holding VRAM: ${pids}"
 
+[[warnings]]
+name = "bellows"
+pgrep = "bellows serve"
+message = "a bellows server is still holding VRAM: ${pids}"
+
 [tasks.eval]
 description = "running the eval set"
 command = ["cargo", "run", "--release", "-q", "--", "eval"]

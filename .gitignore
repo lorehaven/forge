@@ -16,6 +16,9 @@ plans/
 # Local dev environment state (foreman)
 .run/
 
+# artificer's run directory (--run-dir, default ./run): model server logs and pids, foreman state, eval runs
+cli/artificer/run/
+
 # Cutover rehearsal logs and pids (scripts/rehearse-cutover.fish)
 .rehearsal/
 

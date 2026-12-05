@@ -1,12 +1,12 @@
 # artificer
 
-From prompt to a tested Rust project, on a local model (Qwen3.8-27B, 3-bit, 128k context, with its built-in MTP
+From prompt to a tested Rust project, on a local model (Qwen3.8-27B, 3-bit, 128k context, on bellows with its built-in MTP
 drafter). It splits the task into small steps and writes each step's acceptance tests first, writes the code as edit
 blocks (retrying with thinking on), lets `cargo` decide, and at the end checks the product against the task, runs the
 program if it is one, and writes a README. A two-model setup (27B planner + 9B worker) is in `artificer-duo.toml`.
 
 ```bash
-foreman                                   # start the llama-server model (or: artificer models up)
+foreman                                   # start the model on bellows (or: artificer models up)
 cargo build --release
 ./target/release/artificer new projects/roman "A library crate named roman with ..."
 ./target/release/artificer feature projects/roman "Add a function that ..."

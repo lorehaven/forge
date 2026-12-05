@@ -52,8 +52,12 @@ budget_chars = 0
 explore_steps = 16
 
 # Model servers for `artificer models up|down|status`, if artificer should start them. Not needed when a server is
-# already running at the urls above.
+# already running at the urls above. `engine` is "bellows" (bellows serve, the default) or "llama" (llama-server).
+# `mtp = true` drafts with the model's own MTP head (Qwen3.5/3.8 files that carry one), about twice as fast.
 # [servers.planner]
+# engine = "bellows"
+# mtp = true
+# gpu_memory_utilization = 0.85
 # gguf = "/path/to/model.gguf"
 # port = 8101
 # context = 131072

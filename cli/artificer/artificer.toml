@@ -78,6 +78,11 @@ port = 8101
 context = 131072
 slots = 1
 cache_type = "q8_0"
-# The MTP drafter inside the model file: 2.1x faster generation on this card, about 1.5 GiB more VRAM (scripts/bench-spec.py).
+# bellows (the default engine) with the MTP head inside the model file: on this card 159 tok/s on code edits and 78 on
+# new text, against llama-server's 105 / 69 with the same drafter (bellows docs, guides/performance.md). It takes 85% of
+# the GPU's memory (most of it KV cache). `engine = "llama"` with the same settings runs llama-server instead.
+mtp = true
+gpu_memory_utilization = 0.85
 # Thinking (used on retries) is capped, otherwise one attempt can run for minutes.
-extra = ["--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "--reasoning-budget", "3072", "--reasoning-budget-message", "That is enough thinking; I will answer now."]
+reasoning_budget = 3072
+reasoning_budget_message = "That is enough thinking; I will answer now."
