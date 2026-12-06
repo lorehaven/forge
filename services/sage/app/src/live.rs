@@ -12,8 +12,8 @@ use quench_ui::i18n::I18n;
 use quench_ui::prelude::*;
 use quench_ui::router::{History, RouteContext, Router, Routes};
 use sage_core::{
-    ConversationItem, ConversationView, Done, FileInfo, MessageNode, ModelsView, NewProject,
-    Project, SendBody, Status, StreamEvent,
+    ConversationItem, ConversationView, Done, FileInfo, Instructions, MemoryView, MessageNode,
+    ModelsView, NewProject, Project, SendBody, ShareInfo, Status, StreamEvent,
 };
 
 use crate::screens::{self, Env};
@@ -49,13 +49,44 @@ pub enum Request {
         target: String,
     },
     DeleteConversation(String),
+    Rename {
+        id: String,
+        title: String,
+    },
+    /// The conversations whose title or messages contain the text.
+    Search(String),
     DeleteFile(String),
+    /// What the person has told Sage to follow in all their chats.
+    Settings,
+    /// Saves instructions: for one project's chats, or (without a project) for all of the person's.
+    SaveInstructions {
+        project_id: Option<String>,
+        text: String,
+    },
     CreateProject(NewProject),
+    /// Deletes several conversations at once.
+    DeleteConversations(Vec<String>),
+    /// The person's share links.
+    Shares,
+    /// Makes the link of a conversation, or brings its snapshot up to date.
+    Share(String),
+    /// Stops sharing a conversation.
+    Unshare(String),
+    /// Stops several links at once, by token.
+    UnshareMany(Vec<String>),
+    /// What Sage remembers, and whether it learns.
+    Memory,
+    AddMemory(String),
+    /// Forgets several things at once, by id.
+    ForgetMemories(Vec<String>),
+    SwitchMemory(bool),
     /// A file's state (a staged chip that is still being processed).
     FileStatus(String),
     Reprocess(String),
     /// Stop reading a turn's stream: the person left.
     StopStream,
+    /// Ends a turn's answer where it is: what is written stays, and the stream finishes by itself.
+    Stop(String),
     /// The person chose a language (the host keeps it for next time).
     Language(String),
 }
@@ -83,7 +114,21 @@ pub enum Msg {
     File(FileInfo),
     FileGone(String),
     ConversationDeleted(String),
+    Renamed(ConversationItem),
+    /// The person's instructions for all their chats, as the service has them.
+    Instructions(Instructions),
+    /// A project, as it is now (its instructions changed).
+    ProjectUpdated(Project),
+    /// What a search found, with the text it was for.
+    Found {
+        query: String,
+        items: Vec<ConversationItem>,
+    },
     ProjectCreated(Project),
+    /// The person's share links, as they are now.
+    Shares(Vec<ShareInfo>),
+    /// What Sage remembers, as it is now.
+    Memory(MemoryView),
     /// The service refused or failed a change; the text is for the person.
     Rejected(String),
     /// The service could not be reached, or answered something else.
@@ -102,6 +147,8 @@ pub struct Setup {
     /// Where signing in starts (a full page load, not a route of the app).
     pub login_url: String,
     pub history: Rc<dyn History>,
+    /// The time now, in milliseconds since 1970: the sidebar groups conversations by how long ago they were used.
+    pub now_ms: fn() -> i64,
 }
 
 impl std::fmt::Debug for Setup {
@@ -177,6 +224,10 @@ pub(crate) struct Active {
 /// The turn being answered: what shows below the stored messages while the stream runs.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Turn {
+    /// The id of the turn's stream, once the service has started it.
+    pub id: Option<String>,
+    /// "Stop" was pressed and the service has not finished the turn yet.
+    pub stopping: bool,
     /// The person's message, shown at once (it is not read back from the service until the turn ends).
     pub user: Option<(String, Vec<FileInfo>)>,
     /// The answer so far.
@@ -187,14 +238,59 @@ pub(crate) struct Turn {
     pub error: Option<String>,
     /// The turn is stored; the conversation is being read back.
     pub done: Option<Done>,
+    /// The canvas was opened for the artifact being written (so closing it is not undone by the next piece).
+    pub canvas_opened: bool,
+}
+
+/// What the canvas shows of an artifact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CanvasTab {
+    Preview,
+    Code,
+}
+
+/// The artifact open in the canvas beside the chat.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Canvas {
+    pub lang: String,
+    pub kind: sage_core::artifact::Kind,
+    /// Every version of the artifact in the conversation, oldest first.
+    pub versions: Vec<String>,
+    /// The version shown.
+    pub at: usize,
+    /// The text, with the person's edits (they are not sent anywhere; "use in chat" quotes them).
+    pub text: String,
+    pub tab: CanvasTab,
 }
 
 /// A dialog over the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Dialog {
-    DeleteConversation { id: String, title: String },
-    DeleteFile { id: String, name: String },
+    DeleteConversation {
+        id: String,
+        title: String,
+    },
+    DeleteFile {
+        id: String,
+        name: String,
+    },
+    RenameConversation {
+        id: String,
+        title: String,
+    },
+    /// The instructions of a project, or (`None`) of the person.
+    Instructions {
+        project_id: Option<String>,
+    },
     NewProject,
+    /// The link of a conversation: make it, copy it, stop it.
+    Share(String),
+    /// All the person's links.
+    Links,
+    /// What Sage remembers.
+    Memory,
+    /// Several conversations about to be deleted.
+    DeleteMany(Vec<String>),
 }
 
 /// What the screens read; the host's messages write it.
@@ -216,13 +312,45 @@ pub(crate) struct State {
     pub message: Field,
     /// The text of the message being edited.
     pub message_edit: Field,
+    /// The text of the sidebar's search, and what the service found for it.
+    pub search: Field,
+    pub found: Signal<Option<(String, Vec<ConversationItem>)>>,
+    /// The new title in the rename dialog.
+    pub rename: Field,
+    /// The artifact open in the canvas, and the text being edited in its code tab.
+    pub canvas: Signal<Option<Canvas>>,
+    pub canvas_text: Field,
+    /// The person's instructions for all their chats, and the text being edited in the instructions dialog.
+    pub user_instructions: Signal<String>,
+    pub instructions: Field,
+    /// The person's share links, what Sage remembers, and the text of the thing being added to it.
+    pub shares: Signal<Vec<ShareInfo>>,
+    pub memory: Signal<Option<MemoryView>>,
+    pub memory_text: Field,
+    /// What is ticked in the list being managed (chats, links or memories), and whether the sidebar is choosing chats.
+    pub picked: Signal<Vec<String>>,
+    pub selecting: Signal<bool>,
+    pub now_ms: fn() -> i64,
     pub problem: Signal<Option<Problem>>,
     pub notice: Signal<Option<Notice>>,
 }
 
 impl State {
-    fn new() -> Self {
+    fn new(now_ms: fn() -> i64) -> Self {
         Self {
+            search: Field::new("search-input", ""),
+            found: create_signal(None),
+            rename: Field::new("rename-input", ""),
+            canvas: create_signal(None),
+            canvas_text: Field::new("canvas-text", ""),
+            user_instructions: create_signal(String::new()),
+            instructions: Field::new("instructions-input", ""),
+            shares: create_signal(Vec::new()),
+            memory: create_signal(None),
+            memory_text: Field::new("memory-input", ""),
+            picked: create_signal(Vec::new()),
+            selecting: create_signal(false),
+            now_ms,
             models: create_signal(None),
             projects: create_signal(Vec::new()),
             convs: create_signal(Vec::new()),
@@ -241,6 +369,129 @@ impl State {
             notice: create_signal(None),
         }
     }
+}
+
+/// Opens a block of an answer in the canvas: its versions are the blocks of its language through the conversation.
+pub(crate) fn open_artifact(state: &State, artifact: sage_core::artifact::Artifact) {
+    show_artifact(state, artifact, None);
+}
+
+/// Opens an artifact in the canvas on `tab` (the preview where there is one, unless said).
+fn show_artifact(state: &State, artifact: sage_core::artifact::Artifact, tab: Option<CanvasTab>) {
+    let mut versions = state
+        .active
+        .with_untracked(|a| sage_core::artifact::versions(&a.messages, &artifact.lang));
+    let at = versions
+        .iter()
+        .rposition(|v| *v == artifact.code)
+        .unwrap_or_else(|| {
+            // The block of the answer being written is not stored yet.
+            versions.push(artifact.code.clone());
+            versions.len() - 1
+        });
+    state.canvas_text.set(&artifact.code);
+    state.canvas.set(Some(Canvas {
+        lang: artifact.lang,
+        kind: artifact.kind,
+        versions,
+        at,
+        text: artifact.code,
+        tab: tab.unwrap_or_else(|| {
+            if artifact.kind.has_preview() {
+                CanvasTab::Preview
+            } else {
+                CanvasTab::Code
+            }
+        }),
+    }));
+}
+
+/// While an answer is written: the artifact it is writing shows in the canvas as text, growing. The first time one appears the
+/// canvas opens; if the person closes it, the rest of the answer does not open it again.
+fn follow_artifact(state: &State) {
+    let (answer, opened) = state.turn.with_untracked(|t| {
+        t.as_ref().map_or((String::new(), true), |t| {
+            (t.answer.clone(), t.canvas_opened)
+        })
+    });
+    let Some(artifact) = sage_core::artifact::in_text(&answer).pop() else {
+        return;
+    };
+    let open_here = state
+        .canvas
+        .with_untracked(|c| c.as_ref().map(|c| c.lang.clone()));
+    if opened && open_here.as_deref() != Some(artifact.lang.as_str()) {
+        return;
+    }
+    if !opened {
+        state.turn.update(|t| {
+            if let Some(t) = t {
+                t.canvas_opened = true;
+            }
+        });
+    }
+    state.canvas_text.set(&artifact.code);
+    let mut versions = state
+        .active
+        .with_untracked(|a| sage_core::artifact::versions(&a.messages, &artifact.lang));
+    versions.push(artifact.code.clone());
+    state.canvas.set(Some(Canvas {
+        lang: artifact.lang,
+        kind: artifact.kind,
+        at: versions.len() - 1,
+        versions,
+        text: artifact.code,
+        tab: CanvasTab::Code,
+    }));
+}
+
+/// When an answer is stored: the canvas shows what it made or changed (a whole file, or an edit applied to the one before).
+fn show_latest(state: &State) {
+    let change = state
+        .active
+        .with_untracked(|a| sage_core::artifact::latest_change(&a.messages));
+    let Some((lang, index)) = change else {
+        return;
+    };
+    let (versions, kind) = state.active.with_untracked(|a| {
+        (
+            sage_core::artifact::versions(&a.messages, &lang),
+            sage_core::artifact::in_text(
+                &a.messages
+                    .last()
+                    .map(|m| m.content.clone())
+                    .unwrap_or_default(),
+            )
+            .into_iter()
+            .rev()
+            .find(|x| x.lang == lang)
+            .map(|x| x.kind),
+        )
+    });
+    let Some(text) = versions.get(index).cloned() else {
+        return;
+    };
+    // an edit has no block of its own: the kind is the one the canvas already shows for the language
+    let kind = kind.or_else(|| {
+        state
+            .canvas
+            .with_untracked(|c| c.as_ref().filter(|c| c.lang == lang).map(|c| c.kind))
+            .or_else(|| sage_core::artifact::kind_of(&lang, &text))
+    });
+    let Some(kind) = kind else { return };
+    state.canvas_text.set(&text);
+    state.canvas.set(Some(Canvas {
+        lang,
+        kind,
+        at: index,
+        versions,
+        text,
+        tab: if kind.has_preview() {
+            CanvasTab::Preview
+        } else {
+            CanvasTab::Code
+        },
+    }));
 }
 
 type Inbox = Rc<RefCell<Option<Rc<dyn Fn(Msg)>>>>;
@@ -343,11 +594,9 @@ fn receive(cx: &Ctx, m: Msg) {
                 a.loaded = true;
             }
         }),
-        Msg::TurnStarted(_) => {
-            if state.turn.with_untracked(Option::is_none) {
-                state.turn.set(Some(Turn::default()));
-            }
-        }
+        Msg::TurnStarted(id) => state.turn.update(|turn| {
+            turn.get_or_insert_with(Turn::default).id = Some(id);
+        }),
         Msg::Stream(event) => stream_event(cx, event),
         Msg::StreamEnded => state.turn.update(|turn| {
             if let Some(t) = turn
@@ -373,6 +622,7 @@ fn receive(cx: &Ctx, m: Msg) {
         }
         Msg::ConversationDeleted(id) => {
             state.dialog.set(None);
+            state.picked.update(|p| p.retain(|t| *t != id));
             state.convs.update(|l| l.retain(|c| c.id != id));
             if state.active.with_untracked(|a| a.id == id) {
                 cx.router.navigate(&new_chat_url(
@@ -383,6 +633,44 @@ fn receive(cx: &Ctx, m: Msg) {
                         .as_deref(),
                 ));
             }
+        }
+        Msg::Renamed(item) => {
+            state.dialog.set(None);
+            state.convs.update(|l| {
+                if let Some(c) = l.iter_mut().find(|c| c.id == item.id) {
+                    c.title.clone_from(&item.title);
+                }
+            });
+        }
+        Msg::Instructions(saved) => {
+            state.dialog.set(None);
+            state.user_instructions.set(saved.instructions);
+        }
+        Msg::ProjectUpdated(project) => {
+            state.dialog.set(None);
+            state.projects.update(|l| {
+                if let Some(p) = l.iter_mut().find(|p| p.id == project.id) {
+                    *p = project.clone();
+                }
+            });
+        }
+        Msg::Found { query, items } => {
+            if state.search.value_untracked().trim() == query {
+                state.found.set(Some((query, items)));
+            }
+        }
+        Msg::Shares(list) => {
+            state
+                .picked
+                .update(|p| p.retain(|t| list.iter().any(|s| &s.token == t)));
+            state.shares.set(list);
+        }
+        Msg::Memory(view) => {
+            state
+                .picked
+                .update(|p| p.retain(|t| view.items.iter().any(|m| &m.id == t)));
+            state.memory_text.set("");
+            state.memory.set(Some(view));
         }
         Msg::ProjectCreated(project) => {
             state.dialog.set(None);
@@ -407,6 +695,10 @@ fn receive(cx: &Ctx, m: Msg) {
 fn stream_event(cx: &Ctx, event: StreamEvent) {
     let state = &cx.state;
     let mut finished = None;
+    let event_kind = match &event {
+        StreamEvent::Delta(_) | StreamEvent::Replace(_) => 1,
+        _ => 2,
+    };
     state.turn.update(|turn| {
         let turn = turn.get_or_insert_with(Turn::default);
         match event {
@@ -430,9 +722,17 @@ fn stream_event(cx: &Ctx, event: StreamEvent) {
             }
         }
     });
+    if event_kind == 1 {
+        follow_artifact(state);
+    }
     if let Some(conversation) = finished {
         (cx.ask)(Request::Conversation(conversation));
         (cx.ask)(Request::Sidebar);
+        // The service writes a new conversation's title a moment after the answer: read the list again for it.
+        for wait in [4000, 12000] {
+            let ask = Rc::clone(&cx.ask);
+            let _ = quench_ui::platform::after(wait, move || ask(Request::Sidebar));
+        }
     }
 }
 
@@ -467,6 +767,7 @@ fn conversation_read(cx: &Ctx, view: ConversationView) {
     if turn_done {
         state.turn.set(None);
         state.editing.set(None);
+        show_latest(state);
         // A fresh chat gets its own address once it is stored, so a reload keeps it.
         let here = cx.router.location();
         if here.query_get("conversation_id").is_none() {
@@ -522,6 +823,7 @@ fn open_chat(cx: &Ctx, base_path: &str) {
     (cx.ask)(Request::StopStream);
     batch(|| {
         state.turn.set(None);
+        state.canvas.set(None);
         state.staged.set(Vec::new());
         state.editing.set(None);
         state.message.reset("");
@@ -546,7 +848,7 @@ fn open_chat(cx: &Ctx, base_path: &str) {
 #[allow(clippy::too_many_lines)]
 fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
     let i18n = Rc::new(I18n::new(&LOCALES, &setup.language).expect("the translations parse"));
-    let state = State::new();
+    let state = State::new(setup.now_ms);
     let router = Router::new(Rc::clone(&setup.history));
     router.provide();
     let base = setup.base.clone();
@@ -567,9 +869,14 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
         base: base.clone(),
         ask: Rc::clone(requests),
         login: setup.login_url.clone(),
+        open: {
+            let state = state.clone();
+            Rc::new(move |artifact| open_artifact(&state, artifact))
+        },
     };
 
     (env.ask)(Request::Sidebar);
+    (env.ask)(Request::Settings);
 
     let home = {
         let (env, state, cx) = (env.clone(), state.clone(), Rc::clone(&cx));

@@ -53,6 +53,7 @@ impl AppState {
             vllm,
             chat_state: Arc::new(ChatState {
                 pending_messages: quench_core::map::ShardedMap::new(),
+                stops: quench_core::map::ShardedMap::new(),
             }),
             jwt_config: JwtConfig::init().await,
             sso_config: SsoConfig::init(),

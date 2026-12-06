@@ -8,6 +8,9 @@ pub struct Project {
     pub owner: String,
     pub created_at: String, // ISO 8601 string
     pub updated_at: String, // ISO 8601 string
+    /// What the owner wants Sage to follow in this project's chats.
+    #[serde(default)]
+    pub instructions: String,
 }
 
 impl Model for Project {
@@ -17,11 +20,48 @@ impl Model for Project {
     }
 
     fn columns() -> Vec<&'static str> {
-        vec!["id", "name", "owner", "created_at", "updated_at"]
+        vec![
+            "id",
+            "name",
+            "owner",
+            "created_at",
+            "updated_at",
+            "instructions",
+        ]
     }
 
     fn primary_key_name() -> String {
         "id".to_string()
+    }
+}
+
+/// A person's settings: what Sage should know and follow in every chat of theirs.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct UserSettings {
+    pub username: String,
+    pub instructions: String,
+    pub updated_at: String, // ISO 8601 string
+    /// Whether Sage keeps and uses what it learns across chats.
+    #[serde(default = "on")]
+    pub memory_enabled: bool,
+}
+
+const fn on() -> bool {
+    true
+}
+
+impl Model for UserSettings {
+    fn table_name() -> String {
+        let schema = quench_core::env::get_or("DB_SCHEMA", "sage");
+        format!("{schema}.user_settings")
+    }
+
+    fn columns() -> Vec<&'static str> {
+        vec!["username", "instructions", "updated_at", "memory_enabled"]
+    }
+
+    fn primary_key_name() -> String {
+        "username".to_string()
     }
 }
 
@@ -163,6 +203,66 @@ impl Model for Message {
             "content",
             "created_at",
         ]
+    }
+
+    fn primary_key_name() -> String {
+        "id".to_string()
+    }
+}
+
+/// A link to a snapshot of a conversation.
+///
+/// The snapshot is the active branch as it was when the link was made (JSON), so what the link shows does not change with the
+/// chat, and the chat's later messages are not published by an earlier link.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct Share {
+    pub token: String,
+    pub conversation_id: String,
+    pub owner: String,
+    pub title: String,
+    pub snapshot: String,
+    pub created_at: String, // ISO 8601 string
+}
+
+impl Model for Share {
+    fn table_name() -> String {
+        let schema = quench_core::env::get_or("DB_SCHEMA", "sage");
+        format!("{schema}.shares")
+    }
+
+    fn columns() -> Vec<&'static str> {
+        vec![
+            "token",
+            "conversation_id",
+            "owner",
+            "title",
+            "snapshot",
+            "created_at",
+        ]
+    }
+
+    fn primary_key_name() -> String {
+        "token".to_string()
+    }
+}
+
+/// One thing Sage remembers about a person.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct Memory {
+    pub id: String,
+    pub owner: String,
+    pub text: String,
+    pub created_at: String, // ISO 8601 string
+}
+
+impl Model for Memory {
+    fn table_name() -> String {
+        let schema = quench_core::env::get_or("DB_SCHEMA", "sage");
+        format!("{schema}.memories")
+    }
+
+    fn columns() -> Vec<&'static str> {
+        vec!["id", "owner", "text", "created_at"]
     }
 
     fn primary_key_name() -> String {

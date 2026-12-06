@@ -8,12 +8,15 @@ use quench_ui::router::link;
 
 use crate::live::{Notice, Problem, Request, State};
 
+mod canvas;
 mod chat;
 mod dialogs;
 mod init;
+mod manage;
 mod markdown;
 mod sidebar;
 
+pub(crate) use canvas::canvas;
 pub(crate) use chat::chat;
 pub(crate) use dialogs::dialogs;
 pub(crate) use init::initializing;
@@ -26,6 +29,8 @@ pub struct Env {
     pub base: String,
     pub ask: Rc<dyn Fn(Request)>,
     pub login: String,
+    /// Opens a block of an answer in the canvas.
+    pub open: Rc<dyn Fn(sage_core::artifact::Artifact)>,
 }
 
 impl std::fmt::Debug for Env {

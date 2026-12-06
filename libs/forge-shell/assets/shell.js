@@ -254,12 +254,16 @@
     }
   });
 
-  // Copy: a `[data-copy-target]` element copies the text of the element whose id it names (a log) when it is clicked.
+  // Copy: a `[data-copy-target]` element copies the text of the element whose id it names (a log) when it is clicked; a
+  // `[data-copy-path]` element copies that path as a full address of this site (a link to share).
   document.addEventListener('click', function (e) {
-    var button = e.target.closest && e.target.closest('[data-copy-target]');
-    var source = button && document.getElementById(button.getAttribute('data-copy-target') || '');
-    if (!source || !navigator.clipboard) return;
-    navigator.clipboard.writeText(source.innerText).then(function () {
+    var button = e.target.closest && e.target.closest('[data-copy-target],[data-copy-path]');
+    if (!button || !navigator.clipboard) return;
+    var path = button.getAttribute('data-copy-path');
+    var source = document.getElementById(button.getAttribute('data-copy-target') || '');
+    var text = path ? location.origin + path : source ? (typeof source.value === 'string' ? source.value : source.innerText) : null;
+    if (text === null) return;
+    navigator.clipboard.writeText(text).then(function () {
       button.classList.add('fui-copied');
       setTimeout(function () { button.classList.remove('fui-copied'); }, 1500);
     });
@@ -271,6 +275,40 @@
     var target = dot && document.getElementById(dot.getAttribute('data-scroll-to') || '');
     if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
+
+  // Sandbox: an `<iframe data-sandbox data-page="...">` that loads a sandbox page (which says it is ready) is sent the page named
+  // by `data-page`. The frame is sandboxed without a same-origin right, so what it runs has no way into this page.
+  window.addEventListener('message', function (e) {
+    if (!e.data || e.data.sandboxReady !== true) return;
+    var frames = document.querySelectorAll('iframe[data-sandbox]');
+    for (var i = 0; i < frames.length; i++) {
+      if (frames[i].contentWindow === e.source) {
+        e.source.postMessage({ page: frames[i].getAttribute('data-page') || '' }, '*');
+      }
+    }
+  });
+
+  // Print: a `[data-print]` element opens the browser's print dialog when it is clicked (where a page is saved as PDF).
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-print]')) window.print();
+  });
+
+  // Follow: a `[data-follow]` element keeps its bottom in view while its content grows (a streamed answer), until the person
+  // scrolls up away from the bottom; scrolling back down resumes it.
+  document.addEventListener('scroll', function (e) {
+    var el = e.target;
+    if (!el || !el.hasAttribute || !el.hasAttribute('data-follow')) return;
+    el._followOff = el.scrollHeight - el.scrollTop - el.clientHeight > 80;
+  }, true);
+  new MutationObserver(function (mutations) {
+    var seen = [];
+    mutations.forEach(function (m) {
+      var node = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      var el = node && node.closest && node.closest('[data-follow]');
+      if (el && seen.indexOf(el) < 0) seen.push(el);
+    });
+    seen.forEach(function (el) { if (!el._followOff) el.scrollTop = el.scrollHeight; });
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
 
   // Upload: an `<input type="file" data-upload-url="...">` sends each chosen file to that address as `multipart/form-data`
   // (the file as `file`, plus the fields in the JSON object of `data-upload-fields`), with the page's cookies, and reports what

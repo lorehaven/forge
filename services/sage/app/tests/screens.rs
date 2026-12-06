@@ -123,6 +123,7 @@ fn live(url: &str) -> Live {
     let Sage { view, deliver } = sage(
         Rc::new(move |q| log.borrow_mut().push(q)),
         Setup {
+            now_ms: || 1_796_558_400_000,
             base: "/sage".into(),
             language: "en-US".into(),
             login_url: "/sage/ui/login".into(),
@@ -223,6 +224,7 @@ fn project(id: &str, name: &str) -> Project {
         id: id.into(),
         name: name.into(),
         updated_at: "2026-10-29T10:00:00Z".into(),
+        instructions: String::new(),
     }
 }
 
@@ -487,11 +489,11 @@ fn sources_and_attachments_show_under_their_messages() {
         "chunk 2",
         "88%",
         "[1] example.com",
-        "https://example.com/a",
     ] {
         assert!(text.contains(needle), "{needle}: {text}");
     }
     let html = l.r.html();
+    assert!(html.contains("href=\"https://example.com/a\""), "{html}");
     assert!(
         html.contains("href=\"/sage/api/v1/files/f1/download\""),
         "{html}"
@@ -638,6 +640,30 @@ fn an_empty_message_is_not_sent_and_neither_is_a_second_while_one_is_answered() 
         .filter(|r| matches!(r, Request::Send(_)))
         .count();
     assert_eq!(sends, 1);
+}
+
+#[quench_test::test]
+fn the_send_button_becomes_a_stop_button_while_an_answer_is_written() {
+    let l = fresh();
+    l.type_into("textarea", "chat-input", "Tell me a story");
+    l.submit("chat-form");
+    l.send(Msg::TurnStarted("t1".into()));
+    l.stream(StreamEvent::Delta("Once upon".into()));
+    l.forget();
+    l.click("button", "stop");
+    assert_eq!(l.asked(), [Request::Stop("t1".into())]);
+    // pressed once: it cannot be pressed again while the service ends the turn
+    assert!(
+        l.r.attr(find(&l.r, "button", ("id", "stop")), "disabled")
+            .is_some()
+    );
+    l.stream(StreamEvent::Done(Done {
+        conversation_id: "c".into(),
+        user_message_id: None,
+        message_id: "m".into(),
+        title: "t".into(),
+    }));
+    assert!(l.text().contains("Once upon"));
 }
 
 #[quench_test::test]
@@ -1194,3 +1220,664 @@ fn an_unknown_address_is_not_found() {
 }
 
 quench_test::main!();
+
+fn menu_action(l: &Live, row: &str, action: &str) -> NodeId {
+    let menu = find(&l.r, "div", ("id", row));
+    descendants(&l.r, menu)
+        .into_iter()
+        .find(|n| l.r.attr(*n, "data-action").as_deref() == Some(action))
+        .unwrap_or_else(|| panic!("no {action} in {row}"))
+}
+
+#[quench_test::test]
+fn history_is_listed_under_how_long_ago_each_chat_was_used() {
+    let l = fresh();
+    let mut recent = item("c9", "Today's chat", None);
+    recent.updated_at = "2026-12-06T08:00:00Z".into();
+    let mut yesterday = item("c8", "Yesterday's chat", None);
+    yesterday.updated_at = "2026-12-05T08:00:00Z".into();
+    l.send(Msg::Conversations(vec![
+        recent,
+        yesterday,
+        item("c1", "First chat", None),
+    ]));
+    let text = l.text();
+    let at = |needle: &str| {
+        text.find(needle)
+            .unwrap_or_else(|| panic!("{needle}: {text}"))
+    };
+    assert!(at("Today") < at("Today's chat"));
+    assert!(at("Today's chat") < at("Yesterday"));
+    assert!(at("Yesterday's chat") < at("Older"));
+    assert!(at("Older") < at("First chat"));
+}
+
+#[quench_test::test]
+fn a_chat_is_renamed_from_its_menu() {
+    let l = fresh();
+    l.r.fire(menu_action(&l, "history-item-c1", "rename"), &Event::Click);
+    assert!(l.text().contains("Rename chat"));
+    // the input starts with the current title
+    assert_eq!(
+        l.r.attr(find(&l.r, "input", ("id", "rename-input")), "value")
+            .as_deref(),
+        Some("First chat")
+    );
+    l.forget();
+    l.type_into("input", "rename-input", "   ");
+    l.submit("rename-form");
+    assert_eq!(l.asked(), [] as [Request; 0], "a blank title is not sent");
+    l.type_into("input", "rename-input", "Trip to Gdańsk");
+    l.submit("rename-form");
+    assert_eq!(
+        l.asked(),
+        vec![Request::Rename {
+            id: "c1".into(),
+            title: "Trip to Gdańsk".into()
+        }]
+    );
+    l.send(Msg::Renamed(item("c1", "Trip to Gdańsk", None)));
+    assert!(!present(&l.r, "dialog"));
+    assert!(l.text().contains("Trip to Gdańsk"));
+    assert!(!l.text().contains("First chat"));
+}
+
+#[quench_test::test]
+fn searching_filters_at_once_and_asks_the_service_after_a_pause() {
+    let l = fresh();
+    l.forget();
+    l.type_into("input", "search-input", "x");
+    tick(400.0);
+    assert_eq!(
+        l.asked(),
+        [] as [Request; 0],
+        "one character is not a search"
+    );
+    l.type_into("input", "search-input", "first");
+    // the titles that match show at once
+    assert!(l.text().contains("First chat"));
+    assert!(!l.text().contains("In Atlas"));
+    tick(100.0);
+    assert_eq!(l.asked(), [] as [Request; 0], "typing is not a request");
+    tick(300.0);
+    assert_eq!(l.asked(), vec![Request::Search("first".into())]);
+    // what the service found (a chat whose messages contain the text) replaces the list
+    l.send(Msg::Found {
+        query: "first".into(),
+        items: vec![item("c3", "In Atlas", Some("p1"))],
+    });
+    assert!(l.text().contains("In Atlas"));
+    assert!(!l.text().contains("First chat"));
+    // an answer to an earlier text is not shown
+    l.send(Msg::Found {
+        query: "fir".into(),
+        items: vec![],
+    });
+    assert!(l.text().contains("In Atlas"));
+    // nothing found says so; clearing the box brings the history back
+    l.type_into("input", "search-input", "zzz");
+    assert!(l.text().contains("No chats found"));
+    l.type_into("input", "search-input", "");
+    assert!(l.text().contains("First chat") && l.text().contains("In Atlas"));
+}
+
+#[quench_test::test]
+fn a_citation_links_to_its_source_and_code_is_highlighted() {
+    let mut answer = node(
+        "a",
+        Some("q"),
+        "assistant",
+        "The tower is 330 m [1], some say more [2, 3].\n\n```rust\nfn main() { let x = 1; }\n```",
+        &["a"],
+    );
+    answer.sources = vec![
+        Source {
+            file_name: "[2] b.example".into(),
+            chunk_index: None,
+            detail: Some("https://b.example/page".into()),
+            similarity: None,
+        },
+        Source {
+            file_name: "[10] j.example".into(),
+            chunk_index: None,
+            detail: Some("https://j.example/".into()),
+            similarity: None,
+        },
+        Source {
+            file_name: "[1] a.example".into(),
+            chunk_index: None,
+            detail: Some("https://a.example/".into()),
+            similarity: None,
+        },
+    ];
+    let l = open(
+        "/sage/ui/home?conversation_id=c1",
+        conversation(
+            "c1",
+            None,
+            vec![node("q", None, "user", "How tall?", &["q"]), answer],
+        ),
+    );
+    let html = l.r.html();
+    // [1] and [2] link to their pages; [3] has no source and stays text; the shape of the text is kept
+    assert!(html.contains("href=\"https://a.example/\""), "{html}");
+    assert!(html.contains("href=\"https://b.example/page\""), "{html}");
+    assert!(l.text().contains("[1]"), "{}", l.text());
+    assert!(l.text().contains("[2, 3]"), "{}", l.text());
+    assert_eq!(with_class(&l.r, "sg-cite").len(), 2);
+    // the sources are listed in the order they are cited
+    let text = l.text();
+    assert!(text.find("[1] a.example") < text.find("[2] b.example"));
+    assert!(text.find("[2] b.example") < text.find("[10] j.example"));
+    // code: the keywords and the number are coloured, the copy source is still the plain code
+    assert_ne!(with_class(&l.r, "sg-tk-kw").len(), 0);
+    assert_ne!(with_class(&l.r, "sg-tk-num").len(), 0);
+    assert!(text.contains("fn main() { let x = 1; }"), "{text}");
+}
+
+#[quench_test::test]
+fn custom_instructions_are_edited_for_the_person_and_for_a_project() {
+    let l = fresh();
+    l.send(Msg::Instructions(sage_core::Instructions {
+        instructions: "Call me Captain.".into(),
+    }));
+    // the person's own: the dialog starts with what is stored and saves what is typed
+    l.click("button", "instructions-open");
+    assert!(l.text().contains("Custom instructions"));
+    assert_eq!(
+        l.r.attr(
+            find(&l.r, "textarea", ("id", "instructions-input")),
+            "value"
+        )
+        .as_deref(),
+        Some("Call me Captain.")
+    );
+    l.forget();
+    l.type_into("textarea", "instructions-input", "Be brief.");
+    l.submit("instructions-form");
+    assert_eq!(
+        l.asked(),
+        vec![Request::SaveInstructions {
+            project_id: None,
+            text: "Be brief.".into()
+        }]
+    );
+    l.send(Msg::Instructions(sage_core::Instructions {
+        instructions: "Be brief.".into(),
+    }));
+    assert!(!present(&l.r, "dialog"));
+    l.click("button", "instructions-open");
+    assert_eq!(
+        l.r.attr(
+            find(&l.r, "textarea", ("id", "instructions-input")),
+            "value"
+        )
+        .as_deref(),
+        Some("Be brief.")
+    );
+    l.click("button", "dialog-cancel");
+    assert!(!present(&l.r, "project-instructions-open"));
+}
+
+#[quench_test::test]
+fn a_project_has_instructions_of_its_own() {
+    let l = live("/sage/ui/home?project_id=p1");
+    l.send(Msg::Models(models(true)));
+    l.send(Msg::NewId("n".into()));
+    let mut atlas = project("p1", "Atlas");
+    atlas.instructions = "Metric units.".into();
+    l.send(Msg::Projects(vec![atlas.clone()]));
+    l.click("button", "project-instructions-open");
+    assert!(l.text().contains("Project instructions"));
+    assert_eq!(
+        l.r.attr(
+            find(&l.r, "textarea", ("id", "instructions-input")),
+            "value"
+        )
+        .as_deref(),
+        Some("Metric units.")
+    );
+    l.forget();
+    l.type_into("textarea", "instructions-input", "Use bullet points.");
+    l.submit("instructions-form");
+    assert_eq!(
+        l.asked(),
+        vec![Request::SaveInstructions {
+            project_id: Some("p1".into()),
+            text: "Use bullet points.".into()
+        }]
+    );
+    atlas.instructions = "Use bullet points.".into();
+    l.send(Msg::ProjectUpdated(atlas));
+    assert!(!present(&l.r, "dialog"));
+}
+
+#[quench_test::test]
+fn a_conversation_is_exported_as_markdown_or_printed_as_pdf() {
+    let mut answer = node("a", Some("q"), "assistant", "It is **330 m** [1].", &["a"]);
+    answer.sources = vec![Source {
+        file_name: "[1] example.com".into(),
+        chunk_index: None,
+        detail: Some("https://example.com/a".into()),
+        similarity: None,
+    }];
+    let l = open(
+        "/sage/ui/home?conversation_id=c1",
+        conversation(
+            "c1",
+            None,
+            vec![node("q", None, "user", "How tall?", &["q"]), answer],
+        ),
+    );
+    // PDF is the browser's print of the page: the button only carries the hook the shell's script reads
+    assert!(
+        l.r.attr(find(&l.r, "button", ("id", "export-pdf")), "data-print")
+            .is_some()
+    );
+    l.click("button", "export-markdown");
+    let downloads = CLOCK.with(|c| c.borrow().clone().unwrap().downloads());
+    assert_eq!(downloads.len(), 1);
+    let (name, mime, bytes) = &downloads[0];
+    assert_eq!(name, "First-chat-2026-12-06.md");
+    assert!(mime.starts_with("text/markdown"));
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    assert!(text.starts_with("# First chat\n"), "{text}");
+    assert!(text.contains("## You\n\nHow tall?"), "{text}");
+    assert!(
+        text.contains("**330 m** [\\[1\\]](https://example.com/a)"),
+        "{text}"
+    );
+    assert!(text.contains("**Sources**"), "{text}");
+}
+
+#[quench_test::test]
+fn an_empty_chat_has_nothing_to_export() {
+    let l = fresh();
+    assert!(!present(&l.r, "export-markdown"));
+}
+
+fn page_chat(answers: &[&str]) -> Live {
+    let mut nodes = vec![node("q", None, "user", "make a page", &["q"])];
+    let mut parent = "q".to_string();
+    for (i, text) in answers.iter().enumerate() {
+        let id = format!("a{i}");
+        nodes.push(node(&id, Some(&parent), "assistant", text, &[&id]));
+        parent = id;
+    }
+    open(
+        "/sage/ui/home?conversation_id=c1",
+        conversation("c1", None, nodes),
+    )
+}
+
+fn open_buttons(l: &Live) -> Vec<NodeId> {
+    with_class(&l.r, "sg-open")
+}
+
+fn data_page(l: &Live) -> String {
+    l.r.attr(find(&l.r, "iframe", ("id", "canvas-preview")), "data-page")
+        .expect("the page the frame runs")
+}
+
+#[quench_test::test]
+fn a_page_opens_in_the_canvas_in_a_sandbox_and_a_snippet_does_not() {
+    let l = page_chat(&["Here:\n\n```html\n<h1>Hi</h1>\n```\n\nand\n\n```rust\nfn main() {}\n```"]);
+    assert_eq!(open_buttons(&l).len(), 1, "only the page can be opened");
+    assert!(!present(&l.r, "canvas"));
+    l.r.fire(open_buttons(&l)[0], &Event::Click);
+    assert!(present(&l.r, "canvas"));
+    let frame = find(&l.r, "iframe", ("id", "canvas-preview"));
+    // no same-origin right: the page has no way into the app
+    assert_eq!(l.r.attr(frame, "sandbox").as_deref(), Some("allow-scripts"));
+    assert!(l.r.attr(frame, "data-sandbox").is_some());
+    assert_eq!(
+        l.r.attr(frame, "src").as_deref(),
+        Some("/sage/ui/assets/sandbox.html")
+    );
+    assert_eq!(data_page(&l), "<h1>Hi</h1>");
+    l.click("button", "canvas-close");
+    assert!(!present(&l.r, "canvas"));
+}
+
+#[quench_test::test]
+fn versions_are_the_pages_of_the_conversation_and_can_be_stepped_through() {
+    let l = page_chat(&[
+        "```html\n<p>one</p>\n```",
+        "Better:\n\n```html\n<p>two</p>\n```",
+    ]);
+    l.r.fire(open_buttons(&l)[1], &Event::Click);
+    assert_eq!(data_page(&l), "<p>two</p>");
+    assert!(l.text().contains("Version 2/2"), "{}", l.text());
+    assert!(
+        l.r.attr(find(&l.r, "button", ("id", "canvas-next")), "disabled")
+            .is_some()
+    );
+    l.click("button", "canvas-prev");
+    assert_eq!(data_page(&l), "<p>one</p>");
+    assert!(l.text().contains("Version 1/2"));
+    l.click("button", "canvas-next");
+    assert_eq!(data_page(&l), "<p>two</p>");
+}
+
+#[quench_test::test]
+fn the_code_can_be_edited_run_again_downloaded_and_quoted_into_the_message() {
+    let l = page_chat(&["```html\n<p>one</p>\n```"]);
+    l.r.fire(open_buttons(&l)[0], &Event::Click);
+    l.click("button", "canvas-tab-code");
+    assert!(!present(&l.r, "canvas-preview"));
+    assert_eq!(
+        l.r.attr(find(&l.r, "textarea", ("id", "canvas-text")), "value")
+            .as_deref(),
+        Some("<p>one</p>")
+    );
+    l.type_into("textarea", "canvas-text", "<p>mine</p>");
+    // back to the preview: it runs what was typed
+    l.click("button", "canvas-tab-preview");
+    assert_eq!(data_page(&l), "<p>mine</p>");
+    // quoting it into the message being written
+    l.type_into("textarea", "chat-input", "make the text red");
+    l.click("button", "canvas-quote");
+    let said =
+        l.r.attr(find(&l.r, "textarea", ("id", "chat-input")), "value")
+            .unwrap();
+    assert!(
+        said.starts_with("make the text red\n\nHere is my current version:"),
+        "{said}"
+    );
+    assert!(said.contains("```html\n<p>mine</p>\n```"), "{said}");
+    // downloading
+    l.click("button", "canvas-download");
+    let downloads = CLOCK.with(|c| c.borrow().clone().unwrap().downloads());
+    assert_eq!(downloads.len(), 1);
+    assert_eq!(downloads[0].0, "artifact.html");
+    assert_eq!(downloads[0].2, b"<p>mine</p>");
+}
+
+#[quench_test::test]
+fn a_document_is_drawn_as_text_and_long_code_opens_without_a_preview() {
+    let long = "let x = 1;\n".repeat(14);
+    let l = page_chat(&[&format!(
+        "```markdown\n# Plan\n\n- one\n```\n\n```rust\n{long}```"
+    )]);
+    assert_eq!(open_buttons(&l).len(), 2);
+    l.r.fire(open_buttons(&l)[0], &Event::Click);
+    assert!(!present(&l.r, "iframe-none"));
+    assert!(
+        with_class(&l.r, "sg-canvas-frame").is_empty(),
+        "a document is not run"
+    );
+    assert!(present(&l.r, "canvas-preview"));
+    l.r.fire(open_buttons(&l)[1], &Event::Click);
+    assert!(
+        !present(&l.r, "canvas-tab-preview"),
+        "long code has only its text"
+    );
+    assert!(present(&l.r, "canvas-text"));
+}
+
+#[quench_test::test]
+fn an_artifact_being_written_opens_the_canvas_as_growing_text_and_shows_the_page_when_stored() {
+    let l = fresh();
+    l.type_into("textarea", "chat-input", "make a page");
+    l.submit("chat-form");
+    l.send(Msg::TurnStarted("t1".into()));
+    l.stream(StreamEvent::Delta("Sure:\n\n```html\n<h1>H".into()));
+    assert!(present(&l.r, "canvas"), "{}", l.r.html());
+    let code = find(&l.r, "textarea", ("id", "canvas-text"));
+    assert_eq!(l.r.attr(code, "value").as_deref(), Some("<h1>H"));
+    l.stream(StreamEvent::Delta("i</h1>\n```".into()));
+    assert_eq!(
+        l.r.attr(find(&l.r, "textarea", ("id", "canvas-text")), "value")
+            .as_deref(),
+        Some("<h1>Hi</h1>")
+    );
+    // closing the panel is respected for the rest of the answer
+    l.click("button", "canvas-close");
+    l.stream(StreamEvent::Delta("\n\nDone.".into()));
+    assert!(!present(&l.r, "canvas"));
+    // stored: the page itself shows
+    l.stream(StreamEvent::Done(Done {
+        conversation_id: "fresh-1".into(),
+        user_message_id: Some("u1".into()),
+        message_id: "a1".into(),
+        title: "t".into(),
+    }));
+    l.send(Msg::Conversation(Box::new(conversation(
+        "fresh-1",
+        None,
+        vec![
+            node("u1", None, "user", "make a page", &["u1"]),
+            node(
+                "a1",
+                Some("u1"),
+                "assistant",
+                "Sure:\n\n```html\n<h1>Hi</h1>\n```\n\nDone.",
+                &["a1"],
+            ),
+        ],
+    ))));
+    assert_eq!(data_page(&l), "<h1>Hi</h1>");
+}
+
+#[quench_test::test]
+fn an_edit_answer_becomes_the_next_version_and_opens() {
+    let l = page_chat(&["```html\n<p>one</p>\n```"]);
+    l.send(Msg::Conversation(Box::new(conversation(
+        "c1",
+        None,
+        vec![
+            node("q", None, "user", "make a page", &["q"]),
+            node(
+                "a0",
+                Some("q"),
+                "assistant",
+                "```html\n<p>one</p>\n```",
+                &["a0"],
+            ),
+            node("q2", Some("a0"), "user", "change it", &["q2"]),
+            node(
+                "a1",
+                Some("q2"),
+                "assistant",
+                "```edit:html\n<<<<<<< SEARCH\none\n=======\ntwo\n>>>>>>> REPLACE\n```",
+                &["a1"],
+            ),
+        ],
+    ))));
+    // not a finished turn: nothing opens by itself, but the version is there to step to
+    l.r.fire(open_buttons(&l)[0], &Event::Click);
+    assert!(l.text().contains("Version 1/2"), "{}", l.text());
+    l.click("button", "canvas-next");
+    assert_eq!(data_page(&l), "<p>two</p>");
+}
+
+#[quench_test::test]
+fn a_diagram_opens_as_a_drawing_and_an_unnamed_page_is_found() {
+    let l = page_chat(&[
+        "```mermaid\ngraph TD\nA[Start] --> B[End]\n```\n\n```\n<!doctype html><p>x</p>\n```",
+    ]);
+    assert_eq!(open_buttons(&l).len(), 2);
+    l.r.fire(open_buttons(&l)[0], &Event::Click);
+    let page = data_page(&l);
+    assert!(page.contains("<svg") && page.contains("Start"), "{page}");
+    l.r.fire(open_buttons(&l)[1], &Event::Click);
+    assert_eq!(data_page(&l), "<!doctype html><p>x</p>");
+}
+
+fn share_info(token: &str, conversation: &str, title: &str) -> sage_core::ShareInfo {
+    sage_core::ShareInfo {
+        token: token.into(),
+        conversation_id: conversation.into(),
+        title: title.into(),
+        created_at: "2026-12-06T10:00:00Z".into(),
+    }
+}
+
+#[quench_test::test]
+fn a_chat_is_shared_by_a_link_that_is_copied_updated_and_stopped() {
+    let l = page_chat(&["hello"]);
+    l.forget();
+    l.click("button", "share-open");
+    // the links are read, and with none yet the dialog offers to make one
+    assert!(l.asked().contains(&Request::Shares), "{:?}", l.asked());
+    assert!(present(&l.r, "share-create") && !present(&l.r, "share-link"));
+    l.forget();
+    l.click("button", "share-create");
+    assert_eq!(l.asked(), vec![Request::Share("c1".into())]);
+    // the host answers with the links: the dialog shows the address and offers copy, update and stop
+    l.send(Msg::Shares(vec![share_info("tok123", "c1", "t")]));
+    let link = find(&l.r, "a", ("id", "share-link"));
+    assert_eq!(
+        l.r.attr(link, "href").as_deref(),
+        Some("/sage/ui/shared/tok123")
+    );
+    let copy = find(&l.r, "button", ("id", "share-copy"));
+    assert_eq!(
+        l.r.attr(copy, "data-copy-path").as_deref(),
+        Some("/sage/ui/shared/tok123")
+    );
+    assert!(l.text().contains("2026-12-06"), "{}", l.text());
+    l.forget();
+    l.click("button", "share-update");
+    l.click("button", "share-stop");
+    assert_eq!(
+        l.asked(),
+        vec![Request::Share("c1".into()), Request::Unshare("c1".into())]
+    );
+    l.send(Msg::Shares(Vec::new()));
+    assert!(present(&l.r, "share-create"));
+}
+
+#[quench_test::test]
+fn links_are_listed_and_stopped_one_by_one_or_in_bulk() {
+    let l = fresh();
+    l.forget();
+    l.click("button", "links-open");
+    assert!(l.asked().contains(&Request::Shares));
+    assert!(present(&l.r, "links-empty"));
+    l.send(Msg::Shares(vec![
+        share_info("aaa", "c1", "First"),
+        share_info("bbb", "c2", "Second"),
+        share_info("ccc", "c3", "Third"),
+    ]));
+    assert!(l.text().contains("Second"), "{}", l.text());
+    // nothing ticked: the bulk button does nothing yet
+    assert!(
+        l.r.attr(find(&l.r, "button", ("id", "links-stop")), "disabled")
+            .is_some()
+    );
+    let picks = with_class(&l.r, "sg-pick");
+    assert_eq!(picks.len(), 3);
+    l.r.fire(picks[0], &Event::Click);
+    l.r.fire(picks[2], &Event::Click);
+    l.forget();
+    l.click("button", "links-stop");
+    assert_eq!(
+        l.asked(),
+        vec![Request::UnshareMany(vec!["aaa".into(), "ccc".into()])]
+    );
+    // select all ticks everything, and again clears it
+    l.click("button", "select-all");
+    l.forget();
+    l.click("button", "links-stop");
+    assert_eq!(
+        l.asked(),
+        vec![Request::UnshareMany(vec![
+            "aaa".into(),
+            "bbb".into(),
+            "ccc".into()
+        ])]
+    );
+    // a link stopped by the host leaves the list and the ticks
+    l.send(Msg::Shares(vec![share_info("bbb", "c2", "Second")]));
+    assert_eq!(with_class(&l.r, "sg-pick").len(), 1);
+}
+
+#[quench_test::test]
+fn memory_is_shown_switched_added_and_forgotten() {
+    let l = fresh();
+    l.forget();
+    l.click("button", "memory-open");
+    assert!(l.asked().contains(&Request::Memory));
+    assert!(l.text().contains("Loading"), "{}", l.text());
+    let item = |id: &str, text: &str| sage_core::MemoryItem {
+        id: id.into(),
+        text: text.into(),
+        created_at: "2026-12-06T10:00:00Z".into(),
+    };
+    l.send(Msg::Memory(sage_core::MemoryView {
+        enabled: true,
+        items: vec![
+            item("m1", "The user writes Rust."),
+            item("m2", "The user keeps bees."),
+        ],
+    }));
+    assert!(l.text().contains("The user keeps bees."), "{}", l.text());
+    l.forget();
+    l.click("input", "memory-switch");
+    assert_eq!(l.asked(), vec![Request::SwitchMemory(false)]);
+    // adding: the text goes to the host, an empty one does not
+    l.forget();
+    l.submit("memory-form");
+    assert_eq!(l.asked(), Vec::<Request>::new());
+    l.type_into("input", "memory-input", "  I live in Gdansk ");
+    l.submit("memory-form");
+    assert_eq!(
+        l.asked(),
+        vec![Request::AddMemory("  I live in Gdansk ".into())]
+    );
+    // forgetting one, the ticked ones, and all
+    l.forget();
+    l.r.fire(with_class(&l.r, "sg-icon-btn")[0], &Event::Click);
+    assert_eq!(l.asked(), vec![Request::ForgetMemories(vec!["m1".into()])]);
+    l.forget();
+    l.r.fire(with_class(&l.r, "sg-pick")[1], &Event::Click);
+    l.click("button", "memory-forget-selected");
+    l.click("button", "memory-forget-all");
+    assert_eq!(
+        l.asked(),
+        vec![
+            Request::ForgetMemories(vec!["m2".into()]),
+            Request::ForgetMemories(vec!["m1".into(), "m2".into()]),
+        ]
+    );
+    // the host's answer replaces the list and clears the box
+    l.send(Msg::Memory(sage_core::MemoryView {
+        enabled: false,
+        items: Vec::new(),
+    }));
+    assert!(present(&l.r, "memory-empty"));
+}
+
+#[quench_test::test]
+fn chats_are_chosen_and_deleted_in_bulk_after_a_confirmation() {
+    let l = fresh();
+    l.click("button", "select-chats");
+    assert!(present(&l.r, "selection-toolbar"));
+    // rows get a checkbox instead of a menu; nothing ticked, nothing to delete
+    let picks = with_class(&l.r, "sg-pick");
+    assert!(picks.len() >= 3, "{}", picks.len());
+    assert!(
+        l.r.attr(find(&l.r, "button", ("id", "delete-selected")), "disabled")
+            .is_some()
+    );
+    l.r.fire(picks[0], &Event::Click);
+    l.click("button", "delete-selected");
+    assert!(present(&l.r, "delete-many-text"));
+    assert!(l.text().contains("Delete 1 chats?"), "{}", l.text());
+    // cancelling deletes nothing
+    l.forget();
+    l.click("button", "dialog-cancel");
+    assert_eq!(l.asked(), Vec::<Request>::new());
+    // select all, delete: one request with every chat
+    l.click("button", "select-all");
+    l.click("button", "delete-selected");
+    l.click("button", "dialog-confirm");
+    let asked = l.asked();
+    let Some(Request::DeleteConversations(ids)) = asked.last() else {
+        panic!("{asked:?}");
+    };
+    assert!(ids.len() >= 3 && ids.contains(&"c1".to_string()), "{ids:?}");
+    // leaving selection mode shows the menus again
+    assert!(!present(&l.r, "selection-toolbar"));
+}

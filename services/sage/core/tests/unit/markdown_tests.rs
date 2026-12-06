@@ -225,3 +225,337 @@ fn plain_text_drops_the_marks() {
         "a b c d"
     );
 }
+
+fn kinds(lang: &str, code: &str) -> Vec<(sage_core::highlight::Kind, String)> {
+    sage_core::highlight::highlight(lang, code)
+        .into_iter()
+        .map(|t| (t.kind, t.text))
+        .collect()
+}
+
+#[quench_test::test]
+fn code_is_split_into_keywords_strings_comments_and_numbers() {
+    use sage_core::highlight::Kind::{Comment, Function, Keyword, Number, Plain, String, Type};
+    let got = kinds(
+        "rust",
+        "fn main() { let x = 42; // go\n    Vec::new(\"a\\\"b\") }",
+    );
+    let find = |text: &str| got.iter().find(|(_, t)| t.contains(text)).map(|(k, _)| *k);
+    assert_eq!(find("fn"), Some(Keyword));
+    assert_eq!(find("main"), Some(Function));
+    assert_eq!(find("let"), Some(Keyword));
+    assert_eq!(find("42"), Some(Number));
+    assert_eq!(find("// go"), Some(Comment));
+    assert_eq!(find("Vec"), Some(Type));
+    assert_eq!(
+        find("\"a\\\"b\""),
+        Some(String),
+        "an escaped quote does not end the string"
+    );
+    assert_eq!(find("="), Some(Plain));
+}
+
+#[quench_test::test]
+fn highlighting_never_loses_or_reorders_the_code() {
+    for (lang, code) in [
+        (
+            "python",
+            "def f(x):\n    \"\"\"doc\n    more\"\"\"\n    return x  # done\n",
+        ),
+        ("javascript", "const s = `a\nb ${c}`; /* open"),
+        ("sql", "SELECT name FROM t WHERE id = 'unterminated"),
+        ("bash", "echo \"héllo wörld\" # ✓ ok"),
+        ("json", "{\"a\": [1, 2.5e3, null]}"),
+        ("html", "<p class=\"x\"><!-- c --></p>"),
+        ("klingon", "qapla'!"),
+        ("rust", ""),
+        ("rust", "\"open string"),
+    ] {
+        let joined: String = sage_core::highlight::highlight(lang, code)
+            .into_iter()
+            .map(|t| t.text)
+            .collect();
+        assert_eq!(joined, code, "{lang}");
+    }
+}
+
+#[quench_test::test]
+fn a_language_is_matched_by_any_of_its_names_and_an_unknown_one_stays_plain() {
+    use sage_core::highlight::Kind;
+    assert_eq!(kinds("RS", "fn")[0].0, Kind::Keyword);
+    assert_eq!(kinds("py", "def")[0].0, Kind::Keyword);
+    assert_eq!(
+        kinds("SQL", "select")[0].0,
+        Kind::Keyword,
+        "SQL keywords ignore case"
+    );
+    assert_eq!(
+        kinds("code", "fn main"),
+        vec![(Kind::Plain, "fn main".to_string())]
+    );
+    assert_eq!(kinds("python", "\"\"\"a\nb\"\"\"")[0].0, Kind::String);
+}
+
+#[quench_test::test]
+fn citations_are_read_but_links_and_other_brackets_are_not() {
+    use sage_core::markdown::{Inline, inline};
+    assert_eq!(
+        inline("a [1] b [2, 3]."),
+        vec![
+            Inline::Text("a ".into()),
+            Inline::Cite(vec![1]),
+            Inline::Text(" b ".into()),
+            Inline::Cite(vec![2, 3]),
+            Inline::Text(".".into()),
+        ]
+    );
+    // a link whose text is a number, a bracket of words, an open or a huge number stay as they were
+    assert!(matches!(
+        inline("[1](https://x.example)")[0],
+        Inline::Link { .. }
+    ));
+    assert_eq!(
+        inline("[note] [1, a] [12345] [1"),
+        vec![Inline::Text("[note] [1, a] [12345] [1".into())]
+    );
+    assert_eq!(
+        sage_core::markdown::plain_text(&inline("x [1,2]")),
+        "x [1, 2]"
+    );
+}
+
+#[quench_test::test]
+fn a_web_source_knows_its_number_and_page() {
+    use sage_core::Source;
+    let web = Source {
+        file_name: "[12] example.com".into(),
+        chunk_index: None,
+        detail: Some("https://example.com/a".into()),
+        similarity: None,
+    };
+    assert_eq!(web.number(), Some(12));
+    assert_eq!(web.url(), Some("https://example.com/a"));
+    let file = Source {
+        file_name: "notes.txt".into(),
+        chunk_index: Some(1),
+        detail: Some("not a page".into()),
+        similarity: Some(0.5),
+    };
+    assert_eq!((file.number(), file.url()), (None, None));
+}
+
+fn export_labels() -> sage_core::export::Labels {
+    sage_core::export::Labels {
+        you: "You".into(),
+        sage: "Sage".into(),
+        sources: "Sources".into(),
+        attached: "Attached".into(),
+        exported: "Exported".into(),
+    }
+}
+
+fn export_node(role: &str, content: &str) -> sage_core::MessageNode {
+    sage_core::MessageNode {
+        id: "m".into(),
+        parent_id: None,
+        role: role.into(),
+        content: content.into(),
+        created_at: "2026-12-06T10:00:00Z".into(),
+        siblings: vec!["m".into()],
+        sources: Vec::new(),
+        attachments: Vec::new(),
+    }
+}
+
+#[quench_test::test]
+fn a_conversation_exports_as_markdown_with_its_sources() {
+    let mut answer = export_node(
+        "assistant",
+        "# Heading\n\nThe tower is **330 m** [1], see `a|b`.\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | x |\n\n```rust\nfn main() {}\n```",
+    );
+    answer.sources = vec![
+        sage_core::Source {
+            file_name: "[1] example.com".into(),
+            chunk_index: None,
+            detail: Some("https://example.com/a".into()),
+            similarity: None,
+        },
+        sage_core::Source {
+            file_name: "notes.txt".into(),
+            chunk_index: Some(3),
+            detail: None,
+            similarity: Some(0.8),
+        },
+    ];
+    let mut question = export_node("user", "How *tall*?");
+    question.attachments = vec![sage_core::FileInfo {
+        id: "f".into(),
+        file_name: "photo.png".into(),
+        mime_type: "image/png".into(),
+        file_size: 1,
+        conversation_id: None,
+        project_id: None,
+        message_id: None,
+        status: "ready".into(),
+        error_message: None,
+    }];
+    let md = sage_core::export::markdown(
+        "Eiffel",
+        "2026-12-06",
+        &[question, answer],
+        &export_labels(),
+    );
+    assert!(
+        md.starts_with("# Eiffel\n\n*Exported 2026-12-06*\n\n## You\n\nHow *tall*?"),
+        "{md}"
+    );
+    assert!(md.contains("*Attached: photo.png*"), "{md}");
+    assert!(
+        md.contains("## Sage\n\n### Heading"),
+        "headings sit under the message's: {md}"
+    );
+    assert!(
+        md.contains("**330 m** [\\[1\\]](https://example.com/a)"),
+        "{md}"
+    );
+    assert!(md.contains("- one\n- two"), "{md}");
+    assert!(md.contains("| a | b |\n| --- | --- |\n| 1 | x |"), "{md}");
+    assert!(md.contains("```rust\nfn main() {}\n```"), "{md}");
+    assert!(
+        md.contains("**Sources**\n\n1. [example.com](https://example.com/a)\n- notes.txt (#3)"),
+        "{md}"
+    );
+    assert!(md.ends_with('\n'));
+}
+
+#[quench_test::test]
+fn exported_text_escapes_what_would_become_markup() {
+    let md = sage_core::export::markdown(
+        "",
+        "2026-12-06",
+        &[export_node("assistant", "Use `x` here, and 2 * 3 = 6.")],
+        &export_labels(),
+    );
+    assert!(md.starts_with("# Sage\n"), "{md}");
+    assert!(md.contains("Use `x` here, and 2 \\* 3 = 6."), "{md}");
+}
+
+#[quench_test::test]
+fn files_are_named_after_the_chat_and_the_day() {
+    use sage_core::export::file_name;
+    assert_eq!(
+        file_name("Dysk SSD: 2 TB?", "2026-12-06", "md"),
+        "Dysk-SSD-2-TB-2026-12-06.md"
+    );
+    assert_eq!(
+        file_name("  ", "2026-12-06", "md"),
+        "sage-chat-2026-12-06.md"
+    );
+    assert_eq!(
+        file_name("../../etc/passwd", "2026-12-06", "md"),
+        "etc-passwd-2026-12-06.md"
+    );
+    assert_eq!(sage_core::date_of(1_796_558_400_000), "2026-12-06");
+    assert_eq!(sage_core::date_of(0), "1970-01-01");
+    assert_eq!(sage_core::date_of(951_782_400_000), "2000-02-29");
+}
+
+#[quench_test::test]
+fn pages_drawings_documents_and_long_code_are_artifacts_but_snippets_are_not() {
+    use sage_core::artifact::{Kind, in_text, kind_of, versions};
+    assert_eq!(kind_of("html", "<p>"), Some(Kind::Html));
+    assert_eq!(kind_of("SVG", "<svg/>"), Some(Kind::Svg));
+    assert_eq!(kind_of("md", "# x"), Some(Kind::Markdown));
+    assert_eq!(kind_of("rust", "fn main() {}"), None);
+    assert_eq!(
+        kind_of("rust", &"let x = 1;\n".repeat(12)),
+        Some(Kind::Code)
+    );
+    assert_eq!(
+        kind_of("code", &"x\n".repeat(50)),
+        None,
+        "an unnamed block is not worth a panel"
+    );
+    assert!(Kind::Html.has_preview() && !Kind::Code.has_preview());
+
+    let two = in_text(
+        "a\n\n```html\n<p>1</p>\n```\n\ntext\n\n```python\nprint(1)\n```\n\n```html\n<p>2</p>\n```",
+    );
+    assert_eq!(two.len(), 2);
+    assert_eq!(
+        (two[0].lang.as_str(), two[0].code.as_str()),
+        ("html", "<p>1</p>")
+    );
+
+    let msgs = [
+        export_node("user", "make a page ```html\nnot mine\n```"),
+        export_node("assistant", "```html\n<p>1</p>\n```"),
+        export_node("assistant", "better:\n\n```html\n<p>2</p>\n```"),
+    ];
+    assert_eq!(
+        versions(&msgs, "HTML"),
+        vec!["<p>1</p>".to_string(), "<p>2</p>".to_string()]
+    );
+}
+
+#[quench_test::test]
+fn a_drawing_runs_on_a_plain_page_and_files_are_named_by_kind() {
+    use sage_core::artifact::{Kind, file_name, page_of};
+    assert!(page_of(Kind::Svg, "<svg></svg>").ends_with("<svg></svg>"));
+    assert!(page_of(Kind::Svg, "<svg></svg>").starts_with("<!doctype html>"));
+    assert_eq!(page_of(Kind::Html, "<p>x</p>"), "<p>x</p>");
+    assert_eq!(file_name("html", Kind::Html), "artifact.html");
+    assert_eq!(file_name("Rust", Kind::Code), "artifact.rs");
+    assert_eq!(file_name("zig", Kind::Code), "artifact.txt");
+}
+
+#[quench_test::test]
+fn a_shared_page_has_the_messages_as_safe_script_free_html() {
+    use sage_core::html::{escape, page};
+    use sage_core::{SharedChat, SharedMessage};
+    assert_eq!(
+        escape("<a href=\"x\">&'"),
+        "&lt;a href=&quot;x&quot;&gt;&amp;&#39;"
+    );
+    let chat = SharedChat {
+        title: "<b>Title</b>".into(),
+        shared_at: "2026-12-06T10:00:00Z".into(),
+        messages: vec![
+            SharedMessage {
+                role: "user".into(),
+                content: "hi <img src=x onerror=alert(1)>".into(),
+            },
+            SharedMessage {
+                role: "assistant".into(),
+                content: "# Head\n\n**bold** `code` [1]\n\n- a\n- b\n\n```rust\nlet x = \"<script>\";\n```\n\n[bad](javascript:alert(1)) [ok](https://example.com)\n\n| a | b |\n|---|---|\n| 1 | 2 |".into(),
+            },
+        ],
+    };
+    let html = page(&chat, ["You", "Sage", "footer", "Shared on"]);
+    assert!(
+        html.contains("<title>&lt;b&gt;Title&lt;/b&gt;</title>"),
+        "{html}"
+    );
+    assert!(html.contains("Shared on 2026-12-06"));
+    for needle in [
+        "<h1>Head</h1>",
+        "<strong>bold</strong>",
+        "<code>code</code>",
+        "<li>a</li>",
+        "<th>a</th>",
+        "<td>2</td>",
+        "<figcaption>rust</figcaption>",
+        "href=\"https://example.com\"",
+        "rel=\"noopener noreferrer nofollow\"",
+        "&lt;script&gt;",
+        "&lt;img src=x onerror=alert(1)&gt;",
+    ] {
+        assert!(html.contains(needle), "{needle}: {html}");
+    }
+    // no live tag from the content, no script, no javascript: address
+    assert!(
+        !html.contains("<img") && !html.contains("<script") && !html.contains("javascript:"),
+        "{html}"
+    );
+    assert!(html.contains("noindex"));
+}

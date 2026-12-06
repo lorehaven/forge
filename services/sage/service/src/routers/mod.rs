@@ -7,7 +7,9 @@ use std::sync::Arc;
 pub mod chat;
 pub mod conversations;
 pub mod files;
+pub mod memories;
 pub mod models;
+pub mod sharing;
 pub mod turns;
 pub mod ui;
 
@@ -25,6 +27,8 @@ pub fn wrap_auth(
         "/api/v1/models",
         "/api/v1/conversation-id",
         "/api/v1/conversations",
+        "/api/v1/shares",
+        "/api/v1/memories",
         "/api/v1/projects",
         "/api/v1/turns",
         "/api/v1/messages",
@@ -51,7 +55,9 @@ pub fn register_routes() {
     chat::register_routes();
     conversations::register_routes();
     files::register_routes();
+    memories::register_routes();
     models::register_routes();
+    sharing::register_routes();
     turns::register_routes();
     ui::register_routes();
 }

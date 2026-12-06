@@ -4,15 +4,17 @@
 //! (delete, switch to another answer, edit a message, a new project).
 
 use crate::clients::vllm::ChatMessage;
-use crate::domain::models::{Conversation, Message, Project};
+use crate::domain::models::{Conversation, Message, Project, UserSettings};
 use crate::routers::files::Username;
 use crate::routers::turns::owned_conversation;
 use quench_core::uuid::Uuid;
 use quench_db::prelude::{Crud, Db};
-use quench_http::prelude::{Inject, Json, Path, Response, delete, get, http::StatusCode, post};
+use quench_http::prelude::{
+    Inject, Json, Path, Query, Response, delete, get, http::StatusCode, post,
+};
 use sage_core::{
-    ConversationItem, ConversationView, EditBody, FileInfo, MessageNode, NewProject, Source,
-    SwitchBody,
+    ConversationItem, ConversationView, EditBody, FileInfo, Ids, Instructions, MessageNode,
+    NewProject, Removed, RenameBody, Source, SwitchBody,
 };
 
 fn json<T: quench_serde::Serialize>(status: StatusCode, value: &T) -> Response {
@@ -433,10 +435,178 @@ pub async fn delete_conversation(
         }
         Err(response) => return response,
     }
+    crate::routers::sharing::drop_for_conversations(&db, std::slice::from_ref(&id)).await;
     match db.repository::<Conversation>().delete(&id).await {
         Ok(()) => Response::new(StatusCode::NO_CONTENT),
         Err(err) => internal(err),
     }
+}
+
+/// Deletes several conversations at once, with their links. Only the person's own are touched; the answer says how many went.
+#[post("/api/v1/conversations-delete")]
+pub async fn delete_conversations(
+    username: Username,
+    Json(body): Json<Ids>,
+    Inject(db): Inject<Db>,
+) -> Response {
+    let username = match username.or_401() {
+        Ok(username) => username,
+        Err(response) => return response,
+    };
+    let repo = db.repository::<Conversation>();
+    let mine: Vec<String> = match repo.list().await {
+        Ok(list) => list
+            .into_iter()
+            .filter(|c| c.owner == username && body.ids.contains(&c.id))
+            .map(|c| c.id)
+            .collect(),
+        Err(err) => return internal(err),
+    };
+    crate::routers::sharing::drop_for_conversations(&db, &mine).await;
+    let mut removed = 0;
+    for id in &mine {
+        if repo.delete(id).await.is_ok() {
+            removed += 1;
+        }
+    }
+    json(StatusCode::OK, &Removed { removed })
+}
+
+/// Renames a conversation. A blank title is refused; a long one is cut.
+#[post("/api/v1/conversations/{id}/rename")]
+pub async fn rename_conversation(
+    username: Username,
+    Path(id): Path<String>,
+    Json(body): Json<RenameBody>,
+    Inject(db): Inject<Db>,
+) -> Response {
+    let username = match username.or_401() {
+        Ok(username) => username,
+        Err(response) => return response,
+    };
+    let mut conversation = match owned_conversation(&db, &id, &username).await {
+        Ok(Some(conversation)) => conversation,
+        Ok(None) => {
+            return Response::text(StatusCode::NOT_FOUND, "api_error_conversation_not_found");
+        }
+        Err(response) => return response,
+    };
+    let Some(title) = crate::titles::clean_title(&body.title) else {
+        return Response::text(StatusCode::BAD_REQUEST, "api_error_empty_title");
+    };
+    conversation.title = title;
+    match db.repository::<Conversation>().update(&conversation).await {
+        Ok(_) => json(
+            StatusCode::OK,
+            &ConversationItem {
+                id: conversation.id,
+                title: conversation.title,
+                project_id: conversation.project_id,
+                updated_at: conversation.updated_at,
+            },
+        ),
+        Err(err) => internal(err),
+    }
+}
+
+#[derive(Debug, quench_serde::Deserialize)]
+pub struct SearchQuery {
+    pub q: Option<String>,
+}
+
+/// How many conversations a search lists.
+const SEARCH_LIMIT: usize = 50;
+
+/// `%`, `_` and `\` of a search text, escaped for `ILIKE ... ESCAPE '\'`.
+fn like_pattern(text: &str) -> String {
+    let mut out = String::from("%");
+    for c in text.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('%');
+    out
+}
+
+/// The ids of the conversations of `username` with a message containing `needle` (case ignored).
+async fn conversations_with_text(db: &Db, username: &str, needle: &str) -> Vec<String> {
+    if let Db::Postgres(pg_db) = db {
+        let schema = quench_core::env::get_or("DB_SCHEMA", "sage");
+        let sql = format!(
+            "SELECT DISTINCT m.conversation_id FROM {schema}.messages m \
+             JOIN {schema}.conversations c ON c.id = m.conversation_id \
+             WHERE c.owner = $1 AND m.content ILIKE $2 ESCAPE '\\' LIMIT 500"
+        );
+        let pattern = like_pattern(needle);
+        return match crate::domain::rows::fetch_all_tuples::<(String,)>(
+            pg_db.pool(),
+            &sql,
+            &[
+                &username as &dyn quench_pg::ToSql,
+                &pattern as &dyn quench_pg::ToSql,
+            ],
+        )
+        .await
+        {
+            Ok(rows) => rows.into_iter().map(|(id,)| id).collect(),
+            Err(err) => {
+                quench_log::error!("Conversation search failed: {}", err);
+                Vec::new()
+            }
+        };
+    }
+    let needle = needle.to_lowercase();
+    db.repository::<Message>()
+        .list()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|m| m.content.to_lowercase().contains(&needle))
+        .map(|m| m.conversation_id)
+        .collect()
+}
+
+/// The person's conversations whose title or any message contains the text, newest first.
+#[get("/api/v1/search/conversations")]
+pub async fn search_conversations(
+    username: Username,
+    Query(query): Query<SearchQuery>,
+    Inject(db): Inject<Db>,
+) -> Response {
+    let username = match username.or_401() {
+        Ok(username) => username,
+        Err(response) => return response,
+    };
+    let needle = query.q.unwrap_or_default().trim().to_string();
+    if needle.chars().count() < 2 {
+        return json(StatusCode::OK, &Vec::<ConversationItem>::new());
+    }
+    let mut conversations = match db.repository::<Conversation>().list().await {
+        Ok(list) => list,
+        Err(err) => return internal(err),
+    };
+    conversations.retain(|c| c.owner == username);
+    let lower = needle.to_lowercase();
+    let by_text: std::collections::HashSet<String> =
+        conversations_with_text(&db, &username, &needle)
+            .await
+            .into_iter()
+            .collect();
+    conversations.retain(|c| c.title.to_lowercase().contains(&lower) || by_text.contains(&c.id));
+    conversations.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    let items: Vec<ConversationItem> = conversations
+        .into_iter()
+        .take(SEARCH_LIMIT)
+        .map(|c| ConversationItem {
+            id: c.id,
+            title: c.title,
+            project_id: c.project_id,
+            updated_at: c.updated_at,
+        })
+        .collect();
+    json(StatusCode::OK, &items)
 }
 
 /// Makes another alternative the conversation's current branch (and its newest continuation the tip).
@@ -544,6 +714,7 @@ pub async fn list_projects(username: Username, Inject(db): Inject<Db>) -> Respon
             id: p.id,
             name: p.name,
             updated_at: p.updated_at,
+            instructions: p.instructions,
         })
         .collect();
     json(StatusCode::OK, &items)
@@ -570,6 +741,7 @@ pub async fn create_project(
         owner: username,
         created_at: now.clone(),
         updated_at: now,
+        instructions: String::new(),
     };
     if let Err(err) = db.repository::<Project>().create(&project).await {
         return internal(err);
@@ -580,6 +752,95 @@ pub async fn create_project(
             id: project.id,
             name: project.name,
             updated_at: project.updated_at,
+            instructions: project.instructions,
+        },
+    )
+}
+
+/// What the person told Sage to follow in all their chats.
+#[get("/api/v1/settings")]
+pub async fn get_settings(username: Username, Inject(db): Inject<Db>) -> Response {
+    let username = match username.or_401() {
+        Ok(username) => username,
+        Err(response) => return response,
+    };
+    match db.repository::<UserSettings>().read(&username).await {
+        Ok(settings) => json(
+            StatusCode::OK,
+            &Instructions {
+                instructions: settings.map(|s| s.instructions).unwrap_or_default(),
+            },
+        ),
+        Err(err) => internal(err),
+    }
+}
+
+/// Saves the instructions for all the person's chats (an empty text clears them). Answers with what was stored.
+#[post("/api/v1/settings/instructions")]
+pub async fn save_settings(
+    username: Username,
+    Json(body): Json<Instructions>,
+    Inject(db): Inject<Db>,
+) -> Response {
+    let username = match username.or_401() {
+        Ok(username) => username,
+        Err(response) => return response,
+    };
+    let instructions = crate::instructions::clean(&body.instructions);
+    let repo = db.repository::<UserSettings>();
+    let settings = UserSettings {
+        username: username.clone(),
+        instructions: instructions.clone(),
+        updated_at: quench_core::time::Time::now().to_rfc3339(),
+        // saving instructions leaves the memory switch as it was
+        memory_enabled: repo
+            .read(&username)
+            .await
+            .ok()
+            .flatten()
+            .is_none_or(|s| s.memory_enabled),
+    };
+    let stored = match repo.read(&username).await {
+        Ok(Some(_)) => repo.update(&settings).await.map(|_| ()),
+        Ok(None) => repo.create(&settings).await.map(|_| ()),
+        Err(err) => Err(err),
+    };
+    match stored {
+        Ok(()) => json(StatusCode::OK, &Instructions { instructions }),
+        Err(err) => internal(err),
+    }
+}
+
+/// Saves the instructions for the chats of one project. Answers with the project.
+#[post("/api/v1/projects/{id}/instructions")]
+pub async fn save_project_instructions(
+    username: Username,
+    Path(id): Path<String>,
+    Json(body): Json<Instructions>,
+    Inject(db): Inject<Db>,
+) -> Response {
+    let username = match username.or_401() {
+        Ok(username) => username,
+        Err(response) => return response,
+    };
+    let repo = db.repository::<Project>();
+    let mut project = match repo.read(&id).await {
+        Ok(Some(project)) if project.owner == username => project,
+        Ok(Some(_)) => return Response::new(StatusCode::FORBIDDEN),
+        Ok(None) => return Response::text(StatusCode::NOT_FOUND, "api_error_project_not_found"),
+        Err(err) => return internal(err),
+    };
+    project.instructions = crate::instructions::clean(&body.instructions);
+    if let Err(err) = repo.update(&project).await {
+        return internal(err);
+    }
+    json(
+        StatusCode::OK,
+        &sage_core::Project {
+            id: project.id,
+            name: project.name,
+            updated_at: project.updated_at,
+            instructions: project.instructions,
         },
     )
 }
@@ -588,8 +849,14 @@ pub fn register_routes() {
     let _ = list_conversations as fn(_, _) -> _;
     let _ = get_conversation as fn(_, _, _) -> _;
     let _ = delete_conversation as fn(_, _, _) -> _;
+    let _ = delete_conversations as fn(_, _, _) -> _;
+    let _ = rename_conversation as fn(_, _, _, _) -> _;
+    let _ = search_conversations as fn(_, _, _) -> _;
     let _ = switch_branch as fn(_, _, _, _) -> _;
     let _ = edit_message as fn(_, _, _, _) -> _;
     let _ = list_projects as fn(_, _) -> _;
     let _ = create_project as fn(_, _, _) -> _;
+    let _ = get_settings as fn(_, _) -> _;
+    let _ = save_settings as fn(_, _, _) -> _;
+    let _ = save_project_instructions as fn(_, _, _, _) -> _;
 }

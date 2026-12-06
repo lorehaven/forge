@@ -407,4 +407,157 @@ fn the_language_and_stopping_a_stream_are_the_browsers_business() {
     assert!(seen.borrow().is_empty());
 }
 
+#[quench_test::test]
+fn stopping_renaming_and_searching_call_the_service() {
+    let (c, seen, bodies) = client(|request| {
+        if request.path.contains("/rename") {
+            (
+                200,
+                r#"{"id":"c1","title":"New","project_id":null,"updated_at":"2026-12-06T10:00:00Z"}"#.into(),
+            )
+        } else if request.path.starts_with("/api/v1/search") {
+            (200, "[]".into())
+        } else {
+            (204, String::new())
+        }
+    });
+    // a stop is not answered: the turn's own stream says when it ended
+    assert_eq!(run(&c, Request::Stop("t1".into())), [] as [Msg; 0]);
+    let msgs = run(
+        &c,
+        Request::Rename {
+            id: "c1".into(),
+            title: "New".into(),
+        },
+    );
+    assert!(matches!(&msgs[..], [Msg::Renamed(i)] if i.title == "New"));
+    // the text is percent-encoded in the address
+    let msgs = run(&c, Request::Search("zażółć & more?".into()));
+    assert!(
+        matches!(&msgs[..], [Msg::Found { query, items }] if query == "zażółć & more?" && items.is_empty())
+    );
+    let seen = seen.borrow();
+    assert_eq!(seen[0], ("POST".into(), "/api/v1/turns/t1/stop".into()));
+    assert_eq!(
+        seen[1],
+        ("POST".into(), "/api/v1/conversations/c1/rename".into())
+    );
+    assert_eq!(
+        seen[2],
+        (
+            "GET".into(),
+            "/api/v1/search/conversations?q=za%C5%BC%C3%B3%C5%82%C4%87%20%26%20more%3F".into()
+        )
+    );
+    assert_eq!(bodies.borrow()[1].as_deref(), Some(r#"{"title":"New"}"#));
+}
+
+#[quench_test::test]
+fn instructions_are_read_and_saved_for_the_person_and_for_a_project() {
+    let (c, seen, bodies) = client(|request| {
+        if request.path.starts_with("/api/v1/projects/") {
+            (
+                200,
+                r#"{"id":"p1","name":"Atlas","updated_at":"x","instructions":"Metric."}"#.into(),
+            )
+        } else {
+            (200, r#"{"instructions":"Be brief."}"#.into())
+        }
+    });
+    let msgs = run(&c, Request::Settings);
+    assert!(matches!(&msgs[..], [Msg::Instructions(i)] if i.instructions == "Be brief."));
+    let msgs = run(
+        &c,
+        Request::SaveInstructions {
+            project_id: None,
+            text: "Be brief.".into(),
+        },
+    );
+    assert!(matches!(&msgs[..], [Msg::Instructions(_)]));
+    let msgs = run(
+        &c,
+        Request::SaveInstructions {
+            project_id: Some("p1".into()),
+            text: "Metric.".into(),
+        },
+    );
+    assert!(matches!(&msgs[..], [Msg::ProjectUpdated(p)] if p.instructions == "Metric."));
+    let seen = seen.borrow();
+    assert_eq!(seen[0], ("GET".into(), "/api/v1/settings".into()));
+    assert_eq!(
+        seen[1],
+        ("POST".into(), "/api/v1/settings/instructions".into())
+    );
+    assert_eq!(
+        seen[2],
+        ("POST".into(), "/api/v1/projects/p1/instructions".into())
+    );
+    assert_eq!(
+        bodies.borrow()[2].as_deref(),
+        Some(r#"{"instructions":"Metric."}"#)
+    );
+}
+
 quench_test::main!();
+
+#[quench_test::test]
+fn links_memory_and_bulk_deletes_call_the_service_and_read_the_result_back() {
+    let (c, seen, bodies) = client(|r| match (r.method, r.path.as_str()) {
+        ("POST", "/api/v1/conversations-delete") => (200, r#"{"removed":2}"#.into()),
+        ("GET", "/api/v1/conversations" | "/api/v1/shares") => (200, "[]".into()),
+        ("POST", "/api/v1/conversations/c1/share") => (
+            200,
+            format!(r#"{{"token":"t1","conversation_id":"c1","title":"x","created_at":"{T}"}}"#),
+        ),
+        ("DELETE", "/api/v1/conversations/c1/share") => (204, String::new()),
+        ("POST", "/api/v1/shares/delete" | "/api/v1/memories/delete") => {
+            (200, r#"{"removed":1}"#.into())
+        }
+        ("GET", "/api/v1/memories") => (200, r#"{"enabled":true,"items":[]}"#.into()),
+        ("POST", "/api/v1/memories") => (409, "api_error_memory_known".into()),
+        ("POST", "/api/v1/memories/switch") => (200, r#"{"enabled":false}"#.into()),
+        _ => (404, String::new()),
+    });
+    // bulk delete: every chat is reported gone, then the list is read again
+    let msgs = run(
+        &c,
+        Request::DeleteConversations(vec!["a".into(), "b".into()]),
+    );
+    assert_eq!(
+        msgs,
+        vec![
+            Msg::ConversationDeleted("a".into()),
+            Msg::ConversationDeleted("b".into()),
+            Msg::Conversations(Vec::new()),
+        ]
+    );
+    assert_eq!(bodies.borrow()[0].as_deref(), Some(r#"{"ids":["a","b"]}"#));
+    // sharing, stopping and bulk stopping all end by reading the links
+    for request in [
+        Request::Share("c1".into()),
+        Request::Unshare("c1".into()),
+        Request::UnshareMany(vec!["t1".into()]),
+        Request::Shares,
+    ] {
+        assert_eq!(run(&c, request), vec![Msg::Shares(Vec::new())]);
+    }
+    // memory: a duplicate (409) is not an error, and every change reads the list back
+    let view = Msg::Memory(sage_core::MemoryView {
+        enabled: true,
+        items: Vec::new(),
+    });
+    for request in [
+        Request::AddMemory("x".into()),
+        Request::ForgetMemories(vec!["m".into()]),
+        Request::SwitchMemory(false),
+        Request::Memory,
+    ] {
+        assert_eq!(run(&c, request), vec![view.clone()]);
+    }
+    let calls = seen.borrow();
+    assert!(calls.contains(&("POST".to_string(), "/api/v1/memories/switch".to_string())));
+    assert!(calls.contains(&(
+        "DELETE".to_string(),
+        "/api/v1/conversations/c1/share".to_string()
+    )));
+}

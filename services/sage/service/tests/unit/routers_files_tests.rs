@@ -157,6 +157,7 @@ async fn seed_project(db: &Db, id: &str, owner: &str) {
             owner: owner.to_string(),
             created_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
+            instructions: String::new(),
         })
         .await
         .unwrap();

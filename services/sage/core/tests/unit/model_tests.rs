@@ -86,3 +86,20 @@ fn models_read_back() {
         view
     );
 }
+
+#[quench_test::test]
+fn conversations_are_grouped_by_how_long_ago_they_were_used() {
+    use sage_core::{Age, age_of};
+    // 2026-12-06T12:00:00Z
+    let now = 1_796_558_400_000;
+    assert_eq!(age_of("2026-12-06T00:00:01Z", now), Age::Today);
+    assert_eq!(age_of("2026-12-05T23:59:59Z", now), Age::Yesterday);
+    assert_eq!(age_of("2026-12-04T10:00:00Z", now), Age::Week);
+    assert_eq!(age_of("2026-11-29T10:00:00Z", now), Age::Week);
+    assert_eq!(age_of("2026-11-28T10:00:00Z", now), Age::Month);
+    assert_eq!(age_of("2026-11-06T10:00:00Z", now), Age::Month);
+    assert_eq!(age_of("2026-11-05T10:00:00Z", now), Age::Older);
+    assert_eq!(age_of("2027-01-01T00:00:00Z", now), Age::Today);
+    assert_eq!(age_of("garbage", now), Age::Older);
+    assert!(Age::Today < Age::Older);
+}

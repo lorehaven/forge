@@ -127,11 +127,26 @@ fn sources(env: &Env, list: &[Source]) -> Option<Element> {
             .class("sg-sources-label")
             .text(env.t.t("ui_chat_sources")),
     );
-    for source in list {
-        let mut item = div()
-            .class("sg-source")
-            .child(span().text(source.file_name.clone()));
-        if let Some(detail) = &source.detail {
+    // Web sources in the order they are cited ([2] before [10]), then the files' excerpts as they came.
+    let mut ordered: Vec<&Source> = list.iter().collect();
+    ordered.sort_by_key(|s| s.number().unwrap_or(u32::MAX));
+    for source in ordered {
+        let url = source.url();
+        let mut item = div().class("sg-source");
+        item = if let Some(url) = url {
+            item.child(
+                a().class("sg-source-link")
+                    .attr("href", url.to_string())
+                    .attr("target", "_blank")
+                    .attr("rel", "noopener noreferrer")
+                    .attr("title", url.to_string())
+                    .text(source.file_name.clone()),
+            )
+        } else {
+            item.child(span().text(source.file_name.clone()))
+        };
+        if url.is_some() {
+        } else if let Some(detail) = &source.detail {
             item = item.child(span().class("sg-muted").text(format!(" · {detail}")));
         } else if let Some(index) = source.chunk_index {
             item = item.child(span().class("sg-muted").text(format!(
@@ -329,6 +344,7 @@ fn stored_message(
     } else {
         inner = inner.child(div().class("sg-content").children(render(
             env,
+            &node.sources,
             &node.id,
             node.content.trim(),
         )));
@@ -354,11 +370,12 @@ fn turn_messages(env: &Env, turn: &Turn) -> Vec<View> {
                 .child(
                     div()
                         .class("sg-inner")
-                        .child(
-                            div()
-                                .class("sg-content")
-                                .children(render(env, "turn-user", text)),
-                        )
+                        .child(div().class("sg-content").children(render(
+                            env,
+                            &[],
+                            "turn-user",
+                            text,
+                        )))
                         .child(attachments(env, files)),
                 )
                 .into_view(),
@@ -398,7 +415,7 @@ fn turn_messages(env: &Env, turn: &Turn) -> Vec<View> {
             div()
                 .class("sg-content")
                 .attr("id", "streaming")
-                .children(render(env, "turn-ai", &turn.answer)),
+                .children(render(env, &[], "turn-ai", &turn.answer)),
         );
         if let Some(status) = &turn.status {
             inner = inner.child(status_line(env, status));
@@ -660,13 +677,54 @@ fn composer(env: &Env, state: &State) -> View {
                 keys();
             }
         });
-    let send_button = button()
-        .attr("type", "submit")
-        .attr("id", "send")
-        .class("sg-send")
-        .attr("title", env.t.t("ui_chat_send_button"))
-        .attr_bool("disabled", no_model)
-        .child(span().class("sg-chev-up").attr("aria-hidden", "true"));
+    let send_button = {
+        let (env, no_model) = (env.clone(), no_model);
+        move || {
+            button()
+                .attr("type", "submit")
+                .attr("id", "send")
+                .class("sg-send")
+                .attr("title", env.t.t("ui_chat_send_button"))
+                .attr_bool("disabled", no_model.clone())
+                .child(span().class("sg-chev-up").attr("aria-hidden", "true"))
+        }
+    };
+
+    // While a turn runs the send button is a stop button: what is written stays, and the turn ends.
+    let send_or_stop = {
+        let (env, state) = (env.clone(), state.clone());
+        View::dynamic(move || {
+            let running = state.turn.with(|t| {
+                t.as_ref()
+                    .filter(|t| t.done.is_none() && t.error.is_none())
+                    .map(|t| (t.id.clone(), t.stopping))
+            });
+            let Some((id, stopping)) = running else {
+                return send_button().into_view();
+            };
+            let (ask, state) = (Rc::clone(&env.ask), state.clone());
+            button()
+                .attr("type", "button")
+                .attr("id", "stop")
+                .class("sg-send sg-stop")
+                .attr("title", env.t.t("ui_chat_stop"))
+                .attr_bool("disabled", {
+                    let started = id.is_some();
+                    move || stopping || !started
+                })
+                .on_click(move || {
+                    let Some(id) = id.clone() else { return };
+                    state.turn.update(|t| {
+                        if let Some(t) = t {
+                            t.stopping = true;
+                        }
+                    });
+                    ask(Request::Stop(id));
+                })
+                .child(span().class("sg-stop-sq").attr("aria-hidden", "true"))
+                .into_view()
+        })
+    };
 
     // The shell's script posts the chosen file and reports back through this input.
     let upload_result_input = {
@@ -772,7 +830,7 @@ fn composer(env: &Env, state: &State) -> View {
         .on_submit(send)
         .child(chips)
         .child(warning)
-        .child(div().class("sg-input-row").child(area).child(send_button))
+        .child(div().class("sg-input-row").child(area).child(send_or_stop))
         .child(
             div()
                 .class("sg-extras")
@@ -785,17 +843,127 @@ fn composer(env: &Env, state: &State) -> View {
         .into_view()
 }
 
-/// The chat screen.
+/// Saves the conversation as a markdown file.
+fn export_markdown(env: &Env, state: &State) {
+    let active = state.active.get_untracked();
+    let title = state
+        .convs
+        .with_untracked(|l| {
+            l.iter()
+                .find(|c| c.id == active.id)
+                .map(|c| c.title.clone())
+        })
+        .unwrap_or_default();
+    let date = sage_core::date_of((state.now_ms)());
+    let labels = sage_core::export::Labels {
+        you: env.t.t("ui_chat_user_label"),
+        sage: env.t.t("ui_chat_ai_label"),
+        sources: env.t.t("ui_chat_sources"),
+        attached: env.t.t("ui_export_attached"),
+        exported: env.t.t("ui_export_exported"),
+    };
+    let text = sage_core::export::markdown(&title, &date, &active.messages, &labels);
+    quench_ui::platform::download(
+        &sage_core::export::file_name(&title, &date, "md"),
+        "text/markdown;charset=utf-8",
+        text.as_bytes(),
+    );
+}
+
+/// The export menu (markdown file, PDF through the browser's print) and the title only a printed page shows.
+fn export_tools(env: &Env, state: &State) -> View {
+    let (env, state) = (env.clone(), state.clone());
+    View::dynamic(move || {
+        if state.active.with(|a| a.messages.is_empty()) {
+            return View::Empty;
+        }
+        let title = state
+            .convs
+            .with(|l| {
+                state
+                    .active
+                    .with_untracked(|a| l.iter().find(|c| c.id == a.id).map(|c| c.title.clone()))
+            })
+            .unwrap_or_default();
+        let markdown = {
+            let (env, state) = (env.clone(), state.clone());
+            move || export_markdown(&env, &state)
+        };
+        let share = {
+            let (env, state) = (env.clone(), state.clone());
+            move || {
+                let id = state.active.with_untracked(|a| a.id.clone());
+                super::manage::open_share(&env, &state, &id);
+            }
+        };
+        fragment(vec![
+            h1().class("sg-print-title").text(title).into_view(),
+            div()
+                .class("sg-tools")
+                .child(
+                    button()
+                        .attr("type", "button")
+                        .attr("id", "share-open")
+                        .class("sg-menu-trigger sg-export-trigger")
+                        .attr("title", env.t.t("ui_share_open"))
+                        .attr("aria-label", env.t.t("ui_share_open"))
+                        .on_click(share)
+                        .text("⇪"),
+                )
+                .child(
+                    element("details")
+                        .class("fui-dropdown sg-menu")
+                        .child(
+                            element("summary")
+                                .class("sg-menu-trigger sg-export-trigger")
+                                .attr("id", "export-menu")
+                                .attr("title", env.t.t("ui_export_menu"))
+                                .attr("aria-label", env.t.t("ui_export_menu"))
+                                .text("⤓"),
+                        )
+                        .child(
+                            div()
+                                .class("fui-dropdown-menu")
+                                .child(
+                                    button()
+                                        .attr("type", "button")
+                                        .attr("id", "export-markdown")
+                                        .class("fui-dropdown-item")
+                                        .on_click(markdown)
+                                        .text(env.t.t("ui_export_markdown")),
+                                )
+                                .child(
+                                    button()
+                                        .attr("type", "button")
+                                        .attr("id", "export-pdf")
+                                        .attr("data-print", "")
+                                        .class("fui-dropdown-item")
+                                        .text(env.t.t("ui_export_pdf")),
+                                ),
+                        ),
+                )
+                .into_view(),
+        ])
+    })
+}
+
+/// The chat screen: the conversation, and the canvas beside it while an artifact is open.
 pub fn chat(env: &Env, state: &State) -> View {
-    div()
+    let column = div()
         .class("sg-chat")
         .child(
             div()
                 .attr("id", "chat-history")
+                .attr("data-follow", "")
                 .class("sg-history")
                 .child(thread(env, state)),
         )
         .child(navigator(env, state))
-        .child(composer(env, state))
+        .child(export_tools(env, state))
+        .child(composer(env, state));
+    div()
+        .class("sg-split")
+        .child(column)
+        .child(super::canvas(env, state))
         .into_view()
 }

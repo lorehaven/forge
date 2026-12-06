@@ -7,6 +7,15 @@ pub struct Project {
     pub id: String,
     pub name: String,
     pub updated_at: String,
+    /// What the person wants Sage to follow in this project's chats.
+    #[serde(default)]
+    pub instructions: String,
+}
+
+/// The person's instructions: for all their chats (`/api/v1/settings`) or for one project.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Instructions {
+    pub instructions: String,
 }
 
 /// A conversation as the sidebar lists it. A blank `title` is a conversation made by attaching a file before the first message.
@@ -53,6 +62,27 @@ pub struct Source {
     pub chunk_index: Option<i32>,
     pub detail: Option<String>,
     pub similarity: Option<f64>,
+}
+
+impl Source {
+    /// The number a web source is cited by (`[2] example.com` is 2); none for a file's excerpt.
+    #[must_use]
+    pub fn number(&self) -> Option<u32> {
+        self.file_name
+            .strip_prefix('[')?
+            .split_once(']')?
+            .0
+            .parse()
+            .ok()
+    }
+
+    /// The page of a web source.
+    #[must_use]
+    pub fn url(&self) -> Option<&str> {
+        self.detail
+            .as_deref()
+            .filter(|d| d.starts_with("http://") || d.starts_with("https://"))
+    }
 }
 
 /// One message of the active branch, with what hangs off it.
@@ -175,6 +205,75 @@ pub struct EditBody {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SwitchBody {
     pub target_message_id: String,
+}
+
+/// A new title for a conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenameBody {
+    pub title: String,
+}
+
+/// A link to a snapshot of a conversation that anyone holding the link can read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShareInfo {
+    /// The secret in the link.
+    pub token: String,
+    pub conversation_id: String,
+    pub title: String,
+    pub created_at: String,
+}
+
+/// One thing Sage remembers about the person, for every chat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryItem {
+    pub id: String,
+    pub text: String,
+    pub created_at: String,
+}
+
+/// What Sage remembers, and whether it learns more.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryView {
+    pub enabled: bool,
+    pub items: Vec<MemoryItem>,
+}
+
+/// A thing to remember, written by the person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewMemory {
+    pub text: String,
+}
+
+/// Memory switched on or off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemorySwitch {
+    pub enabled: bool,
+}
+
+/// Several things to remove at once (chats, links or memories); an empty list removes nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ids {
+    pub ids: Vec<String>,
+}
+
+/// How many things a bulk removal removed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Removed {
+    pub removed: usize,
+}
+
+/// A shared conversation as the link shows it: the messages as they were when it was shared.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedChat {
+    pub title: String,
+    pub shared_at: String,
+    pub messages: Vec<SharedMessage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedMessage {
+    pub role: String,
+    pub content: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

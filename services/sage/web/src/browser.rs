@@ -153,6 +153,7 @@ pub fn app() -> View {
     } = sage(
         requests,
         Setup {
+            now_ms: env::wall_ms,
             login_url: format!("{base}/ui/login"),
             base,
             language,

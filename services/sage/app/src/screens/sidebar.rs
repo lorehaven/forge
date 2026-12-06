@@ -2,7 +2,10 @@
 
 use quench_ui::prelude::*;
 use quench_ui::router::link;
-use sage_core::{ConversationItem, FileInfo, human_bytes};
+use sage_core::{Age, ConversationItem, FileInfo, age_of, human_bytes};
+use std::rc::Rc;
+
+use crate::live::Request;
 
 use super::Env;
 use crate::live::{Dialog, State, conversation_url, new_chat_url, project_url};
@@ -34,6 +37,16 @@ fn conversation_row(
             }));
         }
     };
+    let rename = {
+        let (state, conv, name) = (state.clone(), conv.clone(), name.clone());
+        move || {
+            state.rename.set(&name);
+            state.dialog.set(Some(Dialog::RenameConversation {
+                id: conv.id.clone(),
+                title: name.clone(),
+            }));
+        }
+    };
     let mut classes = String::from("sg-item");
     if nested {
         classes.push_str(" sg-nested");
@@ -41,35 +54,53 @@ fn conversation_row(
     if is_active {
         classes.push_str(" sg-item-active");
     }
-    div()
+    let selecting = state.selecting.get();
+    let mut row = div()
         .class(classes)
-        .attr("id", format!("history-item-{}", conv.id))
-        .child(
-            link(&conversation_url(&env.base, conv))
-                .class("sg-item-link")
-                .attr("title", name.clone())
-                .text(name),
-        )
-        .child(
-            element("details")
-                .class("fui-dropdown sg-menu")
-                .child(
-                    element("summary")
-                        .class("sg-menu-trigger")
-                        .attr("title", env.t.t("ui_common_delete"))
-                        .attr("aria-label", env.t.t("ui_common_delete"))
-                        .text("⋮"),
-                )
-                .child(
-                    div().class("fui-dropdown-menu").child(
+        .attr("id", format!("history-item-{}", conv.id));
+    if selecting {
+        row = row.child(super::manage::pick_box(env, state, &conv.id));
+    }
+    row = row.child(
+        link(&conversation_url(&env.base, conv))
+            .class("sg-item-link")
+            .attr("title", name.clone())
+            .text(name),
+    );
+    if selecting {
+        return row;
+    }
+    row.child(
+        element("details")
+            .class("fui-dropdown sg-menu")
+            .child(
+                element("summary")
+                    .class("sg-menu-trigger")
+                    .attr("title", env.t.t("ui_sidebar_conversation_menu"))
+                    .attr("aria-label", env.t.t("ui_sidebar_conversation_menu"))
+                    .text("⋮"),
+            )
+            .child(
+                div()
+                    .class("fui-dropdown-menu")
+                    .child(
                         button()
                             .attr("type", "button")
+                            .attr("data-action", "rename")
+                            .class("fui-dropdown-item")
+                            .on_click(rename)
+                            .text(env.t.t("ui_common_rename")),
+                    )
+                    .child(
+                        button()
+                            .attr("type", "button")
+                            .attr("data-action", "delete")
                             .class("fui-dropdown-item sg-delete")
                             .on_click(open)
                             .text(env.t.t("ui_common_delete")),
                     ),
-                ),
-        )
+            ),
+    )
 }
 
 fn file_row(env: &Env, state: &State, file: &FileInfo) -> Element {
@@ -160,6 +191,117 @@ fn header(open: &Signal<bool>, id: &str, label: String, end: Option<Element>) ->
         .child(end)
 }
 
+/// The search box: what is typed is looked up after a short pause, so a request is not sent for every key.
+fn search_box(env: &Env, state: &State) -> Element {
+    {
+        let (state, ask) = (state.clone(), Rc::clone(&env.ask));
+        create_effect(move || {
+            let query = state.search.value().trim().to_string();
+            untrack(|| state.found.set(None));
+            if query.chars().count() < 2 {
+                return;
+            }
+            let (state, ask) = (state.clone(), Rc::clone(&ask));
+            let _ = quench_ui::platform::after(300, move || {
+                if state.search.value_untracked().trim() == query {
+                    ask(Request::Search(query));
+                }
+            });
+        });
+    }
+    div().class("sg-search").child(
+        state
+            .search
+            .input()
+            .attr("type", "search")
+            .class("sg-search-input")
+            .attr("maxlength", "100")
+            .attr("autocomplete", "off")
+            .attr("placeholder", env.t.t("ui_sidebar_search_placeholder"))
+            .attr("aria-label", env.t.t("ui_sidebar_search_placeholder")),
+    )
+}
+
+/// What a search lists: what the service found for the text, and meanwhile the titles that contain it.
+fn search_results(env: &Env, state: &State, query: &str, active: &str) -> Element {
+    let found = state.found.get();
+    let lower = query.to_lowercase();
+    let items: Vec<ConversationItem> = match found {
+        Some((for_query, items)) if for_query == query => items,
+        _ => state
+            .convs
+            .get()
+            .into_iter()
+            .filter(|c| c.title.to_lowercase().contains(&lower))
+            .collect(),
+    };
+    let mut list = div().attr("id", "search-results").class("sg-section-body");
+    if items.is_empty() {
+        list = list.child(
+            div()
+                .class("sg-empty-note")
+                .attr("id", "search-empty")
+                .text(env.t.t("ui_sidebar_search_none")),
+        );
+    }
+    for conv in &items {
+        list = list.child(conversation_row(env, state, conv, active, false));
+    }
+    list
+}
+
+/// The conversations that are in no project, under headings of how long ago they were used.
+/// While chats are being chosen: select all, and delete what is ticked.
+fn selection_toolbar(env: &Env, state: &State, convs: &[ConversationItem]) -> View {
+    let (env, state) = (env.clone(), state.clone());
+    let ids: Vec<String> = convs.iter().map(|c| c.id.clone()).collect();
+    View::dynamic(move || {
+        let picked: Vec<String> = state
+            .picked
+            .get()
+            .into_iter()
+            .filter(|p| ids.contains(p))
+            .collect();
+        let delete = {
+            let (state, chosen) = (state.clone(), picked.clone());
+            button()
+                .attr("type", "button")
+                .attr("id", "delete-selected")
+                .class("sg-btn sg-small sg-delete")
+                .attr_bool("disabled", {
+                    let none = picked.is_empty();
+                    move || none
+                })
+                .on_click(move || state.dialog.set(Some(Dialog::DeleteMany(chosen.clone()))))
+                .text(env.t.tr(
+                    "ui_chats_delete_selected",
+                    &[("count", picked.len().into())],
+                ))
+        };
+        div()
+            .attr("id", "selection-toolbar")
+            .class("sg-selection")
+            .child(super::manage::select_all(&env, &state, ids.clone()))
+            .child(delete)
+            .into_view()
+    })
+}
+
+fn history_by_age(env: &Env, state: &State, convs: &[ConversationItem], active: &str) -> Element {
+    let now = (state.now_ms)();
+    let mut list = div().attr("id", "history").class("sg-section-body");
+    let mut shown: Option<Age> = None;
+    for conv in convs.iter().filter(|c| c.project_id.is_none()) {
+        let age = age_of(&conv.updated_at, now);
+        if shown != Some(age) {
+            shown = Some(age);
+            list = list.child(div().class("sg-age").text(env.t.t(age.key())));
+        }
+        list = list.child(conversation_row(env, state, conv, active, false));
+    }
+    list
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "builds the whole sidebar (projects and conversations) as one view tree"
@@ -169,114 +311,212 @@ pub fn sidebar(env: &Env, state: &State) -> View {
     let history_open = create_signal(true);
     let files_open = create_signal(false);
     let (env, state) = (env.clone(), state.clone());
-    View::dynamic(move || {
-        // Reading the dialog here closes the menu that opened it.
-        let _ = state.dialog.get();
-        let active = state.active.get();
-        let projects = state.projects.get();
-        let convs = state.convs.get();
-        let files = state.project_files.get();
+    let top = {
+        let (env, state) = (env.clone(), state.clone());
+        View::dynamic(move || {
+            let active = state.active.get();
+            link(&new_chat_url(&env.base, active.project_id.as_deref()))
+                .attr("id", "new-chat")
+                .class("sg-new-chat")
+                .child(forge_shell::icon("plus"))
+                .child(span().text(env.t.t("ui_sidebar_new_chat")))
+                .into_view()
+        })
+    };
+    let search = search_box(&env, &state);
+    let lists = {
+        let (env, state) = (env.clone(), state.clone());
+        View::dynamic(move || {
+            // Reading the dialog here closes the menu that opened it.
+            let _ = state.dialog.get();
+            let active = state.active.get();
+            let projects = state.projects.get();
+            let convs = state.convs.get();
+            let files = state.project_files.get();
 
-        let new_chat = link(&new_chat_url(&env.base, active.project_id.as_deref()))
-            .attr("id", "new-chat")
-            .class("sg-new-chat")
-            .child(forge_shell::icon("plus"))
-            .child(span().text(env.t.t("ui_sidebar_new_chat")));
+            let query = state.search.value().trim().to_string();
+            if query.chars().count() >= 2 {
+                return search_results(&env, &state, &query, &active.id).into_view();
+            }
 
-        let new_project = {
-            let state = state.clone();
-            button()
-                .attr("type", "button")
-                .attr("id", "new-project")
-                .class("sg-btn sg-small")
-                .on_click(move || state.dialog.set(Some(Dialog::NewProject)))
-                .text(format!("+ {}", env.t.t("ui_sidebar_new")))
-        };
-
-        let mut project_list = div().attr("id", "projects").class("sg-section-body");
-        for project in &projects {
-            let is_open = active.project_id.as_deref() == Some(project.id.as_str());
-            project_list = project_list.child(
-                div()
-                    .class(if is_open {
-                        "sg-item sg-project sg-item-active"
-                    } else {
-                        "sg-item sg-project"
-                    })
-                    .attr("id", format!("project-{}", project.id))
-                    .child(
-                        link(&project_url(&env.base, project))
-                            .class("sg-item-link")
-                            .child(span().class("sg-glyph").text(if is_open {
-                                "▾"
-                            } else {
-                                "▸"
-                            }))
-                            .child(span().text(project.name.clone())),
-                    ),
-            );
-            if is_open {
-                let mut section = div().attr("id", "project-files").child(header(
-                    &files_open,
-                    "files-toggle",
-                    env.t.t("ui_sidebar_files"),
-                    Some(span().class("sg-count").text(files.len().to_string())),
-                ));
-                if files_open.get() {
-                    if files.is_empty() {
-                        section = section.child(
-                            div()
-                                .class("sg-empty-note")
-                                .attr("id", "files-empty")
-                                .text(env.t.t("ui_files_empty_project")),
-                        );
+            let new_project = {
+                let state = state.clone();
+                button()
+                    .attr("type", "button")
+                    .attr("id", "new-project")
+                    .class("sg-btn sg-small")
+                    .on_click(move || state.dialog.set(Some(Dialog::NewProject)))
+                    .text(format!("+ {}", env.t.t("ui_sidebar_new")))
+            };
+            let mut project_list = div().attr("id", "projects").class("sg-section-body");
+            for project in &projects {
+                let is_open = active.project_id.as_deref() == Some(project.id.as_str());
+                project_list = project_list.child(
+                    div()
+                        .class(if is_open {
+                            "sg-item sg-project sg-item-active"
+                        } else {
+                            "sg-item sg-project"
+                        })
+                        .attr("id", format!("project-{}", project.id))
+                        .child(
+                            link(&project_url(&env.base, project))
+                                .class("sg-item-link")
+                                .child(span().class("sg-glyph").text(if is_open {
+                                    "▾"
+                                } else {
+                                    "▸"
+                                }))
+                                .child(span().text(project.name.clone())),
+                        ),
+                );
+                if is_open {
+                    let project_instructions = {
+                        let (state, id) = (state.clone(), project.id.clone());
+                        let text = project.instructions.clone();
+                        button()
+                            .attr("type", "button")
+                            .attr("id", "project-instructions-open")
+                            .class("sg-btn sg-small sg-instructions-btn")
+                            .on_click(move || {
+                                state.instructions.set(&text);
+                                state.dialog.set(Some(Dialog::Instructions {
+                                    project_id: Some(id.clone()),
+                                }));
+                            })
+                            .text(env.t.t("ui_instructions_project_open"))
+                    };
+                    project_list = project_list.child(project_instructions);
+                    let mut section = div().attr("id", "project-files").child(header(
+                        &files_open,
+                        "files-toggle",
+                        env.t.t("ui_sidebar_files"),
+                        Some(span().class("sg-count").text(files.len().to_string())),
+                    ));
+                    if files_open.get() {
+                        if files.is_empty() {
+                            section = section.child(
+                                div()
+                                    .class("sg-empty-note")
+                                    .attr("id", "files-empty")
+                                    .text(env.t.t("ui_files_empty_project")),
+                            );
+                        }
+                        for file in &files {
+                            section = section.child(file_row(&env, &state, file));
+                        }
                     }
-                    for file in &files {
-                        section = section.child(file_row(&env, &state, file));
-                    }
+                    project_list = project_list.child(section);
                 }
-                project_list = project_list.child(section);
+                for conv in convs
+                    .iter()
+                    .filter(|c| c.project_id.as_deref() == Some(project.id.as_str()))
+                {
+                    project_list =
+                        project_list.child(conversation_row(&env, &state, conv, &active.id, true));
+                }
             }
-            for conv in convs
-                .iter()
-                .filter(|c| c.project_id.as_deref() == Some(project.id.as_str()))
-            {
-                project_list =
-                    project_list.child(conversation_row(&env, &state, conv, &active.id, true));
-            }
-        }
 
-        let mut history_list = div().attr("id", "history").class("sg-section-body");
-        for conv in convs.iter().filter(|c| c.project_id.is_none()) {
-            history_list =
-                history_list.child(conversation_row(&env, &state, conv, &active.id, false));
-        }
+            let history_list = history_by_age(&env, &state, &convs, &active.id);
+            let select_toggle = {
+                let (state, selecting) = (state.clone(), state.selecting.get());
+                button()
+                    .attr("type", "button")
+                    .attr("id", "select-chats")
+                    .class("sg-btn sg-small")
+                    .on_click(move || {
+                        state.picked.set(Vec::new());
+                        state.selecting.update(|s| *s = !*s);
+                    })
+                    .text(env.t.t(if selecting {
+                        "ui_select_done"
+                    } else {
+                        "ui_select_chats"
+                    }))
+            };
+            let toolbar = if state.selecting.get() {
+                selection_toolbar(&env, &state, &convs)
+            } else {
+                View::Empty
+            };
 
+            div()
+                .child(header(
+                    &projects_open,
+                    "projects-toggle",
+                    env.t.t("ui_sidebar_projects"),
+                    Some(new_project),
+                ))
+                .child(if projects_open.get() {
+                    project_list.into_view()
+                } else {
+                    View::Empty
+                })
+                .child(header(
+                    &history_open,
+                    "history-toggle",
+                    env.t.t("ui_sidebar_history"),
+                    Some(select_toggle),
+                ))
+                .child(toolbar)
+                .child(if history_open.get() {
+                    history_list.into_view()
+                } else {
+                    View::Empty
+                })
+                .into_view()
+        })
+    };
+    let mine = {
+        let (instructions_state, links_state, memory_state) = (state.clone(), state.clone(), state);
+        let (ask_links, ask_memory) = (Rc::clone(&env.ask), Rc::clone(&env.ask));
         div()
-            .class("sg-side")
-            .child(new_chat)
-            .child(header(
-                &projects_open,
-                "projects-toggle",
-                env.t.t("ui_sidebar_projects"),
-                Some(new_project),
-            ))
-            .child(if projects_open.get() {
-                project_list.into_view()
-            } else {
-                View::Empty
-            })
-            .child(header(
-                &history_open,
-                "history-toggle",
-                env.t.t("ui_sidebar_history"),
-                None,
-            ))
-            .child(if history_open.get() {
-                history_list.into_view()
-            } else {
-                View::Empty
-            })
-            .into_view()
-    })
+            .class("sg-side-foot")
+            .child(
+                button()
+                    .attr("type", "button")
+                    .attr("id", "instructions-open")
+                    .class("sg-btn sg-small sg-instructions-btn")
+                    .on_click(move || {
+                        instructions_state
+                            .instructions
+                            .set(&instructions_state.user_instructions.get_untracked());
+                        instructions_state
+                            .dialog
+                            .set(Some(Dialog::Instructions { project_id: None }));
+                    })
+                    .text(env.t.t("ui_instructions_open")),
+            )
+            .child(
+                button()
+                    .attr("type", "button")
+                    .attr("id", "memory-open")
+                    .class("sg-btn sg-small sg-instructions-btn")
+                    .on_click(move || {
+                        ask_memory(Request::Memory);
+                        memory_state.picked.set(Vec::new());
+                        memory_state.dialog.set(Some(Dialog::Memory));
+                    })
+                    .text(env.t.t("ui_memory_open")),
+            )
+            .child(
+                button()
+                    .attr("type", "button")
+                    .attr("id", "links-open")
+                    .class("sg-btn sg-small sg-instructions-btn")
+                    .on_click(move || {
+                        ask_links(Request::Shares);
+                        links_state.picked.set(Vec::new());
+                        links_state.dialog.set(Some(Dialog::Links));
+                    })
+                    .text(env.t.t("ui_links_open")),
+            )
+    };
+    div()
+        .class("sg-side")
+        .child(top)
+        .child(search)
+        .child(lists)
+        .child(mine)
+        .into_view()
 }

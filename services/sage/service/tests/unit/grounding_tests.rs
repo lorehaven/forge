@@ -878,6 +878,65 @@ fn language_mismatch_is_cautious() {
     );
 }
 
+#[quench_test::test]
+fn an_imperative_english_question_gets_its_polish_answer_repaired() {
+    let pl = "Na podstawie dostępnych źródeł nie mogę podać konkretnych modeli dysków SSD dostępnych w sklepie [2].";
+    assert_eq!(
+        language_mismatch(
+            "find me a good ssd drive on mediaexpert.pl. 2 tb, fast, reliable",
+            pl
+        ),
+        Some("en")
+    );
+}
+
+#[quench_test::test]
+fn a_named_site_is_searched_with_site() {
+    assert_eq!(
+        named_sites("find me an ssd on www.MediaExpert.pl and github.com/foo"),
+        vec!["mediaexpert.pl".to_string(), "github.com".to_string()]
+    );
+    let plan = Plan {
+        needs_search: true,
+        queries: vec![
+            "mediaexpert.pl ssd 2tb".to_string(),
+            "best ssd 2tb".to_string(),
+        ],
+    };
+    let out = add_site_queries(plan, "find an ssd on mediaexpert.pl", 2);
+    assert_eq!(
+        out.queries,
+        vec!["site:mediaexpert.pl ssd 2tb", "mediaexpert.pl ssd 2tb"]
+    );
+    // already restricted, or no search: untouched
+    let kept = Plan {
+        needs_search: true,
+        queries: vec!["site:mediaexpert.pl ssd".to_string()],
+    };
+    assert_eq!(
+        add_site_queries(kept.clone(), "ssd on mediaexpert.pl", 3),
+        kept
+    );
+    let none = Plan {
+        needs_search: false,
+        queries: vec![],
+    };
+    assert_eq!(
+        add_site_queries(none.clone(), "ssd on mediaexpert.pl", 3),
+        none
+    );
+}
+
+#[quench_test::test]
+fn a_question_about_the_previous_answer_needs_no_search() {
+    let plan = parse_plan(
+        r#"{"kind":"meta","queries":[]}"#,
+        "why is your answer in polish?",
+        3,
+    );
+    assert!(!plan.needs_search);
+}
+
 const TODAY: &str = "2026-11-14";
 
 fn bad(answer: &str, evidence: &str, question: &str) -> Vec<String> {

@@ -317,6 +317,9 @@ or file, whether its text is pasted, attached, or only named. Such requests neve
 search\n\
 - code: writing code that needs no outside facts\n\
 - math: pure arithmetic\n\
+- meta: a question about the assistant's own previous answer or behaviour (why it answered in \
+a language, why it found nothing, what it did, \"are you sure?\"). It is answered from the \
+conversation, not from the web\n\
 When unsure, choose factual.\n\n\
 Examples:\n\
 - \"Summarize the 2019 paper 'Deep Foo' by Dr Smith\" -> transform (summarizing a document)\n\
@@ -329,6 +332,9 @@ Examples:\n\
 - (after a question about a mountain) \"How high is it in metres?\" -> factual (a follow-up asking for a fact)\n\
 - \"What is 15% of 240?\" -> math\n\
 - \"What is the population of the capital of Australia?\" -> factual, queries: \"capital of Australia\", \"Canberra population\"\n\n\
+When the user names a website or shop (\"on mediaexpert.pl\", \"from github.com\"), write at least \
+one query as `site:<domain> <keywords>` so the results come from that site; keep the keywords \
+about the product or topic, not the site's name.\n\
 Queries: 1-3 short, self-contained keyword queries that resolve pronouns and references using \
 the conversation. When the question needs a fact that leads to another (the capital of the \
 country where X is; the author of Y, and when he was born), give each step its own query, naming what \
@@ -337,7 +343,7 @@ most likely to have good sources for the topic. Different queries should cover d
 angles, not repeat each other. For chitchat, transform, code and math return an empty list.";
 
 /// Message kinds that never need a web search.
-const NO_SEARCH_KINDS: &[&str] = &["chitchat", "transform", "code", "math"];
+const NO_SEARCH_KINDS: &[&str] = &["chitchat", "transform", "code", "math", "meta"];
 
 fn plan_schema(max_queries: usize) -> quench_serde::Value {
     quench_serde::json!({
@@ -345,7 +351,7 @@ fn plan_schema(max_queries: usize) -> quench_serde::Value {
         "properties": {
             "kind": {
                 "type": "string",
-                "enum": ["factual", "current", "technical", "chitchat", "transform", "code", "math"]
+                "enum": ["factual", "current", "technical", "chitchat", "transform", "code", "math", "meta"]
             },
             "queries": {
                 "type": "array",
@@ -431,7 +437,83 @@ async fn plan(
             fallback_plan(question)
         }
     };
-    anchor_followup(plan, history, question)
+    add_site_queries(
+        anchor_followup(plan, history, question),
+        question,
+        cfg.max_queries,
+    )
+}
+
+/// The domains a message names ("on mediaexpert.pl", "github.com/foo"), lowercased, without `www.`.
+#[must_use]
+pub fn named_sites(text: &str) -> Vec<String> {
+    let re = quench_regex::Regex::new(
+        r"(?i)\b(?:https?://)?(?:www\.)?((?:[a-z0-9-]+\.)+(?:com|pl|org|net|io|eu|de|uk|dev|app|co|info|tv|ai))\b",
+    )
+    .expect("valid regex");
+    let mut seen = Vec::new();
+    for caps in re.captures_iter(text) {
+        if let Some(m) = caps.get(1) {
+            let site = m.as_str().to_lowercase();
+            if !seen.contains(&site) {
+                seen.push(site);
+            }
+        }
+    }
+    seen
+}
+
+/// Makes sure a site the user named is searched with `site:`.
+///
+/// The planner is a small model and often drops it, and without it a shop's own pages never rank. The first query is repeated
+/// restricted to the site (replacing the last query when the plan is already full).
+#[must_use]
+pub fn add_site_queries(mut plan: Plan, question: &str, max_queries: usize) -> Plan {
+    if !plan.needs_search {
+        return plan;
+    }
+    for site in named_sites(question).into_iter().take(2) {
+        if plan
+            .queries
+            .iter()
+            .any(|q| q.to_lowercase().contains(&format!("site:{site}")))
+        {
+            continue;
+        }
+        let base = plan
+            .queries
+            .first()
+            .map_or_else(|| question.to_string(), Clone::clone)
+            .replace(&site, " ")
+            .replace(&format!("www.{site}"), " ");
+        let base = base.split_whitespace().collect::<Vec<_>>().join(" ");
+        let query = format!("site:{site} {base}");
+        if plan.queries.len() >= max_queries.max(1) {
+            plan.queries.pop();
+        }
+        plan.queries.insert(0, clip(query.trim(), 200));
+    }
+    plan
+}
+
+/// Moves the hits from a site the plan restricted to (`site:`) to the front, keeping the order
+/// otherwise, so the pages read are the shop's own.
+fn prefer_named_sites(hits: &mut [Hit], queries: &[String]) {
+    let sites: Vec<String> = queries
+        .iter()
+        .flat_map(|q| q.split_whitespace())
+        .filter_map(|w| w.strip_prefix("site:"))
+        .map(str::to_lowercase)
+        .collect();
+    if sites.is_empty() {
+        return;
+    }
+    hits.sort_by_key(|h| {
+        let d = domain_of(&h.url).to_lowercase();
+        !sites
+            .iter()
+            .any(|s| d == *s || d.ends_with(&format!(".{s}")))
+    });
 }
 
 /// Whether a message leans on the conversation for its subject: short, and either pointing back
@@ -595,7 +677,8 @@ async fn retrieve(
     let per_query = search_all(cfg, registry, provider_name, plan).await;
     let searched = started.elapsed();
 
-    let hits = merge_hits(&per_query, MAX_CANDIDATES);
+    let mut hits = merge_hits(&per_query, MAX_CANDIDATES);
+    prefer_named_sites(&mut hits, &plan.queries);
     if hits.is_empty() {
         return unavailable(today, "the search returned no usable results");
     }
@@ -1865,7 +1948,7 @@ pub fn detect_lang(text: &str) -> &'static str {
             .count()
     };
     let english = score(
-        r"(?i)\b(the|and|of|to|is|was|were|are|that|this|with|from|have|has|not|you|what|which|who|how|when|where|can|would|there|their|they|his|her|its|been|about|also)\b",
+        r"(?i)\b(the|and|of|to|is|was|were|are|that|this|with|from|have|has|not|you|what|which|who|how|when|where|can|would|there|their|they|his|her|its|been|about|also|an|me|my|at|it|find|show|give|tell|get|need|want|good|best|please)\b",
     );
     let candidates = [
         (
@@ -2065,7 +2148,7 @@ pub fn language_mismatch(question: &str, answer: &str) -> Option<&'static str> {
     }
     if q == "en" {
         let english = quench_regex::Regex::new(
-            r"(?i)\b(the|and|of|to|is|was|are|what|which|who|how|when|where|why|does|do|did|can|in|for)\b",
+            r"(?i)\b(the|and|of|to|is|was|are|what|which|who|how|when|where|why|does|do|did|can|in|for|an|me|my|at|it|find|show|give|tell|get|need|want|good|best|please|with|about)\b",
         )
         .expect("valid regex");
         let distinct: HashSet<String> = english

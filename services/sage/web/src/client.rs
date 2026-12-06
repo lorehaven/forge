@@ -8,8 +8,9 @@ use quench_serde::json;
 use quench_serde::{Deserialize, Serialize};
 use sage_app::{Msg, Request};
 use sage_core::{
-    ConversationItem, ConversationView, Created, EditBody, FileInfo, ModelsView, NewProject,
-    Project, RegenerateBody, Resumed, SwitchBody, TurnStarted,
+    ConversationItem, ConversationView, Created, EditBody, FileInfo, Ids, Instructions,
+    MemorySwitch, MemoryView, ModelsView, NewMemory, NewProject, Project, RegenerateBody, Removed,
+    RenameBody, Resumed, ShareInfo, SwitchBody, TurnStarted,
 };
 
 /// A request to send, under the service's prefix.
@@ -146,6 +147,22 @@ impl<T: Transport> Client<T> {
         Self::parse(&text)
     }
 
+    /// The person's links, as a message.
+    async fn shares(&self) -> Vec<Msg> {
+        match self.get::<Vec<ShareInfo>>("/api/v1/shares".into()).await {
+            Ok(list) => vec![Msg::Shares(list)],
+            Err(failure) => vec![failure.read()],
+        }
+    }
+
+    /// What Sage remembers, as a message.
+    async fn memory(&self) -> Vec<Msg> {
+        match self.get::<MemoryView>("/api/v1/memories".into()).await {
+            Ok(view) => vec![Msg::Memory(view)],
+            Err(failure) => vec![failure.read()],
+        }
+    }
+
     async fn conversation(&self, id: &str) -> Result<ConversationView, Failure> {
         self.get(format!("/api/v1/conversations/{id}")).await
     }
@@ -184,6 +201,13 @@ impl<T: Transport> Client<T> {
     pub async fn execute(&self, request: Request) -> Vec<Msg> {
         match request {
             Request::Language(_) | Request::StopStream => vec![],
+            // Nothing to report: the turn's own stream says when it ended.
+            Request::Stop(id) => {
+                let _ = self
+                    .call("POST", format!("/api/v1/turns/{id}/stop"), None)
+                    .await;
+                vec![]
+            }
             Request::Models => match self.get::<ModelsView>("/api/v1/models".into()).await {
                 Ok(view) => vec![Msg::Models(view)],
                 Err(failure) => vec![failure.read()],
@@ -302,6 +326,164 @@ impl<T: Transport> Client<T> {
                 {
                     Ok(_) | Err(Failure::NotFound) => vec![Msg::FileGone(id)],
                     Err(failure) => vec![failure.write()],
+                }
+            }
+            Request::Rename { id, title } => {
+                match self
+                    .send::<RenameBody, ConversationItem>(
+                        "POST",
+                        format!("/api/v1/conversations/{id}/rename"),
+                        &RenameBody { title },
+                    )
+                    .await
+                {
+                    Ok(item) => vec![Msg::Renamed(item)],
+                    Err(failure) => vec![failure.write()],
+                }
+            }
+            Request::DeleteConversations(ids) => {
+                match self
+                    .send::<Ids, Removed>(
+                        "POST",
+                        "/api/v1/conversations-delete".into(),
+                        &Ids { ids: ids.clone() },
+                    )
+                    .await
+                {
+                    Ok(_) => {
+                        let mut out: Vec<Msg> =
+                            ids.into_iter().map(Msg::ConversationDeleted).collect();
+                        if let Ok(list) = self
+                            .get::<Vec<ConversationItem>>("/api/v1/conversations".into())
+                            .await
+                        {
+                            out.push(Msg::Conversations(list));
+                        }
+                        out
+                    }
+                    Err(failure) => vec![failure.write()],
+                }
+            }
+            Request::Shares => self.shares().await,
+            Request::Share(id) => {
+                match self
+                    .send::<(), ShareInfo>("POST", format!("/api/v1/conversations/{id}/share"), &())
+                    .await
+                {
+                    Ok(_) => self.shares().await,
+                    Err(failure) => vec![failure.write()],
+                }
+            }
+            Request::Unshare(id) => {
+                match self
+                    .call("DELETE", format!("/api/v1/conversations/{id}/share"), None)
+                    .await
+                {
+                    Ok(_) | Err(Failure::NotFound) => self.shares().await,
+                    Err(failure) => vec![failure.write()],
+                }
+            }
+            Request::UnshareMany(tokens) => {
+                match self
+                    .send::<Ids, Removed>(
+                        "POST",
+                        "/api/v1/shares/delete".into(),
+                        &Ids { ids: tokens },
+                    )
+                    .await
+                {
+                    Ok(_) => self.shares().await,
+                    Err(failure) => vec![failure.write()],
+                }
+            }
+            Request::Memory => self.memory().await,
+            Request::AddMemory(text) => {
+                match self
+                    .call(
+                        "POST",
+                        "/api/v1/memories".into(),
+                        Some(json::to_string(&NewMemory { text })),
+                    )
+                    .await
+                {
+                    // 409: it was there already; the list is the same either way
+                    Ok(_) | Err(Failure::Other(409, _)) => self.memory().await,
+                    Err(failure) => vec![failure.write()],
+                }
+            }
+            Request::ForgetMemories(ids) => {
+                match self
+                    .send::<Ids, Removed>("POST", "/api/v1/memories/delete".into(), &Ids { ids })
+                    .await
+                {
+                    Ok(_) => self.memory().await,
+                    Err(failure) => vec![failure.write()],
+                }
+            }
+            Request::SwitchMemory(enabled) => {
+                match self
+                    .send::<MemorySwitch, MemorySwitch>(
+                        "POST",
+                        "/api/v1/memories/switch".into(),
+                        &MemorySwitch { enabled },
+                    )
+                    .await
+                {
+                    Ok(_) => self.memory().await,
+                    Err(failure) => vec![failure.write()],
+                }
+            }
+            Request::Search(query) => {
+                // Only the text goes in the address, percent-encoded.
+                let encoded: String = query
+                    .bytes()
+                    .map(|b| {
+                        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                            char::from(b).to_string()
+                        } else {
+                            format!("%{b:02X}")
+                        }
+                    })
+                    .collect();
+                match self
+                    .get::<Vec<ConversationItem>>(format!(
+                        "/api/v1/search/conversations?q={encoded}"
+                    ))
+                    .await
+                {
+                    Ok(items) => vec![Msg::Found { query, items }],
+                    Err(failure) => vec![failure.read()],
+                }
+            }
+            Request::Settings => match self.get::<Instructions>("/api/v1/settings".into()).await {
+                Ok(saved) => vec![Msg::Instructions(saved)],
+                Err(failure) => vec![failure.read()],
+            },
+            Request::SaveInstructions { project_id, text } => {
+                let body = Instructions { instructions: text };
+                match project_id {
+                    Some(id) => match self
+                        .send::<Instructions, Project>(
+                            "POST",
+                            format!("/api/v1/projects/{id}/instructions"),
+                            &body,
+                        )
+                        .await
+                    {
+                        Ok(project) => vec![Msg::ProjectUpdated(project)],
+                        Err(failure) => vec![failure.write()],
+                    },
+                    None => match self
+                        .send::<Instructions, Instructions>(
+                            "POST",
+                            "/api/v1/settings/instructions".into(),
+                            &body,
+                        )
+                        .await
+                    {
+                        Ok(saved) => vec![Msg::Instructions(saved)],
+                        Err(failure) => vec![failure.write()],
+                    },
                 }
             }
             Request::CreateProject(body) => {

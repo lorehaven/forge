@@ -29,6 +29,35 @@ fn estimate_tokens(msg: &ChatMessage) -> usize {
 #[derive(Debug)]
 pub struct ChatState {
     pub pending_messages: quench_core::map::ShardedMap<String, ChatRequest>,
+    /// The "stop" of each running turn, by turn id.
+    pub stops: quench_core::map::ShardedMap<String, Arc<Stop>>,
+}
+
+/// A turn's stop: the person pressed "stop", so the answer so far is kept and the turn ends.
+#[derive(Debug, Default)]
+pub struct Stop {
+    stopped: std::sync::atomic::AtomicBool,
+    wake: tokio::sync::Notify,
+}
+
+impl Stop {
+    pub fn request(&self) {
+        self.stopped
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.wake.notify_one();
+    }
+
+    #[must_use]
+    pub fn is_requested(&self) -> bool {
+        self.stopped.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Resolves when a stop is requested (at once if it already was).
+    pub async fn requested(&self) {
+        while !self.is_requested() {
+            self.wake.notified().await;
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -268,6 +297,9 @@ fn build_tool_registry(
     registry
 }
 
+/// What is stored when the person stopped a turn before any of the answer was written.
+const STOPPED_EARLY: &str = "(stopped)";
+
 /// The turn was abandoned: the client went away, or an error has already been sent to it.
 struct Aborted;
 
@@ -340,6 +372,7 @@ struct Turn {
     injected_rag_hits: Vec<crate::files::rag::ChunkHit>,
     stored: StoredConversation,
     today: String,
+    stop: Arc<Stop>,
 }
 
 /// The `OpenAI` tool-call definitions of the tools the request may use.
@@ -426,6 +459,7 @@ impl Turn {
         if self.run_inner(&tx).await.is_ok() {
             self.chat_state.pending_messages.remove(&self.message_id);
         }
+        self.chat_state.stops.remove(&self.message_id);
     }
 
     async fn run_inner(&mut self, tx: &Tx) -> Result<(), Aborted> {
@@ -437,7 +471,11 @@ impl Turn {
                 .active_profile
                 .is_enabled(crate::tools::Tool::WebSearch);
         let grounding = if grounded {
-            self.gather_grounding(&grounding_cfg, tx).await?
+            let stop = Arc::clone(&self.stop);
+            tokio::select! {
+                gathered = self.gather_grounding(&grounding_cfg, tx) => gathered?,
+                () = stop.requested() => GroundingState::default(),
+            }
         } else {
             GroundingState::default()
         };
@@ -455,13 +493,20 @@ impl Turn {
         let mut full_content = streamed.clone();
 
         // Drop invented citation numbers, then fact-check the answer against the sources.
-        if grounding.injected {
+        if grounding.injected && !self.stop.is_requested() {
             full_content = self
                 .verify_answer(&grounding_cfg, &grounding, full_content, tx)
                 .await?;
         }
 
-        let tool_calls = self.parse_tool_calls(&full_content);
+        if self.stop.is_requested() && full_content.trim().is_empty() {
+            full_content = STOPPED_EARLY.to_string();
+        }
+        let tool_calls = if self.stop.is_requested() {
+            Vec::new()
+        } else {
+            self.parse_tool_calls(&full_content)
+        };
         let tool_results_with_markers = self.execute_tools(&tool_calls, &full_content).await;
 
         // PHASE 4: embed tool results into response.
@@ -488,6 +533,24 @@ impl Turn {
             let _ = tx
                 .send(event(&StreamEvent::Replace(stored.to_string())))
                 .await;
+        }
+        if self
+            .stored
+            .title
+            .as_deref()
+            .is_none_or(|t| t.trim().is_empty())
+        {
+            self.write_title(&persisted.title, stored);
+        }
+        if stored != STOPPED_EARLY {
+            crate::memory::learn(
+                Arc::clone(&self.db),
+                Arc::clone(&self.vllm),
+                self.instance.clone(),
+                self.username.clone(),
+                self.req.message.clone(),
+                stored.to_string(),
+            );
         }
         let done = Done {
             conversation_id: self.req.conversation_id.clone(),
@@ -635,7 +698,15 @@ impl Turn {
 
         quench_log::info!("[STREAM_REFACTOR] Phase 1: Streaming response");
         let mut full_content = String::new();
-        while let Some(res) = stream.next().await {
+        loop {
+            if self.stop.is_requested() {
+                break;
+            }
+            let next = tokio::select! {
+                res = stream.next() => res,
+                () = self.stop.requested() => break,
+            };
+            let Some(res) = next else { break };
             match res {
                 Ok(content) => {
                     full_content.push_str(&content);
@@ -833,6 +904,37 @@ impl Turn {
             tool_results_with_markers.len()
         );
         tool_results_with_markers
+    }
+
+    /// Has the model write the title of a new conversation, in the background: the first words of the message stand until it
+    /// answers, and a title the person set meanwhile stays.
+    fn write_title(&self, placeholder: &str, answer: &str) {
+        let (db, vllm, instance) = (
+            Arc::clone(&self.db),
+            Arc::clone(&self.vllm),
+            self.instance.clone(),
+        );
+        let (id, question, answer, placeholder) = (
+            self.req.conversation_id.clone(),
+            self.req.message.clone(),
+            answer.to_string(),
+            placeholder.to_string(),
+        );
+        tokio::spawn(async move {
+            let Some(title) = crate::titles::generate(&vllm, &instance, &question, &answer).await
+            else {
+                return;
+            };
+            let repo = db.repository::<crate::domain::models::Conversation>();
+            if let Ok(Some(mut conv)) = repo.read(&id).await
+                && conv.title == placeholder
+            {
+                conv.title = title;
+                if let Err(err) = repo.update(&conv).await {
+                    quench_log::warn!("Could not store the title of {id}: {err}");
+                }
+            }
+        });
     }
 
     /// Writes the conversation row (deriving a title for a new one), unless it already exists.
@@ -1101,6 +1203,19 @@ async fn load_history(db: &Db, req: &ChatRequest, stored: &StoredConversation) -
     }
 }
 
+/// What the person told Sage to follow (for all chats, and for the project the chat is in) and what Sage remembers about them
+/// from earlier chats, as system-prompt blocks that go below the rules.
+async fn personal_context(db: &Db, username: &str, project_id: Option<&str>) -> String {
+    let mut out = String::new();
+    if let Some(block) = crate::instructions::for_chat(db, username, project_id).await {
+        out.push_str(&block);
+    }
+    if let Some(block) = crate::memory::for_chat(db, username).await {
+        out.push_str(&block);
+    }
+    out
+}
+
 /// The answer of a turn, as server-sent events (see [`sage_core::StreamEvent`]).
 ///
 /// The turn runs in a task of its own and the stream carries what it sends; a turn that failed before it began says so on the
@@ -1197,7 +1312,14 @@ pub async fn stream_message(
     let user_tokens = estimate_tokens(&user_message);
     let stored = load_stored(&db, &req).await;
     let history = load_history(&db, &req, &stored).await;
+    let project_id = req.project_id.as_deref().or(stored.project_id.as_deref());
+    system_message
+        .content
+        .push_str(&personal_context(&db, &username, project_id).await);
 
+    let stop = chat_state
+        .stops
+        .update(message_id.clone(), Arc::default, |stop| Arc::clone(stop));
     let turn = Turn {
         chat_state,
         message_id,
@@ -1219,6 +1341,7 @@ pub async fn stream_message(
         injected_rag_hits,
         stored,
         today: quench_core::time::Time::now().format("%Y-%m-%d"),
+        stop,
     };
 
     // Channel-backed, not `async_stream::stream!`: DB work inside makes an
@@ -1231,6 +1354,31 @@ pub async fn stream_message(
         Ok::<_, std::io::Error>,
     );
     Response::streaming(StatusCode::OK, sse_stream).header("content-type", "text/event-stream")
+}
+
+/// Stops a running turn: the answer written so far is kept and the stream ends with `done`.
+#[post("/api/v1/turns/{id}/stop")]
+pub async fn stop_turn(
+    username: Username,
+    Path(id): Path<String>,
+    Inject(state): Inject<ChatState>,
+    Inject(db): Inject<Db>,
+) -> Response {
+    let username = match username.or_401() {
+        Ok(username) => username,
+        Err(response) => return response,
+    };
+    let Some(req) = state.pending_messages.get(&id) else {
+        return Response::new(StatusCode::NOT_FOUND);
+    };
+    if let Err(response) = owned_conversation(&db, &req.conversation_id, &username).await {
+        return response;
+    }
+    state
+        .stops
+        .update(id, Arc::default, |stop| Arc::clone(stop))
+        .request();
+    Response::new(StatusCode::NO_CONTENT)
 }
 
 fn json_response(status: StatusCode, value: &quench_serde::Value) -> Response {
@@ -1542,6 +1690,7 @@ pub async fn resume(
 pub fn register_routes() {
     let _ = send_message as fn(_, _, _, _) -> _;
     let _ = stream_message as fn(_, _, _, _, _, _, _, _, _, _, _) -> _;
+    let _ = stop_turn as fn(_, _, _, _) -> _;
     let _ = regenerate as fn(_, _, _, _, _) -> _;
     let _ = resume as fn(_, _, _, _, _) -> _;
     let _ = token_stats as fn(_, _, _, _) -> _;

@@ -71,6 +71,7 @@ async fn rig_with(
 ) -> Rig {
     let state = Arc::new(ChatState {
         pending_messages: quench_core::map::ShardedMap::new(),
+        stops: quench_core::map::ShardedMap::new(),
     });
     let db = Db::InMemory(quench_db::InMemoryDb::new());
     let mut registry = SearchProviderRegistry::new();
@@ -909,4 +910,108 @@ fn a_requested_profile_may_narrow_the_configured_one_but_not_widen_it() {
     assert!(narrows(&web, &web));
     assert!(narrows(&web, &cli));
     assert!(!narrows(&cli, &web));
+}
+
+#[allow(clippy::await_holding_lock)]
+#[quench_test::test]
+async fn stopping_a_turn_keeps_what_was_written_and_ends_with_done() {
+    let _guard = env_lock()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let rig = rig().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(sse(&["Hel", "lo ", "there."]))
+        .mount(&rig.server)
+        .await;
+    rig.state
+        .pending_messages
+        .insert("m1".to_string(), request(CHAT_ID, "hi", "c-stop"));
+    // an unknown turn has nothing to stop
+    let resp = rig
+        .app
+        .call(post_json("/api/v1/turns/nope/stop", "", &rig.container))
+        .await;
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let resp = rig
+        .app
+        .call(post_json("/api/v1/turns/m1/stop", "", &rig.container))
+        .await;
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+    let (_, body) = stream_pending(&rig, "m1").await;
+    let events = events(&body);
+    let done = done(&events);
+    let stored = messages(&rig.db).await;
+    let answer = stored
+        .iter()
+        .find(|m| m.id == done.message_id)
+        .expect("the answer is stored");
+    assert_eq!(answer.role, "assistant");
+    assert_eq!(answer.content, "(stopped)");
+    assert!(rig.state.stops.get("m1").is_none());
+}
+
+#[allow(clippy::await_holding_lock)]
+#[quench_test::test]
+async fn custom_instructions_of_the_person_and_the_project_reach_the_prompt() {
+    let _guard = env_lock()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let rig = rig().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(sse(&["ok"]))
+        .mount(&rig.server)
+        .await;
+    rig.db
+        .repository::<sage_service::domain::models::UserSettings>()
+        .create(&sage_service::domain::models::UserSettings {
+            username: "admin".into(),
+            instructions: "Call me Captain.".into(),
+            updated_at: "2026-12-06T10:00:00Z".into(),
+            memory_enabled: true,
+        })
+        .await
+        .unwrap();
+    rig.db
+        .repository::<sage_service::domain::models::Project>()
+        .create(&sage_service::domain::models::Project {
+            id: "p1".into(),
+            name: "Atlas".into(),
+            owner: "admin".into(),
+            created_at: "2026-12-06T10:00:00Z".into(),
+            updated_at: "2026-12-06T10:00:00Z".into(),
+            instructions: "Answer in bullet points.".into(),
+        })
+        .await
+        .unwrap();
+    let mut req = request(CHAT_ID, "hello", "c-instr");
+    req.project_id = Some("p1".into());
+    stream(&rig, "m1", req).await;
+    // a chat outside the project gets the person's instructions only
+    stream(&rig, "m2", request(CHAT_ID, "hello", "c-plain")).await;
+
+    let sent = streamed_requests(&rig.server, false).await;
+    let system =
+        |body: &quench_serde::Value| body["messages"][0]["content"].as_str().unwrap().to_string();
+    let with_project = sent
+        .iter()
+        .map(system)
+        .find(|s| s.contains("bullet points"))
+        .expect("project chat");
+    assert!(
+        with_project.contains("### CUSTOM INSTRUCTIONS")
+            && with_project.contains("Call me Captain.")
+    );
+    assert!(
+        with_project.find("you are sage") < with_project.find("CUSTOM INSTRUCTIONS"),
+        "below the rules"
+    );
+    let plain = sent
+        .iter()
+        .map(system)
+        .find(|s| !s.contains("bullet points"))
+        .expect("plain chat");
+    assert!(plain.contains("Call me Captain."));
 }

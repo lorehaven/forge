@@ -13,6 +13,8 @@ pub enum Inline {
     Code(String),
     Strong(Vec<Self>),
     Em(Vec<Self>),
+    /// A reference to numbered sources: `[2]`, `[1, 3]`.
+    Cite(Vec<u32>),
     /// `href` is only ever an http(s) or mailto address; any other link stays plain text.
     Link {
         href: String,
@@ -351,7 +353,34 @@ fn find(chars: &[char], from: usize, needle: &[char]) -> Option<usize> {
     (from..=chars.len() - needle.len()).find(|&i| chars[i..i + needle.len()] == *needle)
 }
 
-/// Bold, italic, inline code and links.
+/// The numbers of a citation that starts at `chars[at]` (a `[`), and where it ends.
+fn citation(chars: &[char], at: usize) -> Option<(Vec<u32>, usize)> {
+    let mut numbers = Vec::new();
+    let mut i = at + 1;
+    loop {
+        let start = i;
+        while chars.get(i).is_some_and(char::is_ascii_digit) {
+            i += 1;
+        }
+        if i == start || i - start > 3 {
+            return None;
+        }
+        numbers.push(chars[start..i].iter().collect::<String>().parse().ok()?);
+        match chars.get(i) {
+            Some(',') => {
+                i += 1;
+                while chars.get(i) == Some(&' ') {
+                    i += 1;
+                }
+            }
+            Some(']') => break,
+            _ => return None,
+        }
+    }
+    (chars.get(i + 1) != Some(&'(')).then_some((numbers, i + 1))
+}
+
+/// Bold, italic, inline code, links and citations.
 #[must_use]
 pub fn inline(text: &str) -> Vec<Inline> {
     let chars: Vec<char> = text.chars().collect();
@@ -393,6 +422,15 @@ pub fn inline(text: &str) -> Vec<Inline> {
                 i = end + 2;
                 continue;
             }
+        }
+        // Citation: `[2]`, `[1, 3]` (not `[2](url)`, which is a link).
+        if c == '['
+            && let Some((numbers, end)) = citation(&chars, i)
+        {
+            flush(&mut out, &mut plain);
+            out.push(Inline::Cite(numbers));
+            i = end;
+            continue;
         }
         // Link: `[text](url)`.
         if c == '['
@@ -448,6 +486,10 @@ pub fn plain_text(runs: &[Inline]) -> String {
             Inline::Text(t) | Inline::Code(t) => out.push_str(t),
             Inline::Strong(inner) | Inline::Em(inner) | Inline::Link { text: inner, .. } => {
                 out.push_str(&plain_text(inner));
+            }
+            Inline::Cite(numbers) => {
+                let list: Vec<String> = numbers.iter().map(u32::to_string).collect();
+                out.push_str(&["[", &list.join(", "), "]"].concat());
             }
         }
     }

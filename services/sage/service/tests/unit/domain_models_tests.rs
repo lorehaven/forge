@@ -2,7 +2,7 @@
 
 use crate::env_support::env_lock;
 use quench_db::prelude::Model;
-use sage_service::domain::models::{Conversation, File, FileChunk, Message, Project};
+use sage_service::domain::models::{Conversation, File, FileChunk, Message, Project, UserSettings};
 
 #[quench_test::test]
 fn table_names_default_to_the_sage_schema() {
@@ -44,7 +44,33 @@ fn primary_key_is_id_for_every_model() {
 fn columns_list_every_field_in_declaration_order() {
     assert_eq!(
         Project::columns(),
-        vec!["id", "name", "owner", "created_at", "updated_at"]
+        vec![
+            "id",
+            "name",
+            "owner",
+            "created_at",
+            "updated_at",
+            "instructions"
+        ]
+    );
+    assert_eq!(
+        UserSettings::columns(),
+        vec!["username", "instructions", "updated_at", "memory_enabled"]
+    );
+    assert_eq!(
+        sage_service::domain::models::Share::columns(),
+        vec![
+            "token",
+            "conversation_id",
+            "owner",
+            "title",
+            "snapshot",
+            "created_at"
+        ]
+    );
+    assert_eq!(
+        sage_service::domain::models::Memory::columns(),
+        vec!["id", "owner", "text", "created_at"]
     );
     assert_eq!(
         Conversation::columns(),

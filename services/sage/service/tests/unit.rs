@@ -69,6 +69,8 @@ mod startup_default_models_tests;
 mod startup_mod_tests;
 #[path = "unit/startup_validate_tests.rs"]
 mod startup_validate_tests;
+#[path = "unit/titles_tests.rs"]
+mod titles_tests;
 #[path = "unit/tools_calculator_tests.rs"]
 mod tools_calculator_tests;
 #[path = "unit/tools_capabilities_tests.rs"]

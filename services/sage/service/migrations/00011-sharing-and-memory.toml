@@ -1,0 +1,35 @@
+[[migrations]]
+id = "0011-sharing-and-memory"
+author = "quench-srv"
+
+# A link to a snapshot of a conversation (shares), and what Sage remembers about a person across chats (memories).
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS sage.shares (
+    token TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES sage.conversations(id) ON DELETE CASCADE,
+    owner TEXT NOT NULL,
+    title TEXT NOT NULL,
+    snapshot TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+"""
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS idx_shares_owner ON sage.shares(owner);"
+
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS sage.memories (
+    id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+"""
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS idx_memories_owner ON sage.memories(owner);"
+
+[[migrations.changes]]
+sql = "ALTER TABLE sage.user_settings ADD COLUMN IF NOT EXISTS memory_enabled BOOLEAN NOT NULL DEFAULT TRUE;"

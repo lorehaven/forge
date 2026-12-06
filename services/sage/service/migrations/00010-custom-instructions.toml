@@ -1,0 +1,16 @@
+[[migrations]]
+id = "0010-custom-instructions"
+author = "quench-srv"
+
+# What a person wants Sage to know and follow in every chat (user_settings), and in the chats of one project (projects.instructions).
+[[migrations.changes]]
+sql = "ALTER TABLE sage.projects ADD COLUMN IF NOT EXISTS instructions TEXT NOT NULL DEFAULT '';"
+
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS sage.user_settings (
+    username TEXT PRIMARY KEY,
+    instructions TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+"""

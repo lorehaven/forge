@@ -24,6 +24,7 @@ fn db() -> Db {
 fn state() -> Arc<ChatState> {
     Arc::new(ChatState {
         pending_messages: quench_core::map::ShardedMap::new(),
+        stops: quench_core::map::ShardedMap::new(),
     })
 }
 
@@ -449,6 +450,7 @@ async fn projects_are_listed_by_owner_and_created_with_a_name() {
             owner: owner.to_string(),
             created_at: at.to_string(),
             updated_at: at.to_string(),
+            instructions: String::new(),
         })
         .await
         .unwrap();
@@ -698,4 +700,600 @@ fn the_staged_file_ids_are_split_trimmed_and_blanks_dropped() {
     assert_eq!(req.file_id_list(), vec!["a", "b", "c"]);
     req.file_ids = String::new();
     assert_eq!(req.file_id_list(), [] as [String; 0]);
+}
+
+#[allow(clippy::await_holding_lock)]
+#[quench_test::test]
+async fn a_conversation_is_renamed_and_found_by_its_title_or_its_messages() {
+    let _guard = env_lock()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let rig = rig().await;
+    let conv = rig.db.repository::<Conversation>();
+    conv.create(&conversation("c1", "admin", None, "2026-01-02T00:00:00Z"))
+        .await
+        .unwrap();
+    conv.create(&conversation("c2", "admin", None, "2026-01-03T00:00:00Z"))
+        .await
+        .unwrap();
+    conv.create(&conversation(
+        "c3",
+        "someone-else",
+        None,
+        "2026-01-04T00:00:00Z",
+    ))
+    .await
+    .unwrap();
+    let mut about_ssd = message("m1", None, "user", "Which SSD is fast?", 0);
+    about_ssd.conversation_id = "c1".into();
+    let mut theirs = message("m2", None, "user", "ssd of somebody else", 1);
+    theirs.conversation_id = "c3".into();
+    for m in [&about_ssd, &theirs] {
+        rig.db.repository::<Message>().create(m).await.unwrap();
+    }
+
+    // renaming: a clean title, a blank one refused, someone else's conversation untouched
+    let (status, body) = call(
+        &rig,
+        Method::POST,
+        "/api/v1/conversations/c2/rename",
+        Some(r#"{"title":"  \"Garden plans\".  "}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let item: ConversationItem = quench_serde::json::from_str(&body).unwrap();
+    assert_eq!(item.title, "Garden plans");
+    let (status, _) = call(
+        &rig,
+        Method::POST,
+        "/api/v1/conversations/c2/rename",
+        Some(r#"{"title":"  "}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &rig,
+        Method::POST,
+        "/api/v1/conversations/c3/rename",
+        Some(r#"{"title":"mine now"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // search: a title, a message, never another person's, nothing for a text that is too short
+    let by_title: Vec<ConversationItem> =
+        get_json(&rig, "/api/v1/search/conversations?q=garden").await;
+    assert_eq!(
+        by_title.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+        ["c2"]
+    );
+    let by_message: Vec<ConversationItem> =
+        get_json(&rig, "/api/v1/search/conversations?q=SSD").await;
+    assert_eq!(
+        by_message.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+        ["c1"]
+    );
+    let short: Vec<ConversationItem> = get_json(&rig, "/api/v1/search/conversations?q=s").await;
+    assert!(short.is_empty());
+}
+
+#[allow(clippy::await_holding_lock)]
+#[quench_test::test]
+async fn instructions_are_saved_cleaned_and_kept_apart_per_person_and_project() {
+    let _guard = env_lock()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let rig = rig().await;
+    let none: sage_core::Instructions = get_json(&rig, "/api/v1/settings").await;
+    assert_eq!(none.instructions, "");
+    let (status, body) = call(
+        &rig,
+        Method::POST,
+        "/api/v1/settings/instructions",
+        Some(r#"{"instructions":"  Be brief.\r\nNo <<<fences>>>.  "}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let saved: sage_core::Instructions = get_json(&rig, "/api/v1/settings").await;
+    assert_eq!(saved.instructions, "Be brief.\nNo fences.");
+    // saving again replaces; an empty text clears; too long is cut
+    call(
+        &rig,
+        Method::POST,
+        "/api/v1/settings/instructions",
+        Some(r#"{"instructions":""}"#),
+    )
+    .await;
+    assert_eq!(
+        get_json::<sage_core::Instructions>(&rig, "/api/v1/settings")
+            .await
+            .instructions,
+        ""
+    );
+    let long = format!(r#"{{"instructions":"{}"}}"#, "x".repeat(5000));
+    call(
+        &rig,
+        Method::POST,
+        "/api/v1/settings/instructions",
+        Some(&long),
+    )
+    .await;
+    assert_eq!(
+        get_json::<sage_core::Instructions>(&rig, "/api/v1/settings")
+            .await
+            .instructions
+            .chars()
+            .count(),
+        sage_service::instructions::MAX_CHARS
+    );
+
+    // a project's own, only for its owner
+    let (_, created) = call(
+        &rig,
+        Method::POST,
+        "/api/v1/projects",
+        Some(r#"{"name":"Atlas"}"#),
+    )
+    .await;
+    let project: Project = quench_serde::json::from_str(&created).unwrap();
+    let path = format!("/api/v1/projects/{}/instructions", project.id);
+    let (status, body) = call(
+        &rig,
+        Method::POST,
+        &path,
+        Some(r#"{"instructions":"Use metric units."}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let listed: Vec<Project> = get_json(&rig, "/api/v1/projects").await;
+    assert_eq!(listed[0].instructions, "Use metric units.");
+    let (status, _) = call(
+        &rig,
+        Method::POST,
+        "/api/v1/projects/nope/instructions",
+        Some(r#"{"instructions":"x"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[allow(clippy::await_holding_lock)]
+#[quench_test::test]
+async fn the_sandbox_page_is_served_with_a_policy_that_keeps_artifacts_off_the_network() {
+    let _guard = env_lock()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let rig = rig().await;
+    let resp = rig
+        .app
+        .call(request(Method::GET, "/ui/assets/sandbox.html", None, &rig))
+        .await;
+    let parts = resp.into_inner();
+    assert_eq!(parts.status, StatusCode::OK);
+    let policy = parts
+        .headers
+        .get("content-security-policy")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    for needle in [
+        "default-src 'none'",
+        "script-src 'unsafe-inline'",
+        "form-action 'none'",
+        "frame-ancestors 'self'",
+    ] {
+        assert!(policy.contains(needle), "{needle}: {policy}");
+    }
+    assert!(
+        !policy.contains("connect-src") && !policy.contains("http"),
+        "{policy}"
+    );
+    let body = parts.body.collect_limited(usize::MAX).await.expect("body");
+    let html = String::from_utf8_lossy(&body);
+    assert!(
+        html.contains("sandboxReady") && html.contains("document.write"),
+        "{html}"
+    );
+}
+
+fn raw_request(path: &str, language: Option<&str>, rig: &Rig) -> Request {
+    let mut headers = HeaderMap::new();
+    if let Some(language) = language {
+        headers.insert("accept-language", language.parse().unwrap());
+    }
+    Request::new(
+        Method::GET,
+        path.parse::<Uri>().unwrap(),
+        headers,
+        quench_http::body::InboundBody::from_bytes(Bytes::new()),
+        rig.container.clone(),
+    )
+}
+
+#[allow(clippy::await_holding_lock)]
+#[quench_test::test]
+async fn a_link_shows_a_snapshot_to_anyone_and_can_be_stopped() {
+    use sage_core::{ShareInfo, SharedChat};
+    let _guard = env_lock()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let rig = rig().await;
+    seed_thread(&rig.db).await;
+    rig.db
+        .repository::<Message>()
+        .create(&message(
+            "evil",
+            Some("follow"),
+            "assistant",
+            "<script>alert(1)</script> **bold** [x](javascript:alert(1)) [ok](https://example.com/a?b=1&c=2)",
+            4,
+        ))
+        .await
+        .unwrap();
+    let mut conv = rig
+        .db
+        .repository::<Conversation>()
+        .read("conv")
+        .await
+        .unwrap()
+        .unwrap();
+    conv.active_message_id = Some("evil".into());
+    rig.db
+        .repository::<Conversation>()
+        .update(&conv)
+        .await
+        .unwrap();
+
+    let (status, body) = call(&rig, Method::POST, "/api/v1/conversations/conv/share", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let share: ShareInfo = quench_serde::json::from_str(&body).unwrap();
+    assert_eq!(share.token.len(), 32);
+
+    // the public JSON and page need no sign-in and carry the active branch
+    let chat: SharedChat = get_json(&rig, &format!("/api/v1/shared/{}", share.token)).await;
+    assert_eq!(chat.messages.len(), 4);
+    assert_eq!(chat.messages[1].content, "answer b");
+    let page = rig
+        .app
+        .call(raw_request(
+            &format!("/ui/shared/{}", share.token),
+            Some("pl-PL,pl;q=0.9"),
+            &rig,
+        ))
+        .await
+        .into_inner();
+    assert_eq!(page.status, StatusCode::OK);
+    let policy = page
+        .headers
+        .get("content-security-policy")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        policy.contains("default-src 'none'") && !policy.contains("script-src"),
+        "{policy}"
+    );
+    assert_eq!(
+        page.headers.get("x-robots-tag").unwrap(),
+        "noindex, nofollow"
+    );
+    let html =
+        String::from_utf8_lossy(&page.body.collect_limited(usize::MAX).await.unwrap()).into_owned();
+    assert!(
+        html.contains("Udostępniono") && html.contains("title conv"),
+        "{html}"
+    );
+    assert!(!html.contains("<script>"), "{html}");
+    assert!(html.contains("&lt;script&gt;"), "{html}");
+    assert!(!html.contains("javascript:"), "{html}");
+    assert!(
+        html.contains("href=\"https://example.com/a?b=1&amp;c=2\""),
+        "{html}"
+    );
+
+    // later messages are not published by an earlier link, and sharing again keeps the link
+    rig.db
+        .repository::<Message>()
+        .create(&message(
+            "late",
+            Some("evil"),
+            "user",
+            "secret later question",
+            5,
+        ))
+        .await
+        .unwrap();
+    let again: ShareInfo = {
+        let (_, body) = call(&rig, Method::POST, "/api/v1/conversations/conv/share", None).await;
+        quench_serde::json::from_str(&body).unwrap()
+    };
+    assert_eq!(again.token, share.token);
+    let list: Vec<ShareInfo> = get_json(&rig, "/api/v1/shares").await;
+    assert_eq!(list.len(), 1);
+
+    // a made-up or malformed token is a 404, not an error
+    for bad in [
+        "nope",
+        "0123456789abcdef0123456789abcdef",
+        "../../etc/passwd",
+    ] {
+        let (status, _) = call(&rig, Method::GET, &format!("/api/v1/shared/{bad}"), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{bad}");
+    }
+    let gone = rig
+        .app
+        .call(raw_request("/ui/shared/nope", None, &rig))
+        .await
+        .into_inner();
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+
+    // stopping
+    let (status, _) = call(
+        &rig,
+        Method::DELETE,
+        "/api/v1/conversations/conv/share",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(
+        &rig,
+        Method::GET,
+        &format!("/api/v1/shared/{}", share.token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[allow(clippy::await_holding_lock)]
+#[quench_test::test]
+async fn chats_and_links_are_removed_in_bulk_and_only_the_persons_own() {
+    use sage_core::{Removed, ShareInfo};
+    let _guard = env_lock()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let rig = rig().await;
+    let conv = rig.db.repository::<Conversation>();
+    for (id, owner) in [
+        ("c1", "admin"),
+        ("c2", "admin"),
+        ("c3", "admin"),
+        ("x", "someone-else"),
+    ] {
+        conv.create(&conversation(
+            id,
+            owner,
+            Some(&format!("m-{id}")),
+            "2026-01-02T00:00:00Z",
+        ))
+        .await
+        .unwrap();
+        let mut m = message(&format!("m-{id}"), None, "user", "hello", 0);
+        m.conversation_id = id.into();
+        rig.db.repository::<Message>().create(&m).await.unwrap();
+    }
+    for id in ["c1", "c2", "c3"] {
+        let (status, _) = call(
+            &rig,
+            Method::POST,
+            &format!("/api/v1/conversations/{id}/share"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let links: Vec<ShareInfo> = get_json(&rig, "/api/v1/shares").await;
+    assert_eq!(links.len(), 3);
+
+    // stopping two links; a token that is not the person's is ignored
+    let one = links[0].token.clone();
+    let two = links[1].token.clone();
+    let body = format!(r#"{{"ids":["{one}","{two}","not-mine"]}}"#);
+    let (status, text) = call(&rig, Method::POST, "/api/v1/shares/delete", Some(&body)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(
+        quench_serde::json::from_str::<Removed>(&text)
+            .unwrap()
+            .removed,
+        2
+    );
+    assert_eq!(
+        get_json::<Vec<ShareInfo>>(&rig, "/api/v1/shares")
+            .await
+            .len(),
+        1
+    );
+
+    // deleting chats takes their links with them; somebody else's chat stays; nothing listed removes nothing
+    let (status, text) = call(
+        &rig,
+        Method::POST,
+        "/api/v1/conversations-delete",
+        Some(r#"{"ids":[]}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(
+        quench_serde::json::from_str::<Removed>(&text)
+            .unwrap()
+            .removed,
+        0
+    );
+    let (status, text) = call(
+        &rig,
+        Method::POST,
+        "/api/v1/conversations-delete",
+        Some(r#"{"ids":["c1","c2","c3","x","missing"]}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(
+        quench_serde::json::from_str::<Removed>(&text)
+            .unwrap()
+            .removed,
+        3
+    );
+    assert!(conv.read("x").await.unwrap().is_some());
+    assert!(conv.read("c1").await.unwrap().is_none());
+    assert!(
+        get_json::<Vec<ShareInfo>>(&rig, "/api/v1/shares")
+            .await
+            .is_empty()
+    );
+}
+
+#[allow(clippy::await_holding_lock)]
+#[quench_test::test]
+async fn memory_is_added_listed_forgotten_and_switched() {
+    use sage_core::{MemoryItem, MemoryView, Removed};
+    let _guard = env_lock()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let rig = rig().await;
+    let view: MemoryView = get_json(&rig, "/api/v1/memories").await;
+    assert!(view.enabled && view.items.is_empty());
+
+    let (status, text) = call(
+        &rig,
+        Method::POST,
+        "/api/v1/memories",
+        Some(r#"{"text":"  - The user writes Rust.  "}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{text}");
+    let first: MemoryItem = quench_serde::json::from_str(&text).unwrap();
+    assert_eq!(first.text, "The user writes Rust.");
+    // the same thing again, however it is worded, is not added twice; nothing is refused as empty
+    let (status, _) = call(
+        &rig,
+        Method::POST,
+        "/api/v1/memories",
+        Some(r#"{"text":"the user writes rust"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = call(
+        &rig,
+        Method::POST,
+        "/api/v1/memories",
+        Some(r#"{"text":"  none "}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, text) = call(
+        &rig,
+        Method::POST,
+        "/api/v1/memories",
+        Some(r#"{"text":"The user lives in Gdansk."}"#),
+    )
+    .await;
+    let second: MemoryItem = quench_serde::json::from_str(&text).unwrap();
+    let view: MemoryView = get_json(&rig, "/api/v1/memories").await;
+    assert_eq!(view.items.len(), 2);
+    assert_eq!(view.items[0].id, second.id, "newest first");
+
+    // it goes into the system prompt while on, and not while off
+    let block = sage_service::memory::for_chat(&rig.db, "admin")
+        .await
+        .unwrap();
+    assert!(
+        block.contains("- The user writes Rust.") && block.contains("<<<"),
+        "{block}"
+    );
+    let (status, _) = call(
+        &rig,
+        Method::POST,
+        "/api/v1/memories/switch",
+        Some(r#"{"enabled":false}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        sage_service::memory::for_chat(&rig.db, "admin")
+            .await
+            .is_none()
+    );
+    assert!(
+        !get_json::<MemoryView>(&rig, "/api/v1/memories")
+            .await
+            .enabled
+    );
+    // saving instructions leaves the switch alone
+    let (_, _) = call(
+        &rig,
+        Method::POST,
+        "/api/v1/settings/instructions",
+        Some(r#"{"instructions":"be brief"}"#),
+    )
+    .await;
+    assert!(
+        !get_json::<MemoryView>(&rig, "/api/v1/memories")
+            .await
+            .enabled
+    );
+    call(
+        &rig,
+        Method::POST,
+        "/api/v1/memories/switch",
+        Some(r#"{"enabled":true}"#),
+    )
+    .await;
+
+    // forgetting one, then the rest in bulk
+    let (status, _) = call(
+        &rig,
+        Method::DELETE,
+        &format!("/api/v1/memories/{}", first.id),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let body = format!(r#"{{"ids":["{}"]}}"#, second.id);
+    let (_, text) = call(&rig, Method::POST, "/api/v1/memories/delete", Some(&body)).await;
+    assert_eq!(
+        quench_serde::json::from_str::<Removed>(&text)
+            .unwrap()
+            .removed,
+        1
+    );
+    assert!(
+        get_json::<MemoryView>(&rig, "/api/v1/memories")
+            .await
+            .items
+            .is_empty()
+    );
+}
+
+#[quench_test::test]
+fn what_the_model_proposes_to_remember_is_cleaned_and_checked() {
+    use sage_service::memory::{block, clean_fact, is_known, parse_facts};
+    assert_eq!(
+        clean_fact("- \"The user likes tea.\"\nsecond line").as_deref(),
+        Some("The user likes tea.")
+    );
+    assert_eq!(clean_fact("None."), None);
+    assert_eq!(clean_fact("  "), None);
+    assert_eq!(clean_fact("a <<<fence>>> b").as_deref(), Some("a fence b"));
+    assert!(clean_fact(&"x".repeat(1000)).unwrap().chars().count() <= 240);
+    let known = vec!["The user writes Rust.".to_string()];
+    assert!(is_known(&known, "the user writes rust"));
+    assert!(!is_known(&known, "The user writes Rust and Go."));
+    let facts = parse_facts(
+        r#"{"facts":["The user writes rust","The user keeps bees.","The user keeps bees","","The user is 40.","The user likes tea.","The user plays chess."]}"#,
+        &known,
+    );
+    assert_eq!(
+        facts,
+        [
+            "The user keeps bees.",
+            "The user is 40.",
+            "The user likes tea."
+        ]
+    );
+    assert!(parse_facts("not json", &known).is_empty());
+    assert!(parse_facts(r#"{"facts":[]}"#, &known).is_empty());
+    assert!(block(&[]).is_none());
 }
