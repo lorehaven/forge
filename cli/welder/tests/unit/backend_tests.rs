@@ -25,9 +25,9 @@ fn init_succeeds_once_then_get_returns_the_vllm_backend() {
     let _guard = crate::support::cwd_lock()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    assert_eq!(CONFIG.backend.kind, "vllm");
+    assert_eq!(CONFIG.backend.kind, "switchboard");
 
-    init().expect("first init with the vllm backend should succeed");
+    init().expect("first init with the inference backend should succeed");
     let second = init().unwrap_err();
     assert!(second.to_string().contains("more than once"));
 
