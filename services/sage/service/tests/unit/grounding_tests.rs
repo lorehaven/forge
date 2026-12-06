@@ -1526,3 +1526,26 @@ fn consolation_drops_a_list_of_other_entities_in_spanish_and_polish() {
         "{out}"
     );
 }
+
+#[quench_test::test]
+fn a_rewrite_that_loses_the_list_or_most_of_the_text_is_not_kept() {
+    use sage_service::grounding::rewrite_kept_content;
+    let original = "Polecam dyski:\n- Samsung 990 Pro 2 TB [1]\n- WD Black SN850X 2 TB [2]\nObie szybkie i trwałe.";
+    // the same list, a little shorter or longer
+    assert!(rewrite_kept_content(
+        original,
+        "I recommend drives:\n- Samsung 990 Pro 2 TB [1]\n- WD Black SN850X 2 TB [2]\nBoth are fast and durable."
+    ));
+    // the list went missing
+    assert!(!rewrite_kept_content(
+        original,
+        "I recommend drives worth looking for. Both are fast and durable [1]."
+    ));
+    // most of it went missing
+    assert!(!rewrite_kept_content(&"x".repeat(500), "short"));
+    // numbered lists count too
+    assert!(!rewrite_kept_content(
+        "1. a one\n2. a two\n3. a three",
+        "a one a two a three"
+    ));
+}

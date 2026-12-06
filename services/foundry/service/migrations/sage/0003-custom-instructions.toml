@@ -1,0 +1,19 @@
+[[migrations]]
+id = "0003-custom-instructions"
+author = "sage-service"
+since = "0.2.1"
+
+# What a person wants Sage to know and follow in every chat (user_settings), and in the chats of one project
+# (projects.instructions). `memory_enabled` switches what Sage learns across chats on or off (on until a person says otherwise).
+[[migrations.changes]]
+sql = "ALTER TABLE ${schema}.projects ADD COLUMN IF NOT EXISTS instructions TEXT NOT NULL DEFAULT '';"
+
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.user_settings (
+    username TEXT PRIMARY KEY REFERENCES ${auth_schema}.users(username) ON DELETE CASCADE,
+    instructions TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    memory_enabled BOOLEAN NOT NULL DEFAULT TRUE
+);
+"""

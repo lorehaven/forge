@@ -1,0 +1,34 @@
+[[migrations]]
+id = "0004-sharing-and-memory"
+author = "sage-service"
+since = "0.2.1"
+
+# A link to a snapshot of a conversation (shares: the token is the secret in the link, the snapshot is the chat's messages as JSON,
+# and the link goes with the conversation), and what Sage remembers about a person across chats (memories).
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.shares (
+    token TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES ${schema}.conversations(id) ON DELETE CASCADE,
+    owner TEXT NOT NULL REFERENCES ${auth_schema}.users(username) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    snapshot TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+"""
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS shares_owner_idx ON ${schema}.shares (owner);"
+
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.memories (
+    id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL REFERENCES ${auth_schema}.users(username) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+"""
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS memories_owner_idx ON ${schema}.memories (owner);"

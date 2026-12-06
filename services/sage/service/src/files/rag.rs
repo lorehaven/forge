@@ -293,7 +293,7 @@ pub async fn load_sources_for_messages(
          WHERE message_id = ANY($1) \
          ORDER BY similarity DESC NULLS LAST, file_name ASC"
     );
-    let rows: Vec<RagContextRow> = match crate::domain::rows::fetch_all(
+    let rows: Vec<RagContextRow> = match crate::domain::rows::fetch_all_tuples(
         pg_db.pool(),
         &sql,
         &[&quench_pg::PgArray(message_ids.to_vec()) as &dyn quench_pg::ToSql],

@@ -2231,14 +2231,43 @@ async fn repair_language(
         fixed
     };
     let found = detect_lang(&fixed);
-    let usable = !fixed.is_empty() && found == lang;
-    if !usable {
+    let kept = rewrite_kept_content(answer, &fixed);
+    let usable = !fixed.is_empty() && found == lang && kept;
+    if !usable && !kept {
+        quench_log::info!(
+            "[GROUNDING] language repair dropped content ({} chars from {}); keeping the original",
+            fixed.chars().count(),
+            answer.chars().count()
+        );
+    } else if !usable {
         quench_log::info!(
             "[GROUNDING] language repair was not usable (wanted {lang}, rewrite looks {found}, {} chars); keeping the original",
             fixed.chars().count()
         );
     }
     usable.then_some(fixed)
+}
+
+/// Whether a rewrite of `original` still carries all of it: not much shorter, and no list item lost.
+///
+/// A small model told to translate sometimes drops the list that was the point of the answer; the original, in the wrong language, is better.
+#[must_use]
+pub fn rewrite_kept_content(original: &str, fixed: &str) -> bool {
+    let items = |text: &str| {
+        text.lines()
+            .map(str::trim_start)
+            .filter(|l| {
+                l.starts_with("- ")
+                    || l.starts_with("* ")
+                    || l.split_once(". ").is_some_and(|(n, _)| {
+                        !n.is_empty() && n.len() <= 2 && n.chars().all(|c| c.is_ascii_digit())
+                    })
+            })
+            .count()
+    };
+    let (before, after) = (original.chars().count(), fixed.chars().count());
+    // Another language runs longer or shorter by a fifth either way, not by half.
+    after * 100 >= before * 60 && items(fixed) >= items(original)
 }
 
 /// `fixed` with the source markers of `original` ("[1][3]") added at its end, in first-seen order.
