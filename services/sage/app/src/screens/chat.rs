@@ -547,6 +547,20 @@ fn navigator(env: &Env, state: &State) -> View {
     })
 }
 
+/// A model's name without the path it is stored under (`/models/org/name` is `name`).
+fn model_label(model: &str) -> String {
+    let name = model
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(model);
+    if name.is_empty() {
+        model.to_string()
+    } else {
+        name.to_string()
+    }
+}
+
 fn select_field(field: &Field, options: Vec<(String, String)>) -> Element {
     let mut control = select().attr("id", field.name().to_string());
     for (value, label) in options {
@@ -811,7 +825,7 @@ fn composer(env: &Env, state: &State) -> View {
                 Some(m) if !m.instances.is_empty() => m
                     .instances
                     .iter()
-                    .map(|i| (i.id.clone(), i.model.clone()))
+                    .map(|i| (i.id.clone(), model_label(&i.model)))
                     .collect(),
                 Some(m) if !m.switchboard_ok => {
                     vec![(String::new(), env.t.t("ui_chat_switchboard_unavailable"))]

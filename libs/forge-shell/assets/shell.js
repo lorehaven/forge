@@ -269,11 +269,21 @@
     });
   });
 
-  // Scroll: a `[data-scroll-to]` element scrolls the element whose id it names into view when it is clicked.
+  // Scroll: a `[data-scroll-to]` element scrolls the element whose id it names to the top of the nearest box that scrolls (not
+  // `scrollIntoView`, which also moves every clipped ancestor and so shifts the whole page).
   document.addEventListener('click', function (e) {
     var dot = e.target.closest && e.target.closest('[data-scroll-to]');
     var target = dot && document.getElementById(dot.getAttribute('data-scroll-to') || '');
-    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!target) return;
+    var box = target.parentElement;
+    while (box && box !== document.body) {
+      var overflow = getComputedStyle(box).overflowY;
+      if ((overflow === 'auto' || overflow === 'scroll') && box.scrollHeight > box.clientHeight) break;
+      box = box.parentElement;
+    }
+    if (!box || box === document.body) { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    var delta = target.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    box.scrollTo({ top: box.scrollTop + delta, behavior: 'smooth' });
   });
 
   // Sandbox: an `<iframe data-sandbox data-page="...">` that loads a sandbox page (which says it is ready) is sent the page named

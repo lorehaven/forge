@@ -516,7 +516,7 @@ pub fn sidebar(env: &Env, state: &State) -> View {
         .class("sg-side")
         .child(top)
         .child(search)
-        .child(lists)
+        .child(div().class("sg-lists").child(lists))
         .child(mine)
         .into_view()
 }
