@@ -450,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "foundry"
-version = "0.2.49"
+version = "0.2.50"
 dependencies = [
  "quench-args",
  "quench-cli",
@@ -1797,7 +1797,7 @@ dependencies = [
 
 [[package]]
 name = "sage"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "forge-web",
  "quench-auth",
