@@ -60,7 +60,7 @@ impl Config {
 
     #[must_use]
     pub fn global_config_dir() -> Option<PathBuf> {
-        home_dir().map(|home| home.join(".config/pulley"))
+        home_dir().map(|home| home.join(".config").join("pulley"))
     }
 
     #[must_use]
