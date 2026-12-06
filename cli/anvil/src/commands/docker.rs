@@ -309,8 +309,6 @@ pub fn build(config: &config::Config, package: &str) -> Result<()> {
         // BuildKit cache mount support
         .arg("--progress=plain")
         .arg("--build-arg")
-        .arg("BUILDKIT_INLINE_CACHE=1")
-        .arg("--build-arg")
         .arg(format!("PROJECT_NAME={package}"))
         .arg("--build-arg")
         .arg(format!("RESOURCES_PATH={resources_path}"));

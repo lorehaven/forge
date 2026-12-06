@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1.5
 
-# ---------- Dependency build stage ----------
-FROM rust:1.98-alpine3.22 AS deps-builder
+# ---------- Build stage ----------
+FROM rust:1.98-alpine3.22 AS builder
 
-# Install build dependencies
 RUN apk add --no-cache musl-dev pkgconfig build-base ca-certificates git curl openssl
 
-# Add MUSL target
-RUN rustup target add x86_64-unknown-linux-musl
+# Both targets are added here, once, so the layer is cached; adding the wasm target inside the build step below
+# downloaded it again on every image that carries a browser client.
+RUN rustup target add x86_64-unknown-linux-musl wasm32-unknown-unknown
 
 # Configure Forge workspace registry aliases used by Cargo manifests.
 ARG CARGO_REGISTRIES_ENNOR_INDEX=sparse+https://ennor.ddns.net/warehouse/index/
@@ -20,43 +20,37 @@ RUN mkdir -p /usr/local/cargo && \
 
 WORKDIR /usr/src/app
 
-# The windowed desktop host and the Android surface of services/ are apps, not services: the
-# images do not build them. One list, for every build line below.
-ENV WORKSPACE_EXCLUDES="--exclude hoist-desktop --exclude hoist-surface --exclude forklift-desktop --exclude forklift-surface --exclude daybook-desktop --exclude daybook-surface"
-# Copy workspace structure and manifests (minimal layer to trigger on manifest changes)
-COPY Cargo.toml Cargo.lock ./
-COPY cli ./cli
-COPY libs ./libs
-COPY services ./services
-COPY tests ./tests
-
-# Build all dependencies (cached separately from source changes)
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    cargo build --release --target x86_64-unknown-linux-musl --workspace ${WORKSPACE_EXCLUDES} --offline 2>/dev/null || \
-    cargo build --release --target x86_64-unknown-linux-musl --workspace ${WORKSPACE_EXCLUDES}
-
-# ---------- Build stage ----------
-FROM deps-builder AS builder
-
-# Copy full sources (this layer can be rebuilt without touching dependencies)
+# What the build needs, and nothing else: the dockerignore keeps the rest out of the context.
 COPY . .
 
-# Build with pre-cached dependencies
+# One package, not the workspace: an image carries one service, and `--workspace` compiled every other service, CLI and
+# test crate of the workspace on each build - and compiled the workspace twice, once in a "dependency" stage that
+# copied the same sources.
+#
+# `target` is a cache mount, so a source change recompiles only the crates it touches (the layer cache alone threw the
+# whole target directory away on any change). The mount is not part of the image, hence the binary is copied out in
+# the same step. Every package shares the mount: the dependencies are compiled once for all of them.
+#
+# `PROJECT_NAME` and `RESOURCES_PATH` are declared here so that the later ones do not change this layer's inputs for
+# a package that has no browser client, and `WASM_PACKAGE` after the native build for the same reason.
+ARG PROJECT_NAME
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
-    cargo build --release --target x86_64-unknown-linux-musl --workspace ${WORKSPACE_EXCLUDES}
+    --mount=type=cache,target=/usr/src/app/target \
+    cargo build --release --target x86_64-unknown-linux-musl -p "${PROJECT_NAME}" --bin "${PROJECT_NAME}-service" && \
+    mkdir -p /out && \
+    cp "target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-service" /out/service
 
 # A service that serves a browser client builds its module here (`WASM_PACKAGE`, set per package under `build_args` in
 # the anvil configuration) into its own `RESOURCE_DIR`/web, which the runtime stage copies like any resource directory.
 # Several clients: `WASM_PACKAGE="a-web b-web=b.wasm"` (the first is `app.wasm`, the others are named after `=`).
-# Declared after the build above so that its value never invalidates that layer; without it this step does nothing.
+# Without it this step does nothing.
 ARG RESOURCES_PATH
 ARG WASM_PACKAGE=""
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/usr/src/app/target \
     if [ -n "${WASM_PACKAGE}" ]; then \
-      rustup target add wasm32-unknown-unknown && \
       mkdir -p "${RESOURCES_PATH}/web" && \
       for entry in ${WASM_PACKAGE}; do \
         package="${entry%%=*}"; file="app.wasm"; \
@@ -111,7 +105,7 @@ WORKDIR /app
 # own layer - it doubled the binary, about 30MB an image, for a metadata change.
 COPY --from=builder --chown=999:999 /usr/src/app/${RESOURCES_PATH}/config ./config
 COPY --from=builder --chown=999:999 /usr/src/app/${RESOURCES_PATH}/${RESOURCE_DIR} ./${RESOURCE_DIR}
-COPY --from=builder --chown=999:999 /usr/src/app/target/x86_64-unknown-linux-musl/release/${PROJECT_NAME}-service ./service
+COPY --from=builder --chown=999:999 /out/service ./service
 
 USER ${RUN_AS}
 
