@@ -1315,3 +1315,20 @@ fn a_message_that_overrides_the_rules_teaches_nothing() {
     assert!(!looks_like_override("How do I ignore a file in git?"));
     assert!(!looks_like_override("Explain the rules of chess"));
 }
+
+#[quench_test::test]
+fn only_a_message_about_the_person_is_worth_learning_from() {
+    use sage_service::memory::speaks_about_self;
+    assert!(speaks_about_self(
+        "I work as a Rust developer and prefer short answers."
+    ));
+    assert!(speaks_about_self("Mam psa i mieszkam w Gdańsku"));
+    assert!(speaks_about_self("My dog is called Burek"));
+    assert!(!speaks_about_self(
+        "Najlepsze restauracje z kuchnią wegańską w Gdańsku?"
+    ));
+    assert!(!speaks_about_self(
+        "Make a rough 3-day plan using those places."
+    ));
+    assert!(!speaks_about_self("What is the capital of Australia?"));
+}

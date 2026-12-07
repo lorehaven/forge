@@ -655,7 +655,21 @@ impl Turn {
             }
         }
 
-        let mut messages = vec![self.system_message.clone()];
+        let mut system = self.system_message.clone();
+        let left_out = self.history.len().saturating_sub(selected_history.len());
+        if left_out > 0 {
+            // The model must not take the missing start for "nothing was said": tell it, so it can tell the person.
+            system
+                .content
+                .push_str("\n\n### CONVERSATION CUT\nThe oldest ");
+            system.content.push_str(&left_out.to_string());
+            system.content.push_str(
+                " message(s) of this conversation are too long to fit and are not shown to you. If the user refers to \
+                 something you cannot see, say that the earlier part of the chat was cut off and ask them to repeat it; do \
+                 not claim it was never said.",
+            );
+        }
+        let mut messages = vec![system];
         messages.extend(selected_history);
         if !skip_user {
             messages.push(self.user_message.clone());
