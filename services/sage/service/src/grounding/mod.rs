@@ -323,8 +323,12 @@ pub async fn gather(
             // Shop pages that list a category carry no prices; the pages of single products do. Search once, let the
             // model pick the products that fit, then search each of them in the shops.
             let mut found = search_all(cfg, registry, provider_name, &plan).await;
+            // The follow-up alone ("find store offers") does not say what is wanted: the earlier messages do.
+            let mut earlier = recent_user_messages(history);
+            earlier.reverse();
+            let request = shopping_context_oldest_first(question, &earlier);
             let extra = product_queries(
-                &shop_products(vllm, instance, question, &found).await,
+                &shop_products(vllm, instance, &request, &found).await,
                 &shops,
             );
             if !extra.is_empty() {
@@ -586,7 +590,7 @@ pub fn product_queries(products: &[String], shops: &[String]) -> Vec<String> {
 async fn shop_products(
     vllm: &VllmClient,
     instance: &VllmInstance,
-    question: &str,
+    request: &str,
     per_query: &[Vec<Hit>],
 ) -> Vec<String> {
     let listing: String = per_query
@@ -604,14 +608,16 @@ async fn shop_products(
             role: "system".to_string(),
             content: "You pick products from shop search results. Name at most 2 specific products (brand, model and \
                       capacity, as the shop writes them) that best fit what the user asks for and that appear in the \
-                      results. No categories, no accessories. If none is a specific product, reply with an empty list."
+                      results. The product must be the thing the user wants itself, not a device that contains or \
+                      uses it (an SSD drive, not a laptop with an SSD). No categories, no accessories. If none is a \
+                      specific product, reply with an empty list."
                 .to_string(),
             tool_calls: None,
             images: None,
         },
         ChatMessage {
             role: "user".to_string(),
-            content: format!("User request:\n{}\n\nResults:\n{listing}", clip(question, 400)),
+            content: format!("What the user is looking for:\n{}\n\nResults:\n{listing}", clip(request, 600)),
             tool_calls: None,
             images: None,
         },
@@ -660,6 +666,16 @@ fn shopping_context(question: &str, recent: &[&str]) -> String {
         .chain(recent.iter().copied())
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The last user messages and the question, oldest first, as one text.
+fn shopping_context_oldest_first(question: &str, earlier: &[&str]) -> String {
+    earlier
+        .iter()
+        .copied()
+        .chain(std::iter::once(question))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Whether the question wants shop offers in Poland (the conversation says it is about Poland, the message is about buying).
