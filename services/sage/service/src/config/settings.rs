@@ -168,11 +168,14 @@ impl SageConfig {
 
         // Build list of available search providers
         let mut available_search_providers = vec!["duckduckgo".to_string(), "searxng".to_string()];
-        if std::env::var("BRAVE_SEARCH_API_KEY").is_ok() {
+        if std::env::var("BRAVE_SEARCH_API_KEY").is_ok_and(|key| !key.trim().is_empty()) {
             available_search_providers.push("brave".to_string());
         }
-        if std::env::var("SERPAPI_API_KEY").is_ok() {
+        if std::env::var("SERPAPI_API_KEY").is_ok_and(|key| !key.trim().is_empty()) {
             available_search_providers.push("serpapi".to_string());
+        }
+        if std::env::var("TAVILY_API_KEY").is_ok_and(|key| !key.trim().is_empty()) {
+            available_search_providers.push("tavily".to_string());
         }
         available_search_providers.sort();
 

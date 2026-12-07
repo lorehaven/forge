@@ -4,13 +4,17 @@ pub mod providers_brave;
 pub mod providers_duckduckgo;
 pub mod providers_searxng;
 pub mod providers_serpapi;
+pub mod providers_tavily;
 pub mod providers_wikipedia;
+pub mod quota;
 
 pub use providers_brave::BraveProvider;
 pub use providers_duckduckgo::DuckDuckGoProvider;
 pub use providers_searxng::SearxngProvider;
 pub use providers_serpapi::SerpapiProvider;
+pub use providers_tavily::TavilyProvider;
 pub use providers_wikipedia::WikipediaProvider;
+pub use quota::Metered;
 
 #[async_trait]
 pub trait SearchProvider: Send + Sync {

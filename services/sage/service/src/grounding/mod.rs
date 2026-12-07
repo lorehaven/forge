@@ -123,6 +123,11 @@ impl GroundingConfig {
 /// metered, so they are used only when chosen as the provider, or listed in `SAGE_SEARCH_FALLBACK`.
 const DEFAULT_FALLBACKS: &str = "searxng,duckduckgo";
 
+/// The metered providers of the cascade (`SAGE_SEARCH_ESCALATE`), best first. A question that names a site goes to them
+/// first, because the free metasearch engines rarely return that site's product pages; any other question reaches them
+/// only when everything free came up empty. Each stops at its own monthly quota.
+const DEFAULT_ESCALATION: &str = "tavily,serpapi";
+
 /// Parses a comma-separated provider list (`SAGE_SEARCH_FALLBACK`), lowercased, in order.
 #[must_use]
 pub fn fallback_names(spec: &str) -> Vec<String> {
@@ -154,15 +159,14 @@ pub async fn search_with_fallback_in(
     query: &str,
     fallbacks: &[String],
 ) -> Vec<Hit> {
-    let mut order: Vec<&str> = vec![primary];
-    order.extend(
-        fallbacks
-            .iter()
-            .map(String::as_str)
-            .filter(|n| *n != primary),
-    );
+    let escalation = fallback_names(&quench_core::env::get_or(
+        "SAGE_SEARCH_ESCALATE",
+        DEFAULT_ESCALATION,
+    ));
+    let order = provider_order(primary, fallbacks, &escalation, query);
 
     for name in order {
+        let name = name.as_str();
         let Some(provider) = registry.get(Some(name)) else {
             continue;
         };
@@ -183,6 +187,32 @@ pub async fn search_with_fallback_in(
         }
     }
     Vec::new()
+}
+
+/// The providers to try for a query, in order: free ones first, the metered `escalation` ones last, except for a query
+/// restricted to a site (`site:`), where they come first. Each name appears once.
+#[must_use]
+pub fn provider_order(
+    primary: &str,
+    fallbacks: &[String],
+    escalation: &[String],
+    query: &str,
+) -> Vec<String> {
+    let free = std::iter::once(primary.to_string())
+        .chain(fallbacks.iter().cloned())
+        .filter(|n| !escalation.contains(n) || n == primary);
+    let wanted: Vec<String> = if query.split_whitespace().any(|w| w.starts_with("site:")) {
+        escalation.iter().cloned().chain(free).collect()
+    } else {
+        free.chain(escalation.iter().cloned()).collect()
+    };
+    let mut seen = Vec::new();
+    for name in wanted {
+        if !seen.contains(&name) {
+            seen.push(name);
+        }
+    }
+    seen
 }
 
 /// Where the pipeline is, reported to callers that want to show progress.

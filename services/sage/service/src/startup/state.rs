@@ -39,7 +39,7 @@ impl AppState {
         let switchboard = SwitchboardClient::new();
         let vllm = VllmClient::new();
         let config = SageConfig::load();
-        let search_providers = init_search_providers();
+        let search_providers = init_search_providers(&db_wrapper.db);
         let tool_registry = init_tool_registry(
             &search_providers,
             &config.capability_profile,
@@ -71,7 +71,7 @@ impl AppState {
     }
 }
 
-fn init_search_providers() -> Arc<tools::SearchProviderRegistry> {
+fn init_search_providers(db: &quench_db::prelude::Db) -> Arc<tools::SearchProviderRegistry> {
     let mut registry = tools::SearchProviderRegistry::new();
 
     registry.register(
@@ -100,11 +100,41 @@ fn init_search_providers() -> Arc<tools::SearchProviderRegistry> {
         quench_log::info!("SearXNG provider registered with default instance");
     }
 
+    // The two metered providers stop at their free monthly quota, kept a little under the plan's size.
     if let Ok(serpapi_provider) = tools::search_providers::SerpapiProvider::from_env() {
-        registry.register("serpapi".to_string(), Box::new(serpapi_provider));
-        quench_log::info!("SerpAPI provider registered");
+        let limit = quench_core::env::get_or("SAGE_QUOTA_SERPAPI", "200")
+            .parse()
+            .unwrap_or(200);
+        registry.register(
+            "serpapi".to_string(),
+            Box::new(tools::search_providers::Metered::new(
+                Box::new(serpapi_provider),
+                "serpapi",
+                limit,
+                db.clone(),
+            )),
+        );
+        quench_log::info!("SerpAPI provider registered (quota {limit} a month)");
     } else {
         quench_log::info!("SerpAPI API key not set, provider not available");
+    }
+
+    if let Ok(tavily_provider) = tools::search_providers::TavilyProvider::from_env() {
+        let limit = quench_core::env::get_or("SAGE_QUOTA_TAVILY", "900")
+            .parse()
+            .unwrap_or(900);
+        registry.register(
+            "tavily".to_string(),
+            Box::new(tools::search_providers::Metered::new(
+                Box::new(tavily_provider),
+                "tavily",
+                limit,
+                db.clone(),
+            )),
+        );
+        quench_log::info!("Tavily provider registered (quota {limit} a month)");
+    } else {
+        quench_log::info!("Tavily API key not set, provider not available");
     }
 
     registry.register(

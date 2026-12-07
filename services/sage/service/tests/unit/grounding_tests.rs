@@ -305,21 +305,29 @@ fn web_source_label_pairs_the_numbered_domain_with_the_url() {
 }
 
 #[quench_test::test]
-async fn metered_providers_are_not_fallbacks_unless_listed() {
+async fn the_cascade_reaches_a_metered_provider_when_the_free_ones_fail() {
     let reg = registry(vec![
         ("searxng", Err("down".into())),
         ("duckduckgo", Err("blocked".into())),
         ("serpapi", Ok(GOOD.into())),
     ]);
     let default = fallback_names("searxng,duckduckgo");
-    assert_eq!(
-        search_with_fallback_in(&reg, "searxng", "q", &default).await,
-        [] as [sage_service::grounding::Hit; 0]
-    );
+    let hits = search_with_fallback_in(&reg, "searxng", "q", &default).await;
+    assert_eq!(hits.len(), 1);
+}
 
-    let opted_in = fallback_names(" SearXNG , serpapi ,, ");
-    assert_eq!(opted_in, ["searxng", "serpapi"]);
-    let hits = search_with_fallback_in(&reg, "searxng", "q", &opted_in).await;
+#[quench_test::test]
+async fn a_used_up_quota_is_skipped_and_the_next_provider_answers() {
+    let reg = registry(vec![
+        ("searxng", Err("down".into())),
+        (
+            "tavily",
+            Err("tavily: this month's free quota (900) is used up".into()),
+        ),
+        ("serpapi", Ok(GOOD.into())),
+    ]);
+    let default = fallback_names("searxng,duckduckgo");
+    let hits = search_with_fallback_in(&reg, "searxng", "site:example.com q", &default).await;
     assert_eq!(hits.len(), 1);
 }
 
@@ -1548,4 +1556,62 @@ fn a_rewrite_that_loses_the_list_or_most_of_the_text_is_not_kept() {
         "1. a one\n2. a two\n3. a three",
         "a one a two a three"
     ));
+}
+
+fn names(list: &[&str]) -> Vec<String> {
+    list.iter().map(ToString::to_string).collect()
+}
+
+#[quench_test::test]
+fn provider_order_puts_the_metered_providers_last_for_a_plain_query() {
+    let order = provider_order(
+        "searxng",
+        &names(&["searxng", "duckduckgo"]),
+        &names(&["tavily", "serpapi"]),
+        "rust ownership",
+    );
+    assert_eq!(
+        order,
+        names(&["searxng", "duckduckgo", "tavily", "serpapi"])
+    );
+}
+
+#[quench_test::test]
+fn provider_order_puts_the_metered_providers_first_for_a_site_query() {
+    let order = provider_order(
+        "searxng",
+        &names(&["searxng", "duckduckgo"]),
+        &names(&["tavily", "serpapi"]),
+        "site:mediaexpert.pl ssd 2tb",
+    );
+    assert_eq!(
+        order,
+        names(&["tavily", "serpapi", "searxng", "duckduckgo"])
+    );
+}
+
+#[quench_test::test]
+fn provider_order_keeps_a_chosen_metered_provider_first_once() {
+    let order = provider_order(
+        "serpapi",
+        &names(&["searxng", "duckduckgo"]),
+        &names(&["tavily", "serpapi"]),
+        "rust ownership",
+    );
+    assert_eq!(
+        order,
+        names(&["serpapi", "searxng", "duckduckgo", "tavily"])
+    );
+}
+
+#[quench_test::test]
+fn tavily_split_sites_moves_site_words_out_of_the_query() {
+    use sage_service::tools::search_providers::providers_tavily::split_sites;
+    let (text, sites) = split_sites("site:MediaExpert.pl ssd 2TB site:x-kom.pl");
+    assert_eq!(text, "ssd 2TB");
+    assert_eq!(sites, names(&["mediaexpert.pl", "x-kom.pl"]));
+    assert_eq!(
+        split_sites("plain query"),
+        ("plain query".to_string(), vec![])
+    );
 }

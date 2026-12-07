@@ -1,0 +1,15 @@
+[[migrations]]
+id = "0005-search-usage"
+author = "sage-service"
+since = "0.2.2"
+
+# How many searches each metered web-search provider (Tavily, SerpAPI) has answered this month, so the cascade stops at the free quota.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.search_usage (
+    provider TEXT NOT NULL,
+    month TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (provider, month)
+);
+"""
