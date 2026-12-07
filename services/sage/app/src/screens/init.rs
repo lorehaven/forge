@@ -24,7 +24,7 @@ pub fn initializing(env: &Env, state: &State) -> View {
             if let Some(view) = models.get() {
                 for model in &view.defaults {
                     let (modifier, key) = presentation(&model.state);
-                    let mut name = span().text(model.name.clone());
+                    let mut name = span().text(super::chat::model_label(&model.name));
                     if model.embedding {
                         name = span()
                             .child(name)

@@ -62,9 +62,9 @@ fn validate_search_providers(config: &SageConfig) {
     for provider in &config.available_search_providers {
         match provider.as_str() {
             "brave" => {
-                if std::env::var("BRAVE_API_KEY").is_err() {
+                if std::env::var("BRAVE_SEARCH_API_KEY").is_err() {
                     quench_log::warn!(
-                        "Brave Search provider configured but BRAVE_API_KEY is not set"
+                        "Brave Search provider configured but BRAVE_SEARCH_API_KEY is not set"
                     );
                 } else {
                     quench_log::debug!("Brave Search provider is configured");

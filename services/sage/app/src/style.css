@@ -189,6 +189,8 @@
 .sg-init-subtitle{color:var(--sg-text-3)}
 .sg-model-rows{display:flex;flex-direction:column;gap:.5rem}
 .sg-model-row{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.6rem .9rem;border:1px solid var(--sg-border);border-radius:.75rem}
+.sg-model-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sg-model-status{flex-shrink:0}
 .sg-model-status{font-size:.85rem;font-weight:600;color:var(--sg-text-3)}
 .sg-model-status-running{color:var(--fui-success-soft-text)}
 .sg-model-status-starting{color:var(--fui-warning-soft-text)}

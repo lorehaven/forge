@@ -197,7 +197,7 @@ pub async fn extract(
             images: None,
         },
     ];
-    let Ok(Ok(raw)) = tokio::time::timeout(
+    let raw = match tokio::time::timeout(
         Duration::from_secs(25),
         vllm.chat_json(
             &instance.host,
@@ -210,10 +210,20 @@ pub async fn extract(
         ),
     )
     .await
-    else {
-        return Vec::new();
+    {
+        Ok(Ok(raw)) => raw,
+        Ok(Err(error)) => {
+            quench_log::warn!("memory: the model call failed: {error}");
+            return Vec::new();
+        }
+        Err(_) => {
+            quench_log::warn!("memory: the model call timed out");
+            return Vec::new();
+        }
     };
-    parse_facts(&raw, known)
+    let facts = parse_facts(&raw, known);
+    quench_log::info!("memory: {} new fact(s) from reply {:?}", facts.len(), raw);
+    facts
 }
 
 /// The facts in the model's JSON answer: cleaned, at most three, none known already or repeated.

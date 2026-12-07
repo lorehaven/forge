@@ -64,7 +64,7 @@ impl SearchProvider for BraveProvider {
         let response = self
             .client
             .get(&url)
-            .header("Authorization", format!("Token {}", self.api_key))
+            .header("X-Subscription-Token", self.api_key.as_str())
             .header("Accept", "application/json")
             .timeout(std::time::Duration::from_secs(10))
             .send()
@@ -78,7 +78,7 @@ impl SearchProvider for BraveProvider {
         let status = response.status();
         quench_log::info!("Brave Search response status: {}", status);
 
-        if status == 401 {
+        if status == 401 || status == 403 || status == 422 {
             return Err("Brave Search: Invalid API key".to_string());
         }
 

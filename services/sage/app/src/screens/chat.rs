@@ -548,7 +548,7 @@ fn navigator(env: &Env, state: &State) -> View {
 }
 
 /// A model's name without the path it is stored under (`/models/org/name` is `name`).
-fn model_label(model: &str) -> String {
+pub(super) fn model_label(model: &str) -> String {
     let name = model
         .trim_end_matches('/')
         .rsplit('/')
