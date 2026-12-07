@@ -64,7 +64,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "conveyor"
-version = "0.7.28"
+version = "0.7.29"
 dependencies = [
  "conveyor-core",
  "conveyor-pipeline",
@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "daybook"
-version = "0.3.21"
+version = "0.3.22"
 dependencies = [
  "daybook-web",
  "forge-web",
@@ -450,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "foundry"
-version = "0.2.50"
+version = "0.2.51"
 dependencies = [
  "quench-args",
  "quench-cli",
@@ -523,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "gatehouse"
-version = "0.4.32"
+version = "0.4.33"
 dependencies = [
  "forge-web",
  "gatehouse-core",
@@ -602,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "gauge"
-version = "0.2.18"
+version = "0.2.19"
 dependencies = [
  "forge-web",
  "gauge-core",
@@ -668,7 +668,7 @@ dependencies = [
 
 [[package]]
 name = "genevia"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "forge-web",
  "genevia-core",
@@ -852,7 +852,7 @@ dependencies = [
 
 [[package]]
 name = "lectern"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "forge-shell",
  "quench-archive",
@@ -920,7 +920,7 @@ dependencies = [
 
 [[package]]
 name = "mailroom"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "forge-web",
  "mail-html",
@@ -1797,7 +1797,7 @@ dependencies = [
 
 [[package]]
 name = "sage"
-version = "0.7.6"
+version = "0.7.7"
 dependencies = [
  "forge-web",
  "quench-auth",
@@ -1893,7 +1893,7 @@ dependencies = [
 
 [[package]]
 name = "songbook"
-version = "0.2.10"
+version = "0.2.11"
 dependencies = [
  "forge-web",
  "quench-auth",
@@ -2002,7 +2002,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "switchboard"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "forge-web",
  "quench-auth",
@@ -2104,7 +2104,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "warehouse"
-version = "0.8.37"
+version = "0.8.38"
 dependencies = [
  "forge-web",
  "quench-archive",
@@ -2293,7 +2293,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "workbench"
-version = "0.3.17"
+version = "0.3.18"
 dependencies = [
  "forge-web",
  "quench-auth",
