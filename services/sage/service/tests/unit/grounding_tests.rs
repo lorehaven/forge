@@ -1808,3 +1808,35 @@ fn a_month_already_past_means_next_year() {
         assert_eq!(q, ["x 2026"], "{question}");
     }
 }
+
+#[quench_test::test]
+fn a_plan_of_places_is_searched_even_when_the_planner_skipped_it() {
+    let mut plan = Plan {
+        needs_search: false,
+        queries: vec![],
+    };
+    force_plan_search(
+        &mut plan,
+        &[
+            "I want a long weekend in Lisbon in March",
+            "Make a rough 3-day plan using those places.",
+        ],
+    );
+    assert!(plan.needs_search);
+    assert_eq!(plan.queries.len(), 1);
+    assert!(plan.queries[0].contains("Lisbon") && plan.queries[0].ends_with("itinerary"));
+    // a plan the planner already searched for, and a message that is no plan, stay as they are
+    let mut kept = Plan {
+        needs_search: true,
+        queries: vec!["lisbon itinerary".into()],
+    };
+    force_plan_search(&mut kept, &["Make a rough 3-day plan"]);
+    assert_eq!(kept.queries, ["lisbon itinerary"]);
+    let mut none = Plan {
+        needs_search: false,
+        queries: vec![],
+    };
+    force_plan_search(&mut none, &["thanks, that was helpful"]);
+    assert!(!none.needs_search && none.queries.is_empty());
+    assert!(plan_intent("Zaplanuj mi trzy dni w Gdańsku"));
+}

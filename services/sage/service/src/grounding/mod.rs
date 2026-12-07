@@ -538,8 +538,35 @@ async fn plan(
         .collect();
     asked.reverse();
     asked.push(question);
+    force_plan_search(&mut plan, &asked);
     roll_year_forward(&mut plan.queries, &asked.join(" "), today);
     plan
+}
+
+/// Whether the message asks for a plan of places or days (an itinerary, a day-by-day plan).
+#[must_use]
+pub fn plan_intent(text: &str) -> bool {
+    quench_regex::Regex::new(
+        r"(?i)\b(itinerary|day[- ]by[- ]day|\d+[- ]day (plan|trip|itinerary)|(rough |simple |detailed )?plan (for|of|using|with|the)|plan (podróży|wycieczki|zwiedzania)|harmonogram|rozpisz|zaplanuj)\b",
+    )
+    .expect("valid regex")
+    .is_match(text)
+}
+
+/// Makes sure a plan of real places is searched, whatever the planner thought.
+///
+/// When it chose no search for such a message, the conversation about the trip (the last user messages and this one) is
+/// searched as an itinerary.
+pub fn force_plan_search(plan: &mut Plan, asked: &[&str]) {
+    let Some(question) = asked.last() else {
+        return;
+    };
+    if plan.needs_search && !plan.queries.is_empty() || !plan_intent(question) {
+        return;
+    }
+    let topic = asked.join(" ");
+    plan.needs_search = true;
+    plan.queries = vec![clip(&format!("{} itinerary", clip(&topic, 160)), 200)];
 }
 
 /// The month (1 to 12) a message names without a year, in English or Polish.
