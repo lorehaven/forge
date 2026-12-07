@@ -1775,3 +1775,36 @@ fn travel_prices_are_not_shop_prices() {
     assert!(shopping_intent("ile kosztuje dysk SSD 2TB, najlepsze ceny"));
     assert!(shopping_intent("best price for a Samsung 990 Pro 2TB"));
 }
+
+#[quench_test::test]
+fn a_month_already_past_means_next_year() {
+    let mut q = vec![
+        "cheap flights Warsaw Lisbon February 2026".to_string(),
+        "lowest fare 2026".to_string(),
+    ];
+    roll_year_forward(
+        &mut q,
+        "Czy są tanie loty do Lizbony w lutym?",
+        "2026-12-07",
+    );
+    assert_eq!(
+        q,
+        [
+            "cheap flights Warsaw Lisbon February 2027",
+            "lowest fare 2027"
+        ]
+    );
+    let mut q = vec!["x 2026".to_string()];
+    roll_year_forward(&mut q, "loty w październiku", "2026-12-07");
+    assert_eq!(q, ["x 2027"]);
+    // a month still ahead this year, a month with a year, and no month: left alone
+    for (question, today) in [
+        ("hotels in March", "2026-01-10"),
+        ("flights in February 2026", "2026-12-07"),
+        ("who won the 2026 final", "2026-12-07"),
+    ] {
+        let mut q = vec!["x 2026".to_string()];
+        roll_year_forward(&mut q, question, today);
+        assert_eq!(q, ["x 2026"], "{question}");
+    }
+}

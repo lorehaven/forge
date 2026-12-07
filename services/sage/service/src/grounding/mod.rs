@@ -526,7 +526,62 @@ async fn plan(
         "SAGE_SHOP_SITES",
         DEFAULT_SHOP_SITES,
     ));
-    add_shop_queries(plan, history, question, &shops, cfg.max_queries)
+    let mut plan = add_shop_queries(plan, history, question, &shops, cfg.max_queries);
+    roll_year_forward(&mut plan.queries, question, today);
+    plan
+}
+
+/// The month (1 to 12) a message names without a year, in English or Polish.
+fn month_named(text: &str) -> Option<u32> {
+    const MONTHS: [&str; 12] = [
+        r"jan(uary)?|stycz\w*",
+        r"feb(ruary)?|lut(y|ym|ego|emu)?",
+        r"march|marz\w*|marca|marcu",
+        r"april|kwie\w*",
+        r"may|maj\w*",
+        r"june|czerw\w*",
+        r"july|lip(iec|ca|cu)?",
+        r"aug(ust)?|sierp\w*",
+        r"sep(t(ember)?)?|wrze\w*",
+        r"oct(ober)?|paźdz\w*",
+        r"nov(ember)?|listop\w*",
+        r"dec(ember)?|grud\w*",
+    ];
+    let lower = text.to_lowercase();
+    (1u32..).zip(MONTHS).find_map(|(n, names)| {
+        quench_regex::Regex::new(&format!(r"\b({names})\b"))
+            .ok()
+            .filter(|re| re.is_match(&lower))
+            .map(|_| n)
+    })
+}
+
+/// Moves the queries' year on when the message names a month that is already behind us this year.
+///
+/// A month named without a year means its next occurrence: "flights in February" asked in December is February of next year.
+pub fn roll_year_forward(queries: &mut [String], question: &str, today: &str) {
+    let mut parts = today.split('-');
+    let (Some(year), Some(month)) = (
+        parts.next().and_then(|y| y.parse::<i32>().ok()),
+        parts.next().and_then(|m| m.parse::<u32>().ok()),
+    ) else {
+        return;
+    };
+    let names_year =
+        quench_regex::Regex::new(r"\b(19|20)\d\d\b").map_or(true, |re| re.is_match(question));
+    let Some(named) = month_named(question) else {
+        return;
+    };
+    if names_year || named >= month {
+        return;
+    }
+    let from = year.to_string();
+    let to = (year + 1).to_string();
+    for query in queries {
+        if query.contains(&from) {
+            *query = query.replace(&from, &to);
+        }
+    }
 }
 
 /// The shops searched when a question wants offers in Poland without naming a shop (`SAGE_SHOP_SITES`). Chosen because their
