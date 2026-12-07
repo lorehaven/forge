@@ -390,8 +390,14 @@ pub fn append_excerpts(out: &mut String, hits: Vec<ChunkHit>, config: &RagConfig
         );
         injected.push(hit);
     }
+    out.push_str(FILE_EXCERPT_RULE);
     injected
 }
+
+/// What the model is told after the excerpts: they are parts of the file, not all of it.
+const FILE_EXCERPT_RULE: &str = "These are only parts of the files. Answer from them. \
+     If they do not contain what the user asked, say that the excerpts do not contain it. \
+     Do not describe what a chapter or section of the file probably says, and do not guess where an answer might be.\n";
 
 /// Builds the system-prompt addition: file list plus relevant excerpts.
 /// Returns text and injected hits (for attribution), or `None` if no ready files.

@@ -109,6 +109,10 @@ fn only_hits_above_the_threshold_are_quoted_with_their_location() {
     assert_eq!(injected.len(), 2);
     assert!(out.starts_with("prefix\nRELEVANT FILE EXCERPTS\n"), "{out}");
     assert!(
+        out.ends_with("do not guess where an answer might be.\n"),
+        "the excerpts end with the rule that they are only parts: {out}"
+    );
+    assert!(
         out.contains("[guide.pdf · p.2 · similarity 0.90]\nInstall with cargo.\n"),
         "{out}"
     );
