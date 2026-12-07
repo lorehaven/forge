@@ -1584,10 +1584,8 @@ fn the_pulley_page_shows_each_device_up_down_or_never_seen_and_looks_again() {
     assert_eq!(status("new"), "never");
     let office = l.r.text_of(find(&l.r, "a", ("data-device", "office")));
     assert!(office.contains("last seen 3h 12m ago"), "{office}");
-    assert!(
-        office.contains("Offline: not heard from for 3h 12m"),
-        "{office}"
-    );
+    assert!(office.contains("Offline"), "{office}");
+    assert!(!office.contains("not heard from"), "{office}");
     let nas = l.r.text_of(find(&l.r, "a", ("data-device", "nas")));
     assert!(nas.contains("nas-box · windows · pulley 0.3.0"), "{nas}");
     assert!(nas.contains("Jobs: 2 · failing: 1"), "{nas}");

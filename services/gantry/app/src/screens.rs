@@ -90,7 +90,7 @@ pub(crate) fn sidebar(env: &Env, router: &Router, state: &State) -> View {
         let mut fourth = link(&services)
             .class("fui-nav-item")
             .attr("id", "nav-services")
-            .child(forge_shell::icon("globe"))
+            .child(forge_shell::icon("grid"))
             .child(span().text(env.t.t("ui_nav_services")));
         let mut fifth = link(&profile)
             .class("fui-nav-item")

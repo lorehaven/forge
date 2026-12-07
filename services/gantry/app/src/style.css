@@ -122,3 +122,4 @@ details.gt-details > summary { cursor: pointer; color: var(--fui-text-tertiary);
 .gt-subnav-item { display: block; padding: .3125rem .5rem .3125rem 2.125rem; border-radius: var(--fui-radius-lg); font-size: .8125rem; color: var(--fui-text-secondary) !important; text-decoration: none; }
 .gt-subnav-item:hover { background: var(--fui-surface-hover); }
 #sub-overview { padding-left: 1.625rem; }
+.gt-alert-short { display: inline-flex; align-items: center; gap: .25rem; font-size: .875rem; white-space: nowrap; }

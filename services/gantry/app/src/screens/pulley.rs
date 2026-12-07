@@ -178,16 +178,19 @@ fn card(env: &Env, device: &PulleyDevice) -> Element {
     let mut foot = div()
         .class("gt-app-foot")
         .child(span().class("gt-muted").text(seen));
-    if let Some(level) = worst(device).filter(|level| *level != Level::Info) {
-        let first = notes(device).into_iter().next();
+    if let Some(level) = worst(device).filter(|level| *level != Level::Info)
+        && let Some(note) = notes(device).into_iter().next()
+    {
+        let (class, glyph) = if level == Level::Error {
+            ("gt-error gt-alert-short", "circle-alert")
+        } else {
+            ("gt-update gt-alert-short", "triangle-alert")
+        };
         foot = foot.child(
             span()
-                .class(if level == Level::Error {
-                    "gt-error"
-                } else {
-                    "gt-update"
-                })
-                .text(first.map(|note| note_text(env, &note)).unwrap_or_default()),
+                .class(class)
+                .child(forge_shell::icon(glyph))
+                .child(span().text(env.t.t(&format!("{}_short", note.key)))),
         );
     }
     card.child(foot)
