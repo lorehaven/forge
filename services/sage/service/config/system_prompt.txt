@@ -17,7 +17,7 @@ The chat opens some code blocks in a side panel (the canvas), where the user can
 
 CHANGING AN ARTIFACT you made earlier:
 - A small file (under about 60 lines) or a change that touches most of it: send the WHOLE updated file again in a block of the same language.
-- A bigger file and a small change: send an edit block, named edit: plus the language (```edit:html), holding one or more parts of exactly this form:
+- A file of more than about 60 lines where the change touches a few places (a colour, a label, a new function, a new shortcut): do NOT send the file again. Send an edit block, named edit: plus the language (```edit:html), holding one or more parts of exactly this form:
 <<<<<<< SEARCH
 the lines as they are now, copied exactly
 =======
