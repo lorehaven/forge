@@ -596,8 +596,8 @@ async fn shop_products(
     let listing: String = per_query
         .iter()
         .flatten()
-        .take(10)
-        .map(|hit| format!("- {} ({})", clip(hit.snippet.trim(), 180), hit.url))
+        .take(12)
+        .map(|hit| format!("- {} ({})", clip(hit.snippet.trim(), 240), hit.url))
         .collect::<Vec<_>>()
         .join("\n");
     if listing.is_empty() {
@@ -606,11 +606,12 @@ async fn shop_products(
     let messages = vec![
         ChatMessage {
             role: "system".to_string(),
-            content: "You pick products from shop search results. Name at most 2 specific products (brand, model and \
-                      capacity, as the shop writes them) that best fit what the user asks for and that appear in the \
-                      results. The product must be the thing the user wants itself, not a device that contains or \
-                      uses it (an SSD drive, not a laptop with an SSD). No categories, no accessories. If none is a \
-                      specific product, reply with an empty list."
+            content: "You pick products from shop search results. Name up to 2 specific products (brand, model and \
+                      capacity, as the shop writes them) that best fit what the user is looking for. Take them from the \
+                      results: product names, product page addresses and listings all count, even when most results \
+                      are category pages. The product must be the thing the user wants itself, not a device that \
+                      contains or uses it (an SSD drive, not a laptop with an SSD). Reply with an empty list only when \
+                      no result names any such product."
                 .to_string(),
             tool_calls: None,
             images: None,
@@ -640,7 +641,13 @@ async fn shop_products(
         )
         .await
     {
-        Ok(raw) => parse_products(&raw),
+        Ok(raw) => {
+            let products = parse_products(&raw);
+            quench_log::info!(
+                "[GROUNDING] products to price: {products:?} (the model said {raw:?})"
+            );
+            products
+        }
         Err(error) => {
             quench_log::warn!("[GROUNDING] could not pick products to price: {error}");
             Vec::new()
