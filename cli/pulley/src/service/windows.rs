@@ -11,34 +11,12 @@ pub fn install() -> Result<(), Box<dyn std::error::Error>> {
     let exe = std::env::current_exe()?;
     let task_run = super::task_command(&exe);
 
-    run_schtasks(&[
-        "/Create", "/TN", TASK_NAME, "/TR", &task_run, "/SC", "ONLOGON", "/RL", "LIMITED", "/F",
-    ])?;
+    register(&exe, &task_run)?;
     print_status(
         Tone::Success,
         "service",
         &format!("registered scheduled task `{TASK_NAME}` to run `pulley daemon` at logon"),
     );
-
-    // What `schtasks /Create` cannot set: without these, Windows ends the daemon when the PC goes onto battery and after
-    // 72 hours, and does not start it again until the next logon.
-    let hardened = Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &super::task_settings_script(TASK_NAME),
-        ])
-        .status()
-        .is_ok_and(|status| status.success());
-    if !hardened {
-        print_status(
-            Tone::Warn,
-            "service",
-            "could not set the task to keep running on battery and without a time limit: Windows may stop pulley when the PC \
-             goes onto battery (Task Scheduler > Pulley > Conditions / Settings)",
-        );
-    }
 
     // A daemon already running keeps its old program and settings until it is restarted: end it first (nothing to end
     // is fine).
@@ -64,6 +42,38 @@ pub fn install() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
+}
+
+/// Creates the task from XML, with the settings a daemon needs (see [`super::task_xml`]); where that is refused, the
+/// plain `schtasks /Create`, whose task Windows ends on battery and after 72 hours.
+fn register(exe: &std::path::Path, task_run: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let user = match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
+        (Ok(domain), Ok(name)) => format!("{domain}\\{name}"),
+        (_, Ok(name)) => name,
+        _ => String::new(),
+    };
+    let xml = std::env::temp_dir().join("pulley-task.xml");
+    let created = !user.is_empty()
+        && std::fs::write(&xml, super::utf16_file(&super::task_xml(exe, &user))).is_ok()
+        && Command::new("schtasks")
+            .args(["/Create", "/TN", TASK_NAME, "/XML"])
+            .arg(&xml)
+            .arg("/F")
+            .status()
+            .is_ok_and(|status| status.success());
+    let _ = std::fs::remove_file(&xml);
+    if created {
+        return Ok(());
+    }
+    print_status(
+        Tone::Warn,
+        "service",
+        "could not create the task with its full settings; using the plain one, which Windows ends when the PC goes onto \
+         battery and after 72 hours",
+    );
+    run_schtasks(&[
+        "/Create", "/TN", TASK_NAME, "/TR", task_run, "/SC", "ONLOGON", "/RL", "LIMITED", "/F",
+    ])
 }
 
 pub fn uninstall() -> Result<(), Box<dyn std::error::Error>> {
