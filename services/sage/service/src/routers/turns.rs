@@ -790,7 +790,13 @@ impl Turn {
             &self.instance,
             &full_content,
             grounding.web_sources.len(),
-            &crate::files::rag::with_file_evidence(&grounding.evidence, &self.injected_rag_hits),
+            &crate::grounding::with_earlier_user_messages(
+                &crate::files::rag::with_file_evidence(
+                    &grounding.evidence,
+                    &self.injected_rag_hits,
+                ),
+                &self.history,
+            ),
             &self.today,
             &grounding.question,
         )

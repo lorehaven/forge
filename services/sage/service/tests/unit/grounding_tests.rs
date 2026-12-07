@@ -1854,3 +1854,42 @@ fn a_request_to_reshape_the_last_answer_needs_no_search() {
     assert!(!reformat_intent("How to make a table in Word?"));
     assert!(!reformat_intent("What is the capital of Australia?"));
 }
+
+#[quench_test::test]
+fn list_markers_left_alone_on_a_line_are_dropped() {
+    let text =
+        "Here is what the sources say:\n1. A real item [1]\n2.\n3. \n- \n- another item\n* \nEnd.";
+    assert_eq!(
+        drop_empty_list_items(text),
+        "Here is what the sources say:\n1. A real item [1]\n- another item\nEnd."
+    );
+    assert_eq!(drop_empty_list_items("no list here\n"), "no list here\n");
+}
+
+#[quench_test::test]
+fn the_users_earlier_figures_count_as_evidence() {
+    let user = |t: &str| sage_service::clients::vllm::ChatMessage {
+        role: "user".into(),
+        content: t.into(),
+        tool_calls: None,
+        images: None,
+    };
+    let assistant = |t: &str| sage_service::clients::vllm::ChatMessage {
+        role: "assistant".into(),
+        content: t.into(),
+        tool_calls: None,
+        images: None,
+    };
+    let out = with_earlier_user_messages(
+        "[1] shop page",
+        &[
+            user("laptops under 4000 zł"),
+            assistant("none found"),
+            user("only 32 GB RAM"),
+        ],
+    );
+    assert!(out.starts_with("[1] shop page"));
+    assert!(out.contains("laptops under 4000 zł") && out.contains("only 32 GB RAM"));
+    assert!(!out.contains("none found"));
+    assert_eq!(with_earlier_user_messages("[1] x", &[]), "[1] x");
+}

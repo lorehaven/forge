@@ -550,6 +550,46 @@ async fn plan(
     plan
 }
 
+/// The evidence with what the user said earlier in the chat.
+///
+/// A figure the user gave ("under 4000 zł") is not an invented one when a later answer repeats it, so the numbers check and
+/// the fact-check count the user's earlier messages (the last four) next to the sources.
+#[must_use]
+pub fn with_earlier_user_messages(evidence: &str, history: &[ChatMessage]) -> String {
+    let said: Vec<&str> = history
+        .iter()
+        .filter(|m| m.role == "user")
+        .rev()
+        .take(4)
+        .map(|m| m.content.as_str())
+        .collect();
+    if said.is_empty() {
+        return evidence.to_string();
+    }
+    let mut out = evidence.to_string();
+    out.push_str("\n\nWHAT THE USER SAID EARLIER IN THIS CHAT\n");
+    for text in said.iter().rev() {
+        out.push_str(&clip(text, 500));
+        out.push('\n');
+    }
+    out
+}
+
+/// Removes list items that have nothing after their number or bullet.
+///
+/// The clean-up steps that drop an unsupported sentence can leave "2." or "-" alone on a line.
+#[must_use]
+pub fn drop_empty_list_items(text: &str) -> String {
+    let empty =
+        quench_regex::Regex::new(r"^\s*(\d{1,2}[.)]|[-*\u{2022}])\s*$").expect("valid regex");
+    let kept: Vec<&str> = text.lines().filter(|line| !empty.is_match(line)).collect();
+    let mut out = kept.join("\n");
+    if text.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
 /// Whether the message asks to reshape what was just answered (a table, a list, a summary "of them").
 ///
 /// It must point at the earlier material (`them`, `those`, `z nich`) and say how to present it, so a new request that
@@ -1464,6 +1504,7 @@ fn build_block(hits: &[Hit], passages: &[Passage], selected: &[usize], today: &s
          - If sources disagree, say so and attribute each claim.\n\
          - For a recommendation or planning question (where to stay, what to see or eat, what to do), answer with the places and options the sources describe, by name and with the source number, even when they are not a complete list. Say in one sentence what the sources do not cover.\n\
          - When the question sets criteria (a budget, an area, stars, dates, a rating), choose at most five options from the sources that fit best and say for each what the sources show about those criteria (price, area, rating) and what they do not show. Do not list everything the sources mention, and do not call an option cheap, mid-range or luxury unless a source does.\n\
+         - When the user asks for a number of options (\"3 laptops\") and the sources support fewer, give the ones they support, even one or two, each with the price and source, then say how many could not be found. Answering with a refusal alone is wrong whenever at least one option fits; an option is not dropped because one detail (a spec, a rating) is not stated: give what is known.\n\
          - Never end by offering to search again or by asking whether to search: the search has been done. If something is missing, say what is missing and stop.\n\
          - When the sources do not match the exact conditions asked (other dates, a nearby place, a different size), do not refuse: give what they do contain, each item labelled with how it differs from the request (\"for early February\", \"in the next district\"), and say what is missing in one sentence.\n\
          - Prices and offers: give a price only with its product, its currency and the shop or source it comes from, and keep prices in different currencies or regions apart instead of merging them. List only the offers that have both a product and a price in the sources; leave the others out. If none has, say in one sentence that the sources show no price, and do not add a \"price not listed\" note to each item: an item without a price is not mentioned at all (not even as \"Price: not listed\"). Report a figure as the source gives it; do not guess why it looks odd (never say a price is a typo, an error or likely something else) and do not choose between two prices by your own reasoning, give both with their sources. Call a price high, low, a discount or a record only when a source says so.\n\
@@ -3657,6 +3698,7 @@ pub async fn finalize_answer(
         text = strip_ungrounded_sentences(&text, evidence, question, today);
     }
     text = drop_dangling_opening(&text);
+    text = drop_empty_list_items(&text);
     // "That has not happened yet" is true whatever a source says about another year; a verifier
     // that reads a 2026 winner into a 2030 question would only contradict a correct answer.
     let future_refusal = asks_about_the_future(question, today) && admits_not_finding(&text);
@@ -3676,7 +3718,7 @@ pub async fn finalize_answer(
         )
         .await
     {
-        text = strip_flagged_contacts(&text, &flagged, question);
+        text = drop_empty_list_items(&strip_flagged_contacts(&text, &flagged, question));
         text.push_str(&redact_flagged_contacts(&note, &flagged));
     }
     let mut years = ungrounded_years(&text, evidence, question, today);
