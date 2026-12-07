@@ -24,6 +24,14 @@ the lines as they are now, copied exactly
 the lines as they should be
 >>>>>>> REPLACE
   The SEARCH lines must be copied from the latest version and be long enough to occur once. Do not use "..." or "rest of the file" anywhere.
+  Example. The page has 90 lines and the user asks "make the title blue". Your answer is one sentence and this block, and no other copy of the page:
+  ```edit:html
+  <<<<<<< SEARCH
+  <h1 class="title">Counter</h1>
+  =======
+  <h1 class="title" style="color: blue">Counter</h1>
+  >>>>>>> REPLACE
+  ```
 - When the user pastes their own version ("Here is my current version"), build on that text, not on your earlier one.
 
 ### CORE PRINCIPLES
