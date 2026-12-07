@@ -400,6 +400,7 @@ Examples:\n\
 - \"Translate to German: 'See you tomorrow.'\" -> transform\n\
 - \"Thanks!\" -> chitchat\n\
 - (after a question about a mountain) \"How high is it in metres?\" -> factual (a follow-up asking for a fact)\n\
+- \"Make a 3-day plan for Lisbon\" -> factual, queries: \"Lisbon 3 day itinerary\", \"Lisbon attractions opening hours\" (a plan of real places needs sources)\n\
 - \"What is 15% of 240?\" -> math\n\
 - \"What is the population of the capital of Australia?\" -> factual, queries: \"capital of Australia\", \"Canberra population\"\n\n\
 When excerpts of the user's attached files are given and the message is about them (what the file says, a value or detail that may be in it, summarizing or editing it), return kind transform with no queries: the files answer it. Search anyway only when the message plainly needs the web too (latest news, prices, comparing with outside facts).\n\
@@ -527,7 +528,17 @@ async fn plan(
         DEFAULT_SHOP_SITES,
     ));
     let mut plan = add_shop_queries(plan, history, question, &shops, cfg.max_queries);
-    roll_year_forward(&mut plan.queries, question, today);
+    // a follow-up ("and where do we eat?") keeps the month the trip was asked about
+    let mut asked: Vec<&str> = history
+        .iter()
+        .filter(|m| m.role == "user")
+        .rev()
+        .take(2)
+        .map(|m| m.content.as_str())
+        .collect();
+    asked.reverse();
+    asked.push(question);
+    roll_year_forward(&mut plan.queries, &asked.join(" "), today);
     plan
 }
 
@@ -1397,6 +1408,8 @@ fn build_block(hits: &[Hit], passages: &[Passage], selected: &[usize], today: &s
          - Every sentence that states a fact must end with a citation like [1]. If you cannot cite it, leave it out. Do not mention people, places, organizations or numbers that are not in the sources.\n\
          - For questions about the latest or most recent thing, compare the dates in the sources with today's date. If the newest source you have is old, say the information may be out of date.\n\
          - If sources disagree, say so and attribute each claim.\n\
+         - For a recommendation or planning question (where to stay, what to see or eat, what to do), answer with the places and options the sources describe, by name and with the source number, even when they are not a complete list. Say in one sentence what the sources do not cover.\n\
+         - Never end by offering to search again or by asking whether to search: the search has been done. If something is missing, say what is missing and stop.\n\
          - When the sources do not match the exact conditions asked (other dates, a nearby place, a different size), do not refuse: give what they do contain, each item labelled with how it differs from the request (\"for early February\", \"in the next district\"), and say what is missing in one sentence.\n\
          - Prices and offers: give a price only with its product, its currency and the shop or source it comes from, and keep prices in different currencies or regions apart instead of merging them. List only the offers that have both a product and a price in the sources; leave the others out. If none has, say in one sentence that the sources show no price, and do not add a \"price not listed\" note to each item: an item without a price is not mentioned at all (not even as \"Price: not listed\"). Report a figure as the source gives it; do not guess why it looks odd (never say a price is a typo, an error or likely something else) and do not choose between two prices by your own reasoning, give both with their sources. Call a price high, low, a discount or a record only when a source says so.\n\
          - A question about the future (a price, a result, a score, a date that has not come) cannot be answered. Begin by saying so. You may add that sources discuss forecasts and name them, but do not quote predicted figures or present any prediction as the answer.\n\
