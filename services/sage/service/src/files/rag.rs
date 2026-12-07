@@ -395,6 +395,47 @@ pub fn append_excerpts(out: &mut String, hits: Vec<ChunkHit>, config: &RagConfig
     injected
 }
 
+/// Cuts a closing request to paste, upload or share the file again off an answer about uploaded files.
+///
+/// The files are already uploaded and were searched, so "paste the relevant text" or "upload the handbook" only sends the
+/// reader off to do what they already did. Only a short closing block that names such an action and a file-like thing is
+/// removed, and only when an answer remains before it; a block with a citation stays.
+#[must_use]
+pub fn strip_share_requests(text: &str) -> String {
+    let start = quench_regex::Regex::new(concat!(
+        r"(?i)(?:\bi (?:would |will )?need you to\b|\bi need (?:the|you to)\b|\bto answer (?:your|this)\b[^.\n]{0,100}\bneed\b",
+        r"|\bplease (?:paste|upload|share|provide|send|attach)\b|\bif you (?:can |could |would )?(?:paste|upload|share|provide|send|attach)\b",
+        r"|\bif you have (?:the )?(?:full|complete|whole|specific|relevant|actual)\b|\bonce you (?:provide|paste|upload|share|send)\b",
+        r"|\byou (?:can|could|may) (?:paste|upload|share|provide)\b|\bpotrzebuj\w+|\bproszę (?:wkleić|przesłać|udostępnić|wgrać|podać)",
+        r"|\bjeśli (?:masz|możesz|dysponujesz)\b[^.\n]{0,80}\b(?:wklej|prześl|udostępn|wgra)\w*)",
+    ))
+    .expect("valid regex");
+    let action = quench_regex::Regex::new(
+        r"(?i)\b(?:paste|upload|share|provide|send|attach|link)\b|wklej|wklei|prześl|przesła|udostępn|wgraj|wgrać|podaj|podać|załącz",
+    )
+    .expect("valid regex");
+    let thing = quench_regex::Regex::new(
+        r"(?i)\b(?:file|files|document|handbook|text|section|excerpt|link|pdf|source|material)\b|plik|dokument|tekst|fragment|podręcznik|materiał",
+    )
+    .expect("valid regex");
+    let cited = quench_regex::Regex::new(r"\[\d+\]").expect("valid regex");
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(first) = lines.iter().position(|l| start.is_match(l)) else {
+        return text.to_string();
+    };
+    let tail = lines[first..].join("\n");
+    let head = lines[..first].join("\n");
+    if head.trim().is_empty()
+        || tail.len() > 700
+        || cited.is_match(&tail)
+        || !action.is_match(&tail)
+        || !thing.is_match(&tail)
+    {
+        return text.to_string();
+    }
+    head.trim_end().to_string()
+}
+
 /// What the model is told when the files exist but nothing in them matched the message.
 ///
 /// Without it a model that sees only a list of file names tends to say it cannot see the file.
@@ -433,7 +474,29 @@ pub async fn augment_system_prompt(
         .filter(|f| f.status == STATUS_READY && !crate::files::is_image_mime(&f.mime_type))
         .collect();
     if ready_files.is_empty() {
-        return None;
+        let pending: Vec<_> = files
+            .iter()
+            .filter(|f| {
+                (f.status == super::STATUS_UPLOADED || f.status == super::STATUS_PROCESSING)
+                    && !crate::files::is_image_mime(&f.mime_type)
+            })
+            .collect();
+        if pending.is_empty() {
+            return None;
+        }
+        // The user attached the file a moment ago: say so, or the model claims it cannot see one.
+        let mut out = String::from(
+            "\n\nUPLOADED FILES STILL BEING PROCESSED\n\
+             The user has uploaded these files, but they are not readable yet:\n",
+        );
+        for file in &pending {
+            let _ = writeln!(out, "- {}", file.file_name);
+        }
+        out.push_str(
+            "Tell the user the file is still being processed and to ask again in a moment. \
+             Do not say that you cannot see it and do not ask for it again.\n",
+        );
+        return Some((out, Vec::new()));
     }
 
     let mut out = String::from(

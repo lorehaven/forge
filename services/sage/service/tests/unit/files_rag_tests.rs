@@ -257,11 +257,17 @@ async fn the_prompt_addition_lists_ready_documents_and_skips_the_rest() {
         ))
         .await
         .unwrap();
-    // images and unfinished files do not count
+    // images do not count; a file still being processed is announced, not searched
+    let (pending, hits) = augment_system_prompt(&db, &switchboard, &vllm, "c1", "hi")
+        .await
+        .expect("a pending file is announced");
     assert!(
-        augment_system_prompt(&db, &switchboard, &vllm, "c1", "hi")
-            .await
-            .is_none()
+        pending.contains("STILL BEING PROCESSED") && pending.contains("busy.pdf"),
+        "{pending}"
+    );
+    assert!(
+        !pending.contains("photo.png") && hits.is_empty(),
+        "{pending}"
     );
 
     files
@@ -362,4 +368,35 @@ fn the_planner_gets_a_short_summary_of_the_attached_passages() {
     assert!(out.starts_with("- notes.txt: The code is KOALA-4417."));
     assert!(out.lines().nth(1).unwrap().chars().count() < 260);
     assert_eq!(attached_summary(&[]), "");
+}
+
+#[quench_test::test]
+fn a_closing_request_to_share_the_file_again_is_cut() {
+    let a = "The excerpts from the uploaded `handbook.md` file do not contain information about the library budget.\n\nTo answer your question, I would need you to:\n1. **Paste the relevant text** from the section here, or\n2. **Upload the full handbook file** if the current excerpts are incomplete.\n\nOnce you provide that information, I can tell you what it says.";
+    assert_eq!(
+        strip_share_requests(a),
+        "The excerpts from the uploaded `handbook.md` file do not contain information about the library budget."
+    );
+    let b = "No mayor is named in the handbook.\nIf you have the full text of the handbook or a specific section, please share it, and I can look for the name there.";
+    assert_eq!(
+        strip_share_requests(b),
+        "No mayor is named in the handbook."
+    );
+    let pl = "W pliku nie ma tej informacji.\n\nJeśli masz pełny tekst dokumentu, proszę wkleić go tutaj.";
+    assert_eq!(strip_share_requests(pl), "W pliku nie ma tej informacji.");
+}
+
+#[quench_test::test]
+fn answers_that_do_not_ask_for_the_file_are_left_alone() {
+    let fine = "The fence may be 1.8 metres high [1].";
+    assert_eq!(strip_share_requests(fine), fine);
+    // an answer with nothing before the request cannot be cut to nothing
+    let only = "I need you to paste the text of the file.";
+    assert_eq!(strip_share_requests(only), only);
+    // a request that is not about a file or text stays
+    let other = "The fee is 135 EUR.\nPlease provide your country so that the right rate applies.";
+    assert_eq!(strip_share_requests(other), other);
+    // a block carrying a citation stays
+    let cited = "It says 45 days.\nIf you can share the section, I can check it [2].";
+    assert_eq!(strip_share_requests(cited), cited);
 }

@@ -501,6 +501,9 @@ impl Turn {
                 .await?;
         }
 
+        if self.system_message.content.contains("UPLOADED FILES") {
+            full_content = crate::files::rag::strip_share_requests(&full_content);
+        }
         if self.stop.is_requested() && full_content.trim().is_empty() {
             full_content = STOPPED_EARLY.to_string();
         }
