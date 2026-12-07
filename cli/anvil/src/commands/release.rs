@@ -24,10 +24,11 @@ pub enum ReleaseKind {
 /// other metadata-only edits, so a README-only commit doesn't trigger a
 /// release. Stylesheets, scripts, pages and icons count: services compile them in with `include_str!`,
 /// so a CSS-only change still changes the binary. So do templates (`*.tpl`): `quench-tool` embeds the files it writes
-/// into a new project, and a template-only edit is a new tool.
+/// into a new project, and a template-only edit is a new tool. Plain text counts too: Sage reads its system prompt
+/// (`config/system_prompt.txt`) from the image, so a prompt-only edit changes what the service does.
 const RELEASE_RELEVANT_EXTENSIONS: &[&str] = &[
     "rs", "toml", "j2", "feature", "ftl", "yaml", "yml", "sh", "py", "sql", "json", "proto", "css",
-    "js", "html", "svg", "tpl",
+    "js", "html", "svg", "tpl", "txt",
 ];
 
 #[must_use]

@@ -110,6 +110,13 @@ fn is_release_relevant_file_accepts_assets_that_are_compiled_in() {
 }
 
 #[quench_test::test]
+fn is_release_relevant_file_accepts_a_prompt_file_the_image_carries() {
+    assert!(is_release_relevant_file(
+        "services/sage/service/config/system_prompt.txt"
+    ));
+}
+
+#[quench_test::test]
 fn is_release_relevant_file_accepts_templates_a_tool_embeds() {
     assert!(is_release_relevant_file(
         "templates/android/plugins/surface/kotlin/SurfaceHost.kt.tpl"
