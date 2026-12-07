@@ -81,6 +81,13 @@ fn validate_search_providers(config: &SageConfig) {
                     quench_log::debug!("SerpAPI provider is configured");
                 }
             }
+            "tavily" => {
+                if std::env::var("TAVILY_API_KEY").is_err() {
+                    quench_log::warn!("Tavily provider configured but TAVILY_API_KEY is not set");
+                } else {
+                    quench_log::debug!("Tavily provider is configured");
+                }
+            }
             "duckduckgo" => {
                 quench_log::debug!("DuckDuckGo provider is available (no API key required)");
             }

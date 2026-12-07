@@ -1615,3 +1615,96 @@ fn tavily_split_sites_moves_site_words_out_of_the_query() {
         ("plain query".to_string(), vec![])
     );
 }
+
+#[quench_test::test]
+fn shopping_intent_reads_buying_words_in_english_and_polish() {
+    assert!(shopping_intent("find specific store offers, please"));
+    assert!(shopping_intent("ile kosztuje dysk SSD 2 TB, jaka cena?"));
+    assert!(shopping_intent("best price for a 2 TB SSD"));
+    assert!(!shopping_intent("how does an SSD store data?"));
+}
+
+#[quench_test::test]
+fn add_shop_queries_searches_polish_shops_for_a_shopping_question() {
+    let shops = names(&["x-kom.pl", "komputronik.pl"]);
+    let plan = Plan {
+        needs_search: true,
+        queries: vec!["fast reliable 2 TB SSD price Poland".to_string()],
+    };
+    let out = add_shop_queries(plan, &[], "price of a fast 2 TB SSD in Poland", &shops, 3);
+    assert_eq!(
+        out.queries,
+        [
+            "fast reliable 2 TB SSD price Poland",
+            "site:x-kom.pl fast reliable 2 TB SSD price Poland",
+            "site:komputronik.pl fast reliable 2 TB SSD price Poland",
+        ]
+    );
+}
+
+#[quench_test::test]
+fn add_shop_queries_keeps_room_for_the_general_query_and_forces_a_search() {
+    use sage_service::clients::vllm::ChatMessage;
+    let msg = |role: &str, content: &str| ChatMessage {
+        role: role.to_string(),
+        content: content.to_string(),
+        tool_calls: None,
+        images: None,
+    };
+    let shops = names(&["x-kom.pl", "komputronik.pl"]);
+    // a follow-up the planner skipped; Poland comes from the earlier message
+    let history = vec![
+        msg(
+            "user",
+            "i'm looking for fast, reliable ssd drives, available in Poland",
+        ),
+        msg("assistant", "Here are some [1]."),
+    ];
+    let skipped = Plan {
+        needs_search: false,
+        queries: vec![],
+    };
+    let out = add_shop_queries(
+        skipped,
+        &history,
+        "find specific store offers, please",
+        &shops,
+        3,
+    );
+    assert!(out.needs_search);
+    assert_eq!(out.queries.len(), 3);
+    assert!(out.queries[0].contains("ssd drives"));
+    assert!(out.queries[1].starts_with("site:x-kom.pl "));
+    // a full plan loses its extra queries, not the shop ones
+    let full = Plan {
+        needs_search: true,
+        queries: names(&["a ssd price Poland", "b", "c"]),
+    };
+    let out = add_shop_queries(full, &[], "ssd price in Poland", &shops, 3);
+    assert_eq!(out.queries.len(), 3);
+    assert_eq!(out.queries[0], "a ssd price Poland");
+}
+
+#[quench_test::test]
+fn add_shop_queries_leaves_other_questions_alone() {
+    let shops = names(&["x-kom.pl"]);
+    let plan = Plan {
+        needs_search: true,
+        queries: vec!["ssd price".to_string()],
+    };
+    // no Poland
+    assert_eq!(
+        add_shop_queries(plan.clone(), &[], "ssd price in Germany", &shops, 3),
+        plan
+    );
+    // a shop is named already: add_site_queries handles it
+    assert_eq!(
+        add_shop_queries(plan.clone(), &[], "ssd price on mediaexpert.pl", &shops, 3),
+        plan
+    );
+    // not about buying
+    assert_eq!(
+        add_shop_queries(plan.clone(), &[], "how do SSDs work in Poland", &shops, 3),
+        plan
+    );
+}

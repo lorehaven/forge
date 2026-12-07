@@ -164,6 +164,7 @@ pub async fn search_with_fallback_in(
         DEFAULT_ESCALATION,
     ));
     let order = provider_order(primary, fallbacks, &escalation, query);
+    let first = order.first().cloned().unwrap_or_default();
 
     for name in order {
         let name = name.as_str();
@@ -174,9 +175,10 @@ pub async fn search_with_fallback_in(
             Ok(text) => {
                 let hits = parse_search_output(&text);
                 if !hits.is_empty() {
-                    if name != primary {
+                    if name != first {
                         quench_log::info!(
-                            "[GROUNDING] '{query}': {name} answered after {primary} did not"
+                            "[GROUNDING] '{query}': answered by {name} (the cascade started with {})",
+                            first
                         );
                     }
                     return hits;
@@ -467,11 +469,107 @@ async fn plan(
             fallback_plan(question)
         }
     };
-    add_site_queries(
+    let plan = add_site_queries(
         anchor_followup(plan, history, question),
         question,
         cfg.max_queries,
+    );
+    let shops = fallback_names(&quench_core::env::get_or(
+        "SAGE_SHOP_SITES",
+        DEFAULT_SHOP_SITES,
+    ));
+    add_shop_queries(plan, history, question, &shops, cfg.max_queries)
+}
+
+/// The shops searched when a question wants offers in Poland without naming a shop (`SAGE_SHOP_SITES`). Chosen because their
+/// product pages come back from the search index with the price in the text; Media Expert's price is drawn by script and is
+/// not in the text, and its pages refuse plain fetching.
+const DEFAULT_SHOP_SITES: &str = "x-kom.pl,komputronik.pl";
+
+/// Whether a message is about buying: prices, offers, shops.
+#[must_use]
+pub fn shopping_intent(text: &str) -> bool {
+    quench_regex::Regex::new(
+        r"(?i)\b(price|prices|pricing|cost|costs|buy|purchase|offer|offers|deal|deals|in stock|stores|shops|retailers?|cena|ceny|cenę|cenach|cen|kupić|oferta|oferty|ofert|ofertę|sklep\w*|promocj\w*)\b",
     )
+    .expect("valid regex")
+    .is_match(text)
+}
+
+/// Whether the text is about Poland: the word, a Polish currency, a `.pl` domain, or Polish itself.
+fn mentions_poland(text: &str) -> bool {
+    quench_regex::Regex::new(r"(?i)\b(poland|polish|polsce|polska|polski|polskie|zł|pln)\b|\.pl\b")
+        .expect("valid regex")
+        .is_match(text)
+        || detect_lang(text) == "pl"
+}
+
+/// A question that wants shop offers in Poland, without naming a shop, also searches the shops of `shops`.
+///
+/// Every query is a general web search otherwise, and that returns marketplaces, rankings and manuals instead of shop
+/// listings ("find specific store offers" got Amazon and OLX). Each shop gets the first query restricted to its site (`site:`),
+/// which the cascade sends to the metered providers first. A message that leans on the conversation ("find store offers,
+/// please") is judged with the last two user messages, and the search is forced when the planner skipped it.
+#[must_use]
+pub fn add_shop_queries(
+    mut plan: Plan,
+    history: &[ChatMessage],
+    question: &str,
+    shops: &[String],
+    max_queries: usize,
+) -> Plan {
+    if shops.is_empty() || !shopping_intent(question) || !named_sites(question).is_empty() {
+        return plan;
+    }
+    let recent: Vec<&str> = history
+        .iter()
+        .rev()
+        .filter(|m| m.role == "user")
+        .map(|m| m.content.trim())
+        .filter(|c| !c.is_empty())
+        .take(2)
+        .collect();
+    let context = std::iter::once(question)
+        .chain(recent.iter().copied())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !mentions_poland(&context) {
+        return plan;
+    }
+    if !plan.needs_search || plan.queries.is_empty() {
+        let base = match recent.first() {
+            Some(previous)
+                if question.split_whitespace().count() <= 8 && *previous != question.trim() =>
+            {
+                clip(&format!("{} {}", clip(previous, 120), question.trim()), 200)
+            }
+            _ => clip(question.trim(), 200),
+        };
+        plan = Plan {
+            needs_search: true,
+            queries: vec![base],
+        };
+    }
+    let base = plan.queries[0]
+        .split_whitespace()
+        .filter(|w| !w.starts_with("site:"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let wanted: Vec<String> = shops
+        .iter()
+        .take(2)
+        .filter(|shop| {
+            !plan
+                .queries
+                .iter()
+                .any(|q| q.to_lowercase().contains(&format!("site:{shop}")))
+        })
+        .map(|shop| clip(&format!("site:{shop} {base}"), 200))
+        .collect();
+    plan.queries
+        .truncate(max_queries.max(wanted.len() + 1) - wanted.len());
+    plan.queries.extend(wanted);
+    plan
 }
 
 /// The domains a message names ("on mediaexpert.pl", "github.com/foo"), lowercased, without `www.`.

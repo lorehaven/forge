@@ -35,6 +35,7 @@ SAGE_ or plain: see [Models](models.md) for the semantics.
 | `BRAVE_SEARCH_API_KEY` | none | Enables `brave`. A blank value counts as not set. (The startup check reads this name too.) |
 | `SERPAPI_API_KEY` | none | Enables `serpapi` (metered). A blank value counts as not set. |
 | `TAVILY_API_KEY` | none | Enables `tavily` (metered). A blank value counts as not set. |
+| `SAGE_SHOP_SITES` | `x-kom.pl,komputronik.pl` | Shops searched for offers in Poland ([Grounding](grounding.md)). |
 | `SAGE_QUOTA_TAVILY` | `900` | Searches a month `tavily` may answer (free plan: 1 000). |
 | `SAGE_QUOTA_SERPAPI` | `200` | Searches a month `serpapi` may answer (free plan: 250). |
 | `SAGE_SEARCH_ESCALATE` | `tavily,serpapi` | Metered providers of the cascade, best first ([Tools](tools.md#the-cascade-and-the-quotas)). |
