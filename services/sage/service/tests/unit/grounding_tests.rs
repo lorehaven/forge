@@ -1708,3 +1708,57 @@ fn add_shop_queries_leaves_other_questions_alone() {
         plan
     );
 }
+
+#[quench_test::test]
+fn parse_products_cleans_dedupes_and_caps_the_model_list() {
+    let raw = r#"{"products": ["  Samsung 990 PRO 2TB \n SSD ", "\"Samsung 990 pro 2tb ssd\"", "", "Kingston NV3 1TB", "Third one"]}"#;
+    assert_eq!(
+        parse_products(raw),
+        names(&["Samsung 990 PRO 2TB SSD", "Kingston NV3 1TB"])
+    );
+    assert!(parse_products("not json").is_empty());
+    assert!(parse_products(r#"{"products": []}"#).is_empty());
+}
+
+#[quench_test::test]
+fn product_queries_price_each_product_in_each_shop() {
+    let out = product_queries(
+        &names(&["Samsung 990 PRO 2TB", "Kingston NV3 1TB"]),
+        &names(&["x-kom.pl", "komputronik.pl", "morele.net"]),
+    );
+    assert_eq!(
+        out,
+        [
+            "site:x-kom.pl Samsung 990 PRO 2TB",
+            "site:komputronik.pl Samsung 990 PRO 2TB",
+            "site:x-kom.pl Kingston NV3 1TB",
+            "site:komputronik.pl Kingston NV3 1TB",
+        ]
+    );
+    assert!(product_queries(&[], &names(&["x-kom.pl"])).is_empty());
+}
+
+#[quench_test::test]
+fn wants_polish_offers_needs_buying_words_and_poland() {
+    use sage_service::clients::vllm::ChatMessage;
+    let msg = |content: &str| ChatMessage {
+        role: "user".to_string(),
+        content: content.to_string(),
+        tool_calls: None,
+        images: None,
+    };
+    let earlier = vec![msg("fast reliable ssd drives available in Poland")];
+    assert!(wants_polish_offers(
+        &earlier,
+        "find specific store offers, please"
+    ));
+    assert!(wants_polish_offers(
+        &[],
+        "ile kosztuje dysk SSD 2 TB w sklepie"
+    ));
+    assert!(!wants_polish_offers(
+        &[],
+        "find specific store offers, please"
+    ));
+    assert!(!wants_polish_offers(&earlier, "how do SSDs wear out?"));
+}

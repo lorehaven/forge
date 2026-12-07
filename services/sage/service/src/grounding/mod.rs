@@ -313,6 +313,35 @@ pub async fn gather(
         }
         quench_log::info!("[GROUNDING] queries: {:?}", plan.queries);
         report(progress, Stage::Searching(plan.queries.clone()));
+        let mut plan = plan;
+        let mut searched = None;
+        let shops = fallback_names(&quench_core::env::get_or(
+            "SAGE_SHOP_SITES",
+            DEFAULT_SHOP_SITES,
+        ));
+        if !shops.is_empty() && wants_polish_offers(history, question) {
+            // Shop pages that list a category carry no prices; the pages of single products do. Search once, let the
+            // model pick the products that fit, then search each of them in the shops.
+            let mut found = search_all(cfg, registry, provider_name, &plan).await;
+            let extra = product_queries(
+                &shop_products(vllm, instance, question, &found).await,
+                &shops,
+            );
+            if !extra.is_empty() {
+                quench_log::info!("[GROUNDING] price queries: {extra:?}");
+                report(progress, Stage::Searching(extra.clone()));
+                found.extend(
+                    join_all(
+                        extra
+                            .iter()
+                            .map(|q| search_with_fallback(registry, provider_name, q)),
+                    )
+                    .await,
+                );
+                plan.queries.extend(extra);
+            }
+            searched = Some(found);
+        }
         Some(
             retrieve(
                 cfg,
@@ -321,6 +350,7 @@ pub async fn gather(
                 registry,
                 provider_name,
                 &plan,
+                searched,
                 today,
                 progress,
             )
@@ -504,6 +534,141 @@ fn mentions_poland(text: &str) -> bool {
         || detect_lang(text) == "pl"
 }
 
+/// At most this many products get a price search of their own, in each shop.
+const MAX_PRODUCTS: usize = 2;
+
+/// The products the model named, cleaned: one line, at most 80 characters, no repeats, at most [`MAX_PRODUCTS`].
+#[must_use]
+pub fn parse_products(raw: &str) -> Vec<String> {
+    let Ok(value) = quench_serde::json::from_str::<quench_serde::Value>(raw.trim()) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = Vec::new();
+    for item in value
+        .get("products")
+        .and_then(|p| p.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.as_str())
+    {
+        let name = clip(
+            item.split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .trim_matches('"'),
+            80,
+        );
+        if !name.is_empty() && !out.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+            out.push(name);
+        }
+        if out.len() == MAX_PRODUCTS {
+            break;
+        }
+    }
+    out
+}
+
+/// The price searches for these products: each one restricted to each shop (`site:`).
+#[must_use]
+pub fn product_queries(products: &[String], shops: &[String]) -> Vec<String> {
+    products
+        .iter()
+        .flat_map(|product| {
+            shops
+                .iter()
+                .take(2)
+                .map(move |shop| clip(&format!("site:{shop} {product}"), 200))
+        })
+        .collect()
+}
+
+/// Asks the model which specific products the first search found that fit the request, so each can be priced on its own.
+async fn shop_products(
+    vllm: &VllmClient,
+    instance: &VllmInstance,
+    question: &str,
+    per_query: &[Vec<Hit>],
+) -> Vec<String> {
+    let listing: String = per_query
+        .iter()
+        .flatten()
+        .take(10)
+        .map(|hit| format!("- {} ({})", clip(hit.snippet.trim(), 180), hit.url))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if listing.is_empty() {
+        return Vec::new();
+    }
+    let messages = vec![
+        ChatMessage {
+            role: "system".to_string(),
+            content: "You pick products from shop search results. Name at most 2 specific products (brand, model and \
+                      capacity, as the shop writes them) that best fit what the user asks for and that appear in the \
+                      results. No categories, no accessories. If none is a specific product, reply with an empty list."
+                .to_string(),
+            tool_calls: None,
+            images: None,
+        },
+        ChatMessage {
+            role: "user".to_string(),
+            content: format!("User request:\n{}\n\nResults:\n{listing}", clip(question, 400)),
+            tool_calls: None,
+            images: None,
+        },
+    ];
+    let schema = quench_serde::json!({
+        "type": "object",
+        "properties": { "products": { "type": "array", "items": { "type": "string" }, "maxItems": 2 } },
+        "required": ["products"],
+        "additionalProperties": false
+    });
+    match vllm
+        .chat_json(
+            &instance.host,
+            instance.port,
+            &instance.model,
+            messages,
+            "shop_products",
+            schema,
+            120,
+        )
+        .await
+    {
+        Ok(raw) => parse_products(&raw),
+        Err(error) => {
+            quench_log::warn!("[GROUNDING] could not pick products to price: {error}");
+            Vec::new()
+        }
+    }
+}
+
+/// The last two user messages, newest first.
+fn recent_user_messages(history: &[ChatMessage]) -> Vec<&str> {
+    history
+        .iter()
+        .rev()
+        .filter(|m| m.role == "user")
+        .map(|m| m.content.trim())
+        .filter(|c| !c.is_empty())
+        .take(2)
+        .collect()
+}
+
+/// The question and the last user messages as one text, to judge what the conversation is about.
+fn shopping_context(question: &str, recent: &[&str]) -> String {
+    std::iter::once(question)
+        .chain(recent.iter().copied())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether the question wants shop offers in Poland (the conversation says it is about Poland, the message is about buying).
+#[must_use]
+pub fn wants_polish_offers(history: &[ChatMessage], question: &str) -> bool {
+    shopping_intent(question)
+        && mentions_poland(&shopping_context(question, &recent_user_messages(history)))
+}
+
 /// A question that wants shop offers in Poland, without naming a shop, also searches the shops of `shops`.
 ///
 /// Every query is a general web search otherwise, and that returns marketplaces, rankings and manuals instead of shop
@@ -521,19 +686,8 @@ pub fn add_shop_queries(
     if shops.is_empty() || !shopping_intent(question) || !named_sites(question).is_empty() {
         return plan;
     }
-    let recent: Vec<&str> = history
-        .iter()
-        .rev()
-        .filter(|m| m.role == "user")
-        .map(|m| m.content.trim())
-        .filter(|c| !c.is_empty())
-        .take(2)
-        .collect();
-    let context = std::iter::once(question)
-        .chain(recent.iter().copied())
-        .collect::<Vec<_>>()
-        .join(" ");
-    if !mentions_poland(&context) {
+    let recent = recent_user_messages(history);
+    if !mentions_poland(&shopping_context(question, &recent)) {
         return plan;
     }
     if !plan.needs_search || plan.queries.is_empty() {
@@ -798,11 +952,15 @@ async fn retrieve(
     registry: &SearchProviderRegistry,
     provider_name: &str,
     plan: &Plan,
+    searched: Option<Vec<Vec<Hit>>>,
     today: &str,
     progress: Option<&Progress>,
 ) -> Grounding {
     let started = std::time::Instant::now();
-    let per_query = search_all(cfg, registry, provider_name, plan).await;
+    let per_query = match searched {
+        Some(found) => found,
+        None => search_all(cfg, registry, provider_name, plan).await,
+    };
     let searched = started.elapsed();
 
     let mut hits = merge_hits(&per_query, MAX_CANDIDATES);
