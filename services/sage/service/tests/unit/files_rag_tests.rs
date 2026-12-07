@@ -109,7 +109,7 @@ fn only_hits_above_the_threshold_are_quoted_with_their_location() {
     assert_eq!(injected.len(), 2);
     assert!(out.starts_with("prefix\nRELEVANT FILE EXCERPTS\n"), "{out}");
     assert!(
-        out.ends_with("do not guess where an answer might be.\n"),
+        out.ends_with("share the file again.\n"),
         "the excerpts end with the rule that they are only parts: {out}"
     );
     assert!(
@@ -124,13 +124,22 @@ fn only_hits_above_the_threshold_are_quoted_with_their_location() {
 }
 
 #[quench_test::test]
-fn nothing_is_added_when_no_hit_is_relevant() {
+fn no_excerpt_is_added_when_no_hit_is_relevant_but_the_model_is_told_the_files_were_searched() {
     let mut out = String::from("prefix");
     let injected = append_excerpts(&mut out, vec![hit("a", "x", 0.1, None)], &config(0.5, 1000));
     assert!(injected.is_empty());
-    assert_eq!(out, "prefix");
-    assert!(append_excerpts(&mut out, Vec::new(), &config(0.0, 1000)).is_empty());
-    assert_eq!(out, "prefix");
+    assert!(
+        out.starts_with("prefix\nNO MATCHING FILE EXCERPTS\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("Never say you cannot see or open the files"),
+        "{out}"
+    );
+    assert!(!out.contains("RELEVANT FILE EXCERPTS"), "{out}");
+    let mut empty = String::from("prefix");
+    assert!(append_excerpts(&mut empty, Vec::new(), &config(0.0, 1000)).is_empty());
+    assert!(empty.contains("NO MATCHING FILE EXCERPTS"), "{empty}");
 }
 
 #[quench_test::test]

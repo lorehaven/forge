@@ -357,6 +357,7 @@ pub fn append_excerpts(out: &mut String, hits: Vec<ChunkHit>, config: &RagConfig
         .collect();
     let mut injected = Vec::new();
     if relevant.is_empty() {
+        out.push_str(NO_MATCHING_EXCERPTS);
         return injected;
     }
     out.push_str(
@@ -394,10 +395,19 @@ pub fn append_excerpts(out: &mut String, hits: Vec<ChunkHit>, config: &RagConfig
     injected
 }
 
+/// What the model is told when the files exist but nothing in them matched the message.
+///
+/// Without it a model that sees only a list of file names tends to say it cannot see the file.
+const NO_MATCHING_EXCERPTS: &str = "\nNO MATCHING FILE EXCERPTS\n\
+     The files above are uploaded and were searched, and no part of them matched this message. \
+     If the question is about the files, say that you looked and found nothing about it in them. \
+     Never say you cannot see or open the files, and do not ask the user to upload or paste them again.\n";
+
 /// What the model is told after the excerpts: they are parts of the file, not all of it.
 const FILE_EXCERPT_RULE: &str = "These are only parts of the files. Answer from them. \
      If they do not contain what the user asked, say that the excerpts do not contain it. \
-     Do not describe what a chapter or section of the file probably says, and do not guess where an answer might be.\n";
+     Do not describe what a chapter or section of the file probably says, do not guess where an answer might be, \
+     and do not ask the user to share the file again.\n";
 
 /// Builds the system-prompt addition: file list plus relevant excerpts.
 /// Returns text and injected hits (for attribution), or `None` if no ready files.
