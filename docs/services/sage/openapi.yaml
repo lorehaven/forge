@@ -1,11 +1,12 @@
 openapi: 3.1.0
 info:
   title: Sage
-  version: 0.6.3
-  description: 'LLM chat: conversations as message trees, streamed turns, file upload with retrieval, optional web grounding.
-    /api/v1 is behind the realm Auth middleware (bearer or session cookie, audience sage); RequireWrite additionally demands
-    sage:write for every method other than GET, HEAD and OPTIONS. Handlers take the user from the token and scope every record
-    to its owner. Error bodies are plain-text translation keys (api_error_*), not JSON.'
+  version: 0.7.7
+  description: 'LLM chat: conversations as message trees, streamed turns, file upload with retrieval, optional web grounding,
+    custom instructions, artifacts and canvas, links that share a chat, and memory across chats. /api/v1 is behind the realm
+    Auth middleware (bearer or session cookie, audience sage); RequireWrite additionally demands sage:write for every method
+    other than GET, HEAD and OPTIONS. Handlers take the user from the token and scope every record to its owner. Error bodies
+    are plain-text translation keys (api_error_*), not JSON.'
 servers:
 - url: '{base}'
   variables:
@@ -19,6 +20,12 @@ tags:
   description: Conversations, branches and message edits.
 - name: projects
   description: Projects.
+- name: settings
+  description: The caller's custom instructions.
+- name: sharing
+  description: Share a conversation by link.
+- name: memory
+  description: What Sage remembers across chats.
 - name: turns
   description: Turns and their event stream.
 - name: chat
@@ -514,7 +521,8 @@ paths:
       summary: The answer of a turn as server-sent events
       description: 'Starts the work: the request is read from the pending map (it stays there until the turn completes; an
         aborted turn leaves it), the instance is looked up, files and history are loaded and a task runs the turn, feeding
-        the stream. The caller must own the turn''s conversation (`403` otherwise); a first message names a conversation that does not exist yet, which nobody owns.'
+        the stream. The caller must own the turn''s conversation (`403` otherwise); a first message names a conversation that
+        does not exist yet, which nobody owns.'
       parameters:
       - name: id
         in: path
@@ -1176,8 +1184,8 @@ paths:
       operationId: chatStats
       summary: Token statistics of a conversation
       description: A leftover of the server-rendered UI; the browser client does not call it. It uses the Username extractor
-        (token or session cookie), is outside the `Auth` prefixes, and answers `403` for a conversation of someone else and `404`
-        for one that does not exist. Context window fixed at 4096.
+        (token or session cookie), is outside the `Auth` prefixes, and answers `403` for a conversation of someone else and
+        `404` for one that does not exist. Context window fixed at 4096.
       security: []
       parameters:
       - name: conversation_id
@@ -1444,6 +1452,588 @@ paths:
                 roles: []
         '401':
           description: No refresh cookie, or Gatehouse refused it. Empty body.
+  /api/v1/conversations/{id}/rename:
+    post:
+      tags:
+      - conversations
+      operationId: renameConversation
+      summary: Rename a conversation
+      x-permission: sage:write (RequireWrite on non-GET methods)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Conversation id.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenameBody'
+            example:
+              title: Thesis notes
+      responses:
+        '200':
+          description: The conversation as the sidebar lists it, with the new title.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationItem'
+        '400':
+          description: Blank title after cleaning.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_empty_title
+        '403':
+          description: Someone else's record (empty body), or, for a write method, the token lacks `sage:write` (RequireWrite,
+            empty body).
+        '404':
+          description: ''
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_conversation_not_found
+        '500':
+          description: ''
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_internal
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+  /api/v1/conversations-delete:
+    post:
+      tags:
+      - conversations
+      operationId: deleteConversations
+      summary: Delete several conversations at once
+      description: Deletes the conversations in `ids` that the caller owns (messages, files and share links go with them);
+        ids that are unknown or belong to someone else are skipped. The route is not `/conversations/delete` because that
+        path collides with `/conversations/{id}`.
+      x-permission: sage:write (RequireWrite on non-GET methods)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Ids'
+            example:
+              ids:
+              - c1
+              - c2
+      responses:
+        '200':
+          description: How many conversations were removed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Removed'
+        '403':
+          description: The token lacks `sage:write`. Empty body.
+        '500':
+          description: ''
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_internal
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+  /api/v1/search/conversations:
+    get:
+      tags:
+      - conversations
+      operationId: searchConversations
+      summary: Search the text of the caller's conversations
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Text to find in titles and messages, case ignored. Empty gives an empty list.
+      responses:
+        '200':
+          description: Conversations whose title or a message contains the text, newest first, at most a fixed number.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConversationItem'
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+  /api/v1/turns/{id}/stop:
+    post:
+      tags:
+      - turns
+      operationId: stopTurn
+      summary: Stop a running turn
+      description: Asks the turn to end early. The answer written so far is kept and the stream ends with `done`.
+      x-permission: sage:write (RequireWrite on non-GET methods)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Turn id.
+      responses:
+        '204':
+          description: Stop requested.
+        '403':
+          description: Someone else's record (empty body), or, for a write method, the token lacks `sage:write` (RequireWrite,
+            empty body).
+        '404':
+          description: No pending turn with that id. Empty body.
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+  /api/v1/projects/{id}/instructions:
+    post:
+      tags:
+      - projects
+      operationId: saveProjectInstructions
+      summary: Save the instructions of a project
+      description: Instructions that every chat of the project follows, added after the person's own instructions. An empty
+        text clears them.
+      x-permission: sage:write (RequireWrite on non-GET methods)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Project id.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Instructions'
+            example:
+              instructions: Answer in formal English.
+      responses:
+        '200':
+          description: The project with its stored instructions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '403':
+          description: Someone else's record (empty body), or, for a write method, the token lacks `sage:write` (RequireWrite,
+            empty body).
+        '404':
+          description: ''
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_project_not_found
+        '500':
+          description: ''
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_internal
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+  /api/v1/settings:
+    get:
+      tags:
+      - settings
+      operationId: getSettings
+      summary: The caller's custom instructions
+      responses:
+        '200':
+          description: The instructions for all of the caller's chats; an empty text when none are saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Instructions'
+        '500':
+          description: ''
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_internal
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+  /api/v1/settings/instructions:
+    post:
+      tags:
+      - settings
+      operationId: saveSettings
+      summary: Save the caller's custom instructions
+      description: Instructions for all of the caller's chats; an empty text clears them. The memory switch is kept as it
+        was.
+      x-permission: sage:write (RequireWrite on non-GET methods)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Instructions'
+            example:
+              instructions: Keep answers short.
+      responses:
+        '200':
+          description: What was stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Instructions'
+        '403':
+          description: The token lacks `sage:write`. Empty body.
+        '500':
+          description: ''
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_internal
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+  /api/v1/conversations/{id}/share:
+    post:
+      tags:
+      - sharing
+      operationId: createShare
+      summary: Share a conversation by link
+      description: 'Stores a snapshot of the active branch (roles and text only: no files, sources, instructions or memory)
+        under a new secret token. When the conversation is shared already, the same link is kept and its snapshot is replaced
+        ("Update link").'
+      x-permission: sage:write (RequireWrite on non-GET methods)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Conversation id.
+      responses:
+        '200':
+          description: The link's token; the page is `/ui/shared/{token}`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareInfo'
+        '400':
+          description: The conversation has no messages.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_nothing_to_share
+        '403':
+          description: Someone else's record (empty body), or, for a write method, the token lacks `sage:write` (RequireWrite,
+            empty body).
+        '404':
+          description: ''
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_conversation_not_found
+        '500':
+          description: ''
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_internal
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+    delete:
+      tags:
+      - sharing
+      operationId: deleteShare
+      summary: Stop sharing a conversation
+      description: Removes the conversation's link; it answers `404` from then on.
+      x-permission: sage:write (RequireWrite on non-GET methods)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Conversation id.
+      responses:
+        '204':
+          description: Done, also when the conversation was not shared.
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+  /api/v1/shares:
+    get:
+      tags:
+      - sharing
+      operationId: listShares
+      summary: The caller's share links
+      responses:
+        '200':
+          description: Newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ShareInfo'
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+  /api/v1/shares/delete:
+    post:
+      tags:
+      - sharing
+      operationId: deleteShares
+      summary: Stop several links at once
+      description: Removes the links with these tokens that the caller owns.
+      x-permission: sage:write (RequireWrite on non-GET methods)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Ids'
+            example:
+              ids:
+              - 9ce6bba67e864bbabd415b1fea50f47b
+      responses:
+        '200':
+          description: How many links were removed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Removed'
+        '403':
+          description: The token lacks `sage:write`. Empty body.
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+  /api/v1/shared/{token}:
+    get:
+      tags:
+      - sharing
+      operationId: getShared
+      summary: A shared conversation as JSON
+      description: 'No sign-in: the token is the key. Answers with `cache-control: no-store`.'
+      security: []
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The secret in the link.
+      responses:
+        '200':
+          description: The snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedChat'
+        '404':
+          description: Unknown token or one that is not shaped like a token. Empty body.
+  /ui/shared/{token}:
+    get:
+      tags:
+      - sharing
+      operationId: sharedPage
+      summary: A shared conversation as a page
+      description: 'A read-only HTML page without scripts. Headers: `content-security-policy: default-src ''none''; style-src
+        ''unsafe-inline''; img-src data:; base-uri ''none''; form-action ''none''; frame-ancestors ''none''`, `x-robots-tag:
+        noindex, nofollow`, `referrer-policy: no-referrer`, `cache-control: no-store`. The labels follow `Accept-Language`
+        (en, de, es, fr, pl).'
+      security: []
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The secret in the link.
+      responses:
+        '200':
+          description: The page.
+          content:
+            text/html:
+              schema:
+                type: string
+        '404':
+          description: Unknown token (a page saying so).
+          content:
+            text/html:
+              schema:
+                type: string
+  /api/v1/memories:
+    get:
+      tags:
+      - memory
+      operationId: listMemories
+      summary: What Sage remembers about the caller
+      responses:
+        '200':
+          description: The memory switch and the facts, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryView'
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+    post:
+      tags:
+      - memory
+      operationId: addMemory
+      summary: Add something to remember
+      description: Facts are one short line (at most 240 characters); the list holds at most 60. Sage adds facts itself after
+        answers while memory is on.
+      x-permission: sage:write (RequireWrite on non-GET methods)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewMemory'
+            example:
+              text: I write Rust and live in Gdansk.
+      responses:
+        '201':
+          description: The stored fact.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryItem'
+        '400':
+          description: Blank text.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_empty_memory
+        '403':
+          description: The token lacks `sage:write`. Empty body.
+        '409':
+          description: The fact is known already.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_memory_known
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+  /api/v1/memories/{id}:
+    delete:
+      tags:
+      - memory
+      operationId: deleteMemory
+      summary: Forget one fact
+      x-permission: sage:write (RequireWrite on non-GET methods)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Memory id.
+      responses:
+        '204':
+          description: Forgotten, also when it was gone already.
+        '403':
+          description: Someone else's record (empty body), or, for a write method, the token lacks `sage:write` (RequireWrite,
+            empty body).
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+  /api/v1/memories/delete:
+    post:
+      tags:
+      - memory
+      operationId: deleteMemories
+      summary: Forget several facts at once
+      x-permission: sage:write (RequireWrite on non-GET methods)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Ids'
+            example:
+              ids:
+              - af4b3ad0-803c-4315-a8c6-f0b9e4fbcd83
+      responses:
+        '200':
+          description: How many facts were forgotten.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Removed'
+        '403':
+          description: The token lacks `sage:write`. Empty body.
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+  /api/v1/memories/switch:
+    post:
+      tags:
+      - memory
+      operationId: switchMemory
+      summary: Turn memory on or off
+      description: 'Off: nothing is learned and the memory block is left out of the prompt. The stored facts are kept.'
+      x-permission: sage:write (RequireWrite on non-GET methods)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemorySwitch'
+            example:
+              enabled: false
+      responses:
+        '200':
+          description: The new state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemorySwitch'
+        '403':
+          description: The token lacks `sage:write`. Empty body.
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
+  /ui/assets/sandbox.html:
+    get:
+      tags:
+      - ui
+      operationId: uiAssetSandbox
+      summary: The sandbox page that runs artifacts
+      description: A static page with a restrictive CSP. The canvas embeds it in an iframe with `sandbox="allow-scripts"`,
+        and `shell.js` posts the artifact's page to it.
+      security: []
+      responses:
+        '200':
+          description: The file.
+          content:
+            text/html:
+              schema:
+                type: string
 components:
   schemas:
     Created:
@@ -1467,6 +2057,9 @@ components:
         updated_at:
           type: string
           description: RFC 3339.
+        instructions:
+          type: string
+          description: The project's instructions; empty when none.
     NewProject:
       type: object
       required:
@@ -1816,8 +2409,8 @@ components:
           type:
           - string
           - 'null'
-          description: web_assistant, code_assistant or cli_agent; an unknown name, or a profile broader than the configured one, falls back to the configured profile. Accepted
-            from the body although the browser client never sends it.
+          description: web_assistant, code_assistant or cli_agent; an unknown name, or a profile broader than the configured
+            one, falls back to the configured profile. Accepted from the body although the browser client never sends it.
         tool_confirmations:
           type: array
           items:
@@ -2100,6 +2693,114 @@ components:
           type: array
           items:
             type: string
+    RenameBody:
+      type: object
+      required:
+      - title
+      properties:
+        title: &id001
+          type: string
+    Instructions:
+      type: object
+      required:
+      - instructions
+      properties:
+        instructions:
+          type: string
+          description: Free text; empty clears it.
+    Ids:
+      type: object
+      required:
+      - ids
+      properties:
+        ids:
+          type: array
+          items: *id001
+    Removed:
+      type: object
+      required:
+      - removed
+      properties:
+        removed:
+          type: integer
+    ShareInfo:
+      type: object
+      required:
+      - token
+      - conversation_id
+      - title
+      - created_at
+      properties:
+        token:
+          type: string
+          description: The secret in the link.
+        conversation_id: *id001
+        title: *id001
+        created_at:
+          type: string
+          description: RFC 3339.
+    SharedMessage:
+      type: object
+      required:
+      - role
+      - content
+      properties:
+        role:
+          type: string
+          description: '`user` or `assistant`.'
+        content: *id001
+    SharedChat:
+      type: object
+      required:
+      - title
+      - shared_at
+      - messages
+      properties:
+        title: *id001
+        shared_at:
+          type: string
+          description: RFC 3339.
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/SharedMessage'
+    MemoryItem:
+      type: object
+      required:
+      - id
+      - text
+      - created_at
+      properties:
+        id: *id001
+        text: *id001
+        created_at:
+          type: string
+          description: RFC 3339.
+    MemoryView:
+      type: object
+      required:
+      - enabled
+      - items
+      properties:
+        enabled:
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemoryItem'
+    NewMemory:
+      type: object
+      required:
+      - text
+      properties:
+        text: *id001
+    MemorySwitch:
+      type: object
+      required:
+      - enabled
+      properties:
+        enabled:
+          type: boolean
   securitySchemes:
     bearer:
       type: http

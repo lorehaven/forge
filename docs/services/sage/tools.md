@@ -47,6 +47,15 @@ A profile name is matched case-insensitively. An unknown profile name is rate li
 | `duckduckgo` | DuckDuckGo | `https://html.duckduckgo.com/html/?q=` (HTML scrape) | always |
 | `searxng` | SearXNG | `$SEARXNG_INSTANCE_URL` (default `https://searxng.be`) | always (a missing URL uses the default instance) |
 | `brave` | Brave Search | `https://api.search.brave.com/res/v1/web/search?q=` | `BRAVE_SEARCH_API_KEY` set |
-| `serpapi` | SerpAPI | `https://serpapi.com/search?q=...&engine=google` | `SERPAPI_API_KEY` set |
+| `serpapi` | SerpAPI | `https://serpapi.com/search?q=...&engine=google` | `SERPAPI_API_KEY` set (not empty); metered, see below |
+| `tavily` | Tavily | `https://api.tavily.com/search` (POST, bearer key; a `site:` word becomes `include_domains`) | `TAVILY_API_KEY` set (not empty); metered, see below |
 
-`available_search_providers` (and the picker) list `duckduckgo` and `searxng`, plus `brave` and `serpapi` when their key variable is set, sorted. The default provider is `SEARCH_PROVIDER` (default `duckduckgo`) if it is registered. A turn's `search_provider` picks another for that turn. Grounded searches fall back across `SAGE_SEARCH_FALLBACK` ([Grounding](grounding.md)). DuckDuckGo throttles automated traffic; prefer a self-hosted SearXNG.
+`available_search_providers` (and the picker) list `duckduckgo` and `searxng`, plus `brave`, `serpapi` and `tavily` when their key variable is set and not blank, sorted. Brave authenticates with the `X-Subscription-Token` header; its free tier ended in 2026, so it stays unconfigured on a free-only estate. The default provider is `SEARCH_PROVIDER` (default `duckduckgo`) if it is registered. A turn's `search_provider` picks another for that turn. Grounded searches fall back across `SAGE_SEARCH_FALLBACK` ([Grounding](grounding.md)). DuckDuckGo throttles automated traffic; prefer a self-hosted SearXNG.
+
+### The cascade and the quotas
+
+A grounded search tries providers in this order ([`provider_order`](grounding.md)): the chosen provider, then `SAGE_SEARCH_FALLBACK` (free: `searxng,duckduckgo`), then the metered providers of `SAGE_SEARCH_ESCALATE` (default `tavily,serpapi`). A query restricted to a site (`site:shop.example ...`, which the planner adds when the question names a site) reverses this: the metered providers come first, because the free engines rarely return a shop's product pages. A provider that errors, is out of quota or returns nothing is skipped (log: `[GROUNDING] <name> failed for ...`), and the first one with usable results wins.
+
+`tavily` and `serpapi` are wrapped in `Metered`: every search takes one unit from the month's allowance, kept in `search_usage` in Postgres (so a restart does not reset it; without Postgres the count is in memory). When the allowance is used up the provider answers `<name>: this month's free quota (N) is used up` and the cascade moves on. The limits are `SAGE_QUOTA_TAVILY` (default 900; the free plan gives 1 000 credits a month) and `SAGE_QUOTA_SERPAPI` (default 200; the free plan gives 250). A search counts when it is tried, also when it then fails. An explicitly chosen metered provider is under the same quota.
+
+Measured on 2026-12-07 for "a 2 TB SSD on mediaexpert.pl": SearXNG returned unrelated pages of the shop (a lens manual, the PS5 category), SerpAPI returned the shop's SSD ranking guide. The shop's own pages answer `403` to a plain fetch (bot protection), so a product list can only come from a search index.

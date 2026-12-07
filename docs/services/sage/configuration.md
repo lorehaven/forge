@@ -32,8 +32,12 @@ SAGE_ or plain: see [Models](models.md) for the semantics.
 | `SAGE_CAPABILITY_PROFILE` | `web_assistant` | `web_assistant`, `code_assistant`, `cli_agent`. |
 | `SAGE_SYSTEM_PROMPT_PATH` | `config/system_prompt.txt` | System prompt file; a tool section is appended. |
 | `SAGE_SEARCH_PROVIDER` / `SEARCH_PROVIDER` | `duckduckgo` | Default provider (see the note in Models). |
-| `BRAVE_SEARCH_API_KEY` | none | Enables `brave`. (The startup check looks for `BRAVE_API_KEY` and warns when it is missing: see the report.) |
-| `SERPAPI_API_KEY` | none | Enables `serpapi`. |
+| `BRAVE_SEARCH_API_KEY` | none | Enables `brave`. A blank value counts as not set. (The startup check reads this name too.) |
+| `SERPAPI_API_KEY` | none | Enables `serpapi` (metered). A blank value counts as not set. |
+| `TAVILY_API_KEY` | none | Enables `tavily` (metered). A blank value counts as not set. |
+| `SAGE_QUOTA_TAVILY` | `900` | Searches a month `tavily` may answer (free plan: 1 000). |
+| `SAGE_QUOTA_SERPAPI` | `200` | Searches a month `serpapi` may answer (free plan: 250). |
+| `SAGE_SEARCH_ESCALATE` | `tavily,serpapi` | Metered providers of the cascade, best first ([Tools](tools.md#the-cascade-and-the-quotas)). |
 | `SEARXNG_INSTANCE_URL` | `https://searxng.be` | SearXNG endpoint. |
 | `SEARXNG_CACHE_TTL_SECS` | `600` | How long a SearXNG answer is reused for the same query (case and padding ignored); `0` turns the cache off. Up to 256 queries are kept. |
 | `FILE_OPS_BASE_PATH` | `.` | Root of the `file_ops` tool. |
@@ -66,4 +70,4 @@ Numbers that fail to parse fall back to the default. Under foreman, `FORGE_SKIP_
 
 ## Secrets
 
-`CLIENT_SECRET_SAGE_SWITCHBOARD`, `GATEHOUSE_CLIENT_SECRET`, `BRAVE_SEARCH_API_KEY`, `SERPAPI_API_KEY`. Names only.
+`CLIENT_SECRET_SAGE_SWITCHBOARD`, `GATEHOUSE_CLIENT_SECRET`, `BRAVE_SEARCH_API_KEY`, `SERPAPI_API_KEY`, `TAVILY_API_KEY`. Names only.

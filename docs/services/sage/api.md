@@ -5,7 +5,7 @@ grand_parent: Services
 nav_order: 1
 ---
 
-The HTTP API of Sage 0.6.3, rendered from [openapi.yaml](openapi.yaml) (OpenAPI 3.1.0). LLM chat: conversations as message trees, streamed turns, file upload with retrieval, optional web grounding. /api/v1 is behind the realm Auth middleware (bearer or session cookie, audience sage); RequireWrite additionally demands sage:write for every method other than GET, HEAD and OPTIONS. Handlers take the user from the token and scope every record to its owner. Error bodies are plain-text translation keys (api_error_*), not JSON.
+The HTTP API of Sage 0.7.7, rendered from [openapi.yaml](openapi.yaml) (OpenAPI 3.1.0). LLM chat: conversations as message trees, streamed turns, file upload with retrieval, optional web grounding, custom instructions, artifacts and canvas, links that share a chat, and memory across chats. /api/v1 is behind the realm Auth middleware (bearer or session cookie, audience sage); RequireWrite additionally demands sage:write for every method other than GET, HEAD and OPTIONS. Handlers take the user from the token and scope every record to its owner. Error bodies are plain-text translation keys (api_error_*), not JSON.
 
 Paths below are relative to the base path (`BASE_PATH`, server variable `base`).
 
@@ -269,6 +269,110 @@ Example `500`:
 api_error_internal
 ```
 
+### `POST /api/v1/conversations/{id}/rename`
+
+Rename a conversation. Operation id `renameConversation`.
+
+Authentication: bearer token or session cookie.
+
+Permission: `sage:write (RequireWrite on non-GET methods)`.
+
+| Name | In | Required | Type | Description |
+|---|---|---|---|---|
+| id | path | yes | string | Conversation id. |
+
+Request body (`application/json`), required: [`RenameBody`](#renamebody)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| title | string | yes |  |
+
+```json
+{
+  "title": "Thesis notes"
+}
+```
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | application/json | [`ConversationItem`](#conversationitem) | The conversation as the sidebar lists it, with the new title. |
+| 400 | text/plain | string | Blank title after cleaning. |
+| 403 |  |  | Someone else's record (empty body), or, for a write method, the token lacks `sage:write` (RequireWrite, empty body). |
+| 404 | text/plain | string |  |
+| 500 | text/plain | string |  |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
+Example `400`:
+
+```text
+api_error_empty_title
+```
+
+Example `404`:
+
+```text
+api_error_conversation_not_found
+```
+
+Example `500`:
+
+```text
+api_error_internal
+```
+
+### `POST /api/v1/conversations-delete`
+
+Delete several conversations at once. Operation id `deleteConversations`.
+
+Deletes the conversations in `ids` that the caller owns (messages, files and share links go with them); ids that are unknown or belong to someone else are skipped. The route is not `/conversations/delete` because that path collides with `/conversations/{id}`.
+
+Authentication: bearer token or session cookie.
+
+Permission: `sage:write (RequireWrite on non-GET methods)`.
+
+Request body (`application/json`), required: [`Ids`](#ids)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| ids | array of string | yes |  |
+
+```json
+{
+  "ids": [
+    "c1",
+    "c2"
+  ]
+}
+```
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | application/json | [`Removed`](#removed) | How many conversations were removed. |
+| 403 |  |  | The token lacks `sage:write`. Empty body. |
+| 500 | text/plain | string |  |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
+Example `500`:
+
+```text
+api_error_internal
+```
+
+### `GET /api/v1/search/conversations`
+
+Search the text of the caller's conversations. Operation id `searchConversations`.
+
+Authentication: bearer token or session cookie.
+
+| Name | In | Required | Type | Description |
+|---|---|---|---|---|
+| q | query | no | string | Text to find in titles and messages, case ignored. Empty gives an empty list. |
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | application/json | array of [`ConversationItem`](#conversationitem) | Conversations whose title or a message contains the text, newest first, at most a fixed number. |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
 ## projects
 
 Projects.
@@ -342,6 +446,379 @@ Example `500`:
 ```text
 api_error_internal
 ```
+
+### `POST /api/v1/projects/{id}/instructions`
+
+Save the instructions of a project. Operation id `saveProjectInstructions`.
+
+Instructions that every chat of the project follows, added after the person's own instructions. An empty text clears them.
+
+Authentication: bearer token or session cookie.
+
+Permission: `sage:write (RequireWrite on non-GET methods)`.
+
+| Name | In | Required | Type | Description |
+|---|---|---|---|---|
+| id | path | yes | string | Project id. |
+
+Request body (`application/json`), required: [`Instructions`](#instructions)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| instructions | string | yes | Free text; empty clears it. |
+
+```json
+{
+  "instructions": "Answer in formal English."
+}
+```
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | application/json | [`Project`](#project) | The project with its stored instructions. |
+| 403 |  |  | Someone else's record (empty body), or, for a write method, the token lacks `sage:write` (RequireWrite, empty body). |
+| 404 | text/plain | string |  |
+| 500 | text/plain | string |  |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
+Example `404`:
+
+```text
+api_error_project_not_found
+```
+
+Example `500`:
+
+```text
+api_error_internal
+```
+
+## settings
+
+The caller's custom instructions.
+
+### `GET /api/v1/settings`
+
+The caller's custom instructions. Operation id `getSettings`.
+
+Authentication: bearer token or session cookie.
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | application/json | [`Instructions`](#instructions) | The instructions for all of the caller's chats; an empty text when none are saved. |
+| 500 | text/plain | string |  |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
+Example `500`:
+
+```text
+api_error_internal
+```
+
+### `POST /api/v1/settings/instructions`
+
+Save the caller's custom instructions. Operation id `saveSettings`.
+
+Instructions for all of the caller's chats; an empty text clears them. The memory switch is kept as it was.
+
+Authentication: bearer token or session cookie.
+
+Permission: `sage:write (RequireWrite on non-GET methods)`.
+
+Request body (`application/json`), required: [`Instructions`](#instructions)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| instructions | string | yes | Free text; empty clears it. |
+
+```json
+{
+  "instructions": "Keep answers short."
+}
+```
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | application/json | [`Instructions`](#instructions) | What was stored. |
+| 403 |  |  | The token lacks `sage:write`. Empty body. |
+| 500 | text/plain | string |  |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
+Example `500`:
+
+```text
+api_error_internal
+```
+
+## sharing
+
+Share a conversation by link.
+
+### `POST /api/v1/conversations/{id}/share`
+
+Share a conversation by link. Operation id `createShare`.
+
+Stores a snapshot of the active branch (roles and text only: no files, sources, instructions or memory) under a new secret token. When the conversation is shared already, the same link is kept and its snapshot is replaced ("Update link").
+
+Authentication: bearer token or session cookie.
+
+Permission: `sage:write (RequireWrite on non-GET methods)`.
+
+| Name | In | Required | Type | Description |
+|---|---|---|---|---|
+| id | path | yes | string | Conversation id. |
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | application/json | [`ShareInfo`](#shareinfo) | The link's token; the page is `/ui/shared/{token}`. |
+| 400 | text/plain | string | The conversation has no messages. |
+| 403 |  |  | Someone else's record (empty body), or, for a write method, the token lacks `sage:write` (RequireWrite, empty body). |
+| 404 | text/plain | string |  |
+| 500 | text/plain | string |  |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
+Example `400`:
+
+```text
+api_error_nothing_to_share
+```
+
+Example `404`:
+
+```text
+api_error_conversation_not_found
+```
+
+Example `500`:
+
+```text
+api_error_internal
+```
+
+### `DELETE /api/v1/conversations/{id}/share`
+
+Stop sharing a conversation. Operation id `deleteShare`.
+
+Removes the conversation's link; it answers `404` from then on.
+
+Authentication: bearer token or session cookie.
+
+Permission: `sage:write (RequireWrite on non-GET methods)`.
+
+| Name | In | Required | Type | Description |
+|---|---|---|---|---|
+| id | path | yes | string | Conversation id. |
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 204 |  |  | Done, also when the conversation was not shared. |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
+### `GET /api/v1/shares`
+
+The caller's share links. Operation id `listShares`.
+
+Authentication: bearer token or session cookie.
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | application/json | array of [`ShareInfo`](#shareinfo) | Newest first. |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
+### `POST /api/v1/shares/delete`
+
+Stop several links at once. Operation id `deleteShares`.
+
+Removes the links with these tokens that the caller owns.
+
+Authentication: bearer token or session cookie.
+
+Permission: `sage:write (RequireWrite on non-GET methods)`.
+
+Request body (`application/json`), required: [`Ids`](#ids)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| ids | array of string | yes |  |
+
+```json
+{
+  "ids": [
+    "9ce6bba67e864bbabd415b1fea50f47b"
+  ]
+}
+```
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | application/json | [`Removed`](#removed) | How many links were removed. |
+| 403 |  |  | The token lacks `sage:write`. Empty body. |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
+### `GET /api/v1/shared/{token}`
+
+A shared conversation as JSON. Operation id `getShared`.
+
+No sign-in: the token is the key. Answers with `cache-control: no-store`.
+
+Authentication: none (the route checks the session itself where noted).
+
+| Name | In | Required | Type | Description |
+|---|---|---|---|---|
+| token | path | yes | string | The secret in the link. |
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | application/json | [`SharedChat`](#sharedchat) | The snapshot. |
+| 404 |  |  | Unknown token or one that is not shaped like a token. Empty body. |
+
+### `GET /ui/shared/{token}`
+
+A shared conversation as a page. Operation id `sharedPage`.
+
+A read-only HTML page without scripts. Headers: `content-security-policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `x-robots-tag: noindex, nofollow`, `referrer-policy: no-referrer`, `cache-control: no-store`. The labels follow `Accept-Language` (en, de, es, fr, pl).
+
+Authentication: none (the route checks the session itself where noted).
+
+| Name | In | Required | Type | Description |
+|---|---|---|---|---|
+| token | path | yes | string | The secret in the link. |
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | text/html | string | The page. |
+| 404 | text/html | string | Unknown token (a page saying so). |
+
+## memory
+
+What Sage remembers across chats.
+
+### `GET /api/v1/memories`
+
+What Sage remembers about the caller. Operation id `listMemories`.
+
+Authentication: bearer token or session cookie.
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | application/json | [`MemoryView`](#memoryview) | The memory switch and the facts, oldest first. |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
+### `POST /api/v1/memories`
+
+Add something to remember. Operation id `addMemory`.
+
+Facts are one short line (at most 240 characters); the list holds at most 60. Sage adds facts itself after answers while memory is on.
+
+Authentication: bearer token or session cookie.
+
+Permission: `sage:write (RequireWrite on non-GET methods)`.
+
+Request body (`application/json`), required: [`NewMemory`](#newmemory)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| text | string | yes |  |
+
+```json
+{
+  "text": "I write Rust and live in Gdansk."
+}
+```
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 201 | application/json | [`MemoryItem`](#memoryitem) | The stored fact. |
+| 400 | text/plain | string | Blank text. |
+| 403 |  |  | The token lacks `sage:write`. Empty body. |
+| 409 | text/plain | string | The fact is known already. |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
+Example `400`:
+
+```text
+api_error_empty_memory
+```
+
+Example `409`:
+
+```text
+api_error_memory_known
+```
+
+### `DELETE /api/v1/memories/{id}`
+
+Forget one fact. Operation id `deleteMemory`.
+
+Authentication: bearer token or session cookie.
+
+Permission: `sage:write (RequireWrite on non-GET methods)`.
+
+| Name | In | Required | Type | Description |
+|---|---|---|---|---|
+| id | path | yes | string | Memory id. |
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 204 |  |  | Forgotten, also when it was gone already. |
+| 403 |  |  | Someone else's record (empty body), or, for a write method, the token lacks `sage:write` (RequireWrite, empty body). |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
+### `POST /api/v1/memories/delete`
+
+Forget several facts at once. Operation id `deleteMemories`.
+
+Authentication: bearer token or session cookie.
+
+Permission: `sage:write (RequireWrite on non-GET methods)`.
+
+Request body (`application/json`), required: [`Ids`](#ids)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| ids | array of string | yes |  |
+
+```json
+{
+  "ids": [
+    "af4b3ad0-803c-4315-a8c6-f0b9e4fbcd83"
+  ]
+}
+```
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | application/json | [`Removed`](#removed) | How many facts were forgotten. |
+| 403 |  |  | The token lacks `sage:write`. Empty body. |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
+### `POST /api/v1/memories/switch`
+
+Turn memory on or off. Operation id `switchMemory`.
+
+Off: nothing is learned and the memory block is left out of the prompt. The stored facts are kept.
+
+Authentication: bearer token or session cookie.
+
+Permission: `sage:write (RequireWrite on non-GET methods)`.
+
+Request body (`application/json`), required: [`MemorySwitch`](#memoryswitch)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| enabled | boolean | yes |  |
+
+```json
+{
+  "enabled": false
+}
+```
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | application/json | [`MemorySwitch`](#memoryswitch) | The new state. |
+| 403 |  |  | The token lacks `sage:write`. Empty body. |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
 
 ## turns
 
@@ -525,6 +1002,27 @@ data: {"conversation_id":"5b1f...","user_message_id":"m1","message_id":"m2","tit
 
 
 ```
+
+### `POST /api/v1/turns/{id}/stop`
+
+Stop a running turn. Operation id `stopTurn`.
+
+Asks the turn to end early. The answer written so far is kept and the stream ends with `done`.
+
+Authentication: bearer token or session cookie.
+
+Permission: `sage:write (RequireWrite on non-GET methods)`.
+
+| Name | In | Required | Type | Description |
+|---|---|---|---|---|
+| id | path | yes | string | Turn id. |
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 204 |  |  | Stop requested. |
+| 403 |  |  | Someone else's record (empty body), or, for a write method, the token lacks `sage:write` (RequireWrite, empty body). |
+| 404 |  |  | No pending turn with that id. Empty body. |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
 
 ## chat
 
@@ -1314,6 +1812,18 @@ Example `200`:
 }
 ```
 
+### `GET /ui/assets/sandbox.html`
+
+The sandbox page that runs artifacts. Operation id `uiAssetSandbox`.
+
+A static page with a restrictive CSP. The canvas embeds it in an iframe with `sandbox="allow-scripts"`, and `shell.js` posts the artifact's page to it.
+
+Authentication: none (the route checks the session itself where noted).
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 200 | text/html | string | The file. |
+
 ## Schemas
 
 ### Created
@@ -1329,6 +1839,7 @@ Example `200`:
 | id | string | yes |  |
 | name | string | yes |  |
 | updated_at | string | yes | RFC 3339. |
+| instructions | string | no | The project's instructions; empty when none. |
 
 ### NewProject
 
@@ -1622,3 +2133,77 @@ A files row as stored (GET /api/v1/files*, reprocess): FileInfo plus owner and t
 | username | string or null | yes |  |
 | roles | array of string | yes |  |
 
+### RenameBody
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| title | string | yes |  |
+
+### Instructions
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| instructions | string | yes | Free text; empty clears it. |
+
+### Ids
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| ids | array of string | yes |  |
+
+### Removed
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| removed | integer | yes |  |
+
+### ShareInfo
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| token | string | yes | The secret in the link. |
+| conversation_id | string | yes |  |
+| title | string | yes |  |
+| created_at | string | yes | RFC 3339. |
+
+### SharedMessage
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| role | string | yes | `user` or `assistant`. |
+| content | string | yes |  |
+
+### SharedChat
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| title | string | yes |  |
+| shared_at | string | yes | RFC 3339. |
+| messages | array of [`SharedMessage`](#sharedmessage) | yes |  |
+
+### MemoryItem
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| id | string | yes |  |
+| text | string | yes |  |
+| created_at | string | yes | RFC 3339. |
+
+### MemoryView
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| enabled | boolean | yes |  |
+| items | array of [`MemoryItem`](#memoryitem) | yes |  |
+
+### NewMemory
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| text | string | yes |  |
+
+### MemorySwitch
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| enabled | boolean | yes |  |

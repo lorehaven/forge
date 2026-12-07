@@ -38,6 +38,14 @@ The service serves page routes for `/ui`, `/ui/`, `/ui/home`, `/ui/home/` and `/
 | `CreateProject(body)` | `POST /api/v1/projects` | `ProjectCreated` |
 | `FileStatus(id)` | `GET /api/v1/files/{id}` | `File`; `FileGone` on 404 |
 | `Reprocess(id)` | `POST /api/v1/files/{id}/reprocess` | `File` (status shown as processing); a `409`/`422` re-reads the file |
+| `Stop(turn id)` | `POST /api/v1/turns/{id}/stop` (the turn's own stream reports the end with `done`) | none |
+| `Rename{id, title}` | `POST /api/v1/conversations/{id}/rename` | `Renamed` |
+| `Search(text)` | `GET /api/v1/search/conversations?q=<percent-encoded>` | search results |
+| `DeleteConversations(ids)` | `POST /api/v1/conversations-delete`, then the list | `ConversationDeleted`, `Conversations` |
+| `Settings` | `GET /api/v1/settings` | `Instructions` |
+| `SaveInstructions{project_id, text}` | `POST /api/v1/projects/{id}/instructions` with a project, else `POST /api/v1/settings/instructions` | `ProjectUpdated` / `Instructions` |
+| `Shares`, `Share(id)`, `Unshare(id)`, `UnshareMany(ids)` | `GET /api/v1/shares`, `POST` / `DELETE /api/v1/conversations/{id}/share`, `POST /api/v1/shares/delete` | `Shares` |
+| `Memory`, `AddMemory(text)`, `ForgetMemories(ids)`, `SwitchMemory(on)` | `GET` / `POST /api/v1/memories`, `POST /api/v1/memories/delete`, `POST /api/v1/memories/switch` | `Memory` |
 | `StopStream` | none: closes the open `EventSource` | none |
 | `Language(code)` | none (`localStorage["language"]`) | none |
 
@@ -53,6 +61,9 @@ Failures: reads: 401 `SignedOut`; 404 `Failed("the service has nothing there")`;
 * Sidebar: `#new-chat`, Projects (`#new-project`, `#projects` with `project-<id>` items that open a project chat), the open project's files (`#project-files`, `file-item-<id>`, `#files-empty`; download, delete), History (`#history`, `history-item-<id>`, delete).
 * Dialogs (`#dialog`): delete conversation (`ui_modal_delete_title`, `ui_chat_delete_confirm_text`), delete file (`ui_files_delete_confirm_text`), new project (`#new-project-form`, field name, `#project-error`, `#dialog-create`, `#dialog-cancel`, `#dialog-confirm`). The project name is trimmed, 1 to 120 characters.
 * Initializing (`#init-card`): the list of default models `#model-rows` with state `Running`, `Starting…`, `Queued`, `Failed`, `Connecting…` (`data-state`) and the `(embedding)` tag; `#init-waiting` ("Waiting for the model service to respond…") while Switchboard does not answer.
+* Canvas (`#canvas`): opens beside the chat from an "Open preview" button on a code block that is a page, diagram or document; tabs Preview and Code, a version stepper, Copy, Download, "Use in chat", and a print/PDF view. See [Features](features.md#artifacts-and-canvas).
+* Sidebar extras: a Select mode (checkboxes, Select all, `Delete (n)` with a count in the confirmation), and the footer buttons Custom instructions, Memory and Shared links, each opening a dialog (`share`, `links`, `memory`, `delete-many`, instructions).
+* Chat extras: a Stop button while a turn streams, Share and export buttons (`share-open`), the model selector shows the last path segment of a model name (`model_label`), and so does the Initializing list.
 * Banners: `p#problem` (`Failed`, and `SignedOut` with `a#sign-in`), `p#notice` (rejections).
 
 ## Languages and i18n keys
