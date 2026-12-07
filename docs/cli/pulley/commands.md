@@ -126,9 +126,9 @@ Manages a background service that runs `pulley daemon`. The backend is detected 
 
 | Backend | install | uninstall | status |
 |---|---|---|---|
-| systemd (user) | Writes `~/.config/systemd/user/pulley.service`, `systemctl --user daemon-reload`, `systemctl --user enable --now pulley.service`; warns `user services only start at login by default; to start pulley at boot run: loginctl enable-linger <user>` if linger is off | `systemctl --user disable --now pulley.service`, removes the unit, `daemon-reload` | `systemctl --user status pulley.service` |
-| runit | **Needs root** (`re-run as: sudo <exe> service install`): writes `/etc/sv/pulley/run` (`#!/bin/sh` / `exec chpst -u <user> <exe> daemon`, mode 0755, `<user>` = `$SUDO_USER`, else `$USER`, else `root`), symlinks it into the first existing of `/var/service`, `/etc/service`, `/run/runit/service`, runs `sv up` | `sv down`, removes the link and `/etc/sv/pulley` (root) | `sv status <link>` |
-| Windows | `schtasks /Create /TN Pulley /TR "conhost.exe --headless <exe> daemon" /SC ONLOGON /RL LIMITED /F`, then `/Run` | `/End` then `/Delete /TN Pulley /F` | `schtasks /Query /TN Pulley /V /FO LIST` |
+| systemd (user) | Writes `~/.config/systemd/user/pulley.service`, `systemctl --user daemon-reload`, `systemctl --user enable pulley.service` and `restart pulley.service` (a daemon already running is restarted, so it picks up new settings); warns `user services only start at login by default; to start pulley at boot run: loginctl enable-linger <user>` if linger is off | `systemctl --user disable --now pulley.service`, removes the unit, `daemon-reload` | `systemctl --user status pulley.service` |
+| runit | **Needs root** (`re-run as: sudo <exe> service install`): writes `/etc/sv/pulley/run` (`#!/bin/sh` / `exec chpst -u <user> <exe> daemon`, mode 0755, `<user>` = `$SUDO_USER`, else `$USER`, else `root`), symlinks it into the first existing of `/var/service`, `/etc/service`, `/run/runit/service`, runs `sv restart` | `sv down`, removes the link and `/etc/sv/pulley` (root) | `sv status <link>` |
+| Windows | `schtasks /Create /TN Pulley /TR "conhost.exe --headless <exe> daemon" /SC ONLOGON /RL LIMITED /F`, then PowerShell `Set-ScheduledTask` (keeps running on battery, no 72-hour limit, restarts a minute after it ends, up to 5 times; `schtasks /Create` cannot set these), then `/End` and `/Run` | `/End` then `/Delete /TN Pulley /F` | `schtasks /Query /TN Pulley /V /FO LIST` |
 
 The systemd unit (`unit_file_contents`):
 

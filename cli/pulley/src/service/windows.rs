@@ -20,6 +20,26 @@ pub fn install() -> Result<(), Box<dyn std::error::Error>> {
         &format!("registered scheduled task `{TASK_NAME}` to run `pulley daemon` at logon"),
     );
 
+    // What `schtasks /Create` cannot set: without these, Windows ends the daemon when the PC goes onto battery and after
+    // 72 hours, and does not start it again until the next logon.
+    let hardened = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &super::task_settings_script(TASK_NAME),
+        ])
+        .status()
+        .is_ok_and(|status| status.success());
+    if !hardened {
+        print_status(
+            Tone::Warn,
+            "service",
+            "could not set the task to keep running on battery and without a time limit: Windows may stop pulley when the PC \
+             goes onto battery (Task Scheduler > Pulley > Conditions / Settings)",
+        );
+    }
+
     // A daemon already running keeps its old program and settings until it is restarted: end it first (nothing to end
     // is fine).
     let _ = Command::new("schtasks")
