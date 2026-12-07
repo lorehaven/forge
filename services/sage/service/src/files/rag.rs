@@ -64,6 +64,37 @@ pub struct ChunkHit {
     pub detail: Option<String>,
 }
 
+/// The file passages in short, for the search planner: file name and the start of each passage, at most four.
+#[must_use]
+pub fn attached_summary(hits: &[ChunkHit]) -> String {
+    hits.iter()
+        .take(4)
+        .map(|hit| {
+            let text: String = hit.content.split_whitespace().collect::<Vec<_>>().join(" ");
+            let start: String = text.chars().take(240).collect();
+            format!("- {}: {start}", hit.file_name)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The web evidence plus the uploaded-file passages the answer was given.
+///
+/// A check of the answer then also counts what the files say: a claim from the user's own file is not "unsupported" because no
+/// web page has it.
+#[must_use]
+pub fn with_file_evidence(web: &str, hits: &[ChunkHit]) -> String {
+    if hits.is_empty() {
+        return web.to_string();
+    }
+    let mut out = web.to_string();
+    out.push_str("\n\nUPLOADED FILES (the user's own, quoted)\n");
+    for hit in hits {
+        let _ = writeln!(out, "[{}] {}", hit.file_name, hit.content.trim());
+    }
+    out
+}
+
 type SearchChunkRow = (
     String,
     String,

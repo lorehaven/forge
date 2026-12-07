@@ -321,3 +321,32 @@ async fn the_sources_of_messages_and_the_web_are_not_stored_without_postgres() {
     );
     assert!(record_web_sources(&db, "m", &[]).await.is_ok());
 }
+
+#[quench_test::test]
+fn the_check_of_an_answer_also_sees_the_uploaded_files() {
+    use sage_service::files::rag::with_file_evidence;
+    let hits = [hit(
+        "notes.txt",
+        "The maintenance code is KOALA-4417.",
+        0.9,
+        None,
+    )];
+    let both = with_file_evidence("[1] web text", &hits);
+    assert!(both.starts_with("[1] web text"));
+    assert!(both.contains("notes.txt") && both.contains("KOALA-4417"));
+    assert_eq!(with_file_evidence("[1] web text", &[]), "[1] web text");
+}
+
+#[quench_test::test]
+fn the_planner_gets_a_short_summary_of_the_attached_passages() {
+    use sage_service::files::rag::attached_summary;
+    let long = "word ".repeat(200);
+    let hits = [
+        hit("notes.txt", "The code\nis KOALA-4417.", 0.9, None),
+        hit("b.txt", &long, 0.8, None),
+    ];
+    let out = attached_summary(&hits);
+    assert!(out.starts_with("- notes.txt: The code is KOALA-4417."));
+    assert!(out.lines().nth(1).unwrap().chars().count() < 260);
+    assert_eq!(attached_summary(&[]), "");
+}

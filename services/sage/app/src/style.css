@@ -209,5 +209,11 @@ html,body,.fui-app,.fui-client-col,.sg-main,.sg-split,.sg-chat,.sg-history{displ
 .sg-code,.sg-tool,.sg-table-wrap{break-inside:avoid}
 .sg-code pre{white-space:pre-wrap;overflow:visible}
 .sg-code code{white-space:pre-wrap}
+/* paper is white whatever the screen theme: dark text, no dark panels */
+html,body,.fui-app,.fui-client-col,.sg-main,.sg-history{background:#fff !important}
+.sg-print-title,.sg-message,.sg-content,.sg-content *,.sg-tool,.sg-tool *{color:#111 !important}
+.sg-code,.sg-code pre,.sg-code code,.sg-tool,.sg-inline-code{background:#f4f4f4 !important}
 .sg-cite,.sg-content a{color:inherit;text-decoration:underline}
 }
+/* code reads as typed: the mono font's ligatures would show "->" as an arrow and "!=" as a different sign */
+.sg-code code,.sg-code pre,.sg-inline-code,.sg-canvas-text,.sg-tool-body,.sg-tool-name{font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}

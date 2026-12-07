@@ -61,6 +61,9 @@ pub struct GroundingConfig {
     pub rerank_model: String,
     /// How many of the best embedding matches the reranker re-orders.
     pub rerank_top: usize,
+    /// Excerpts of the files the user attached that bear on this message ("" when none): the planner reads them, so it
+    /// does not search the web for what the user's own files answer. Set per turn, never read from the environment.
+    pub attached_files: String,
 }
 
 impl GroundingConfig {
@@ -115,6 +118,7 @@ impl GroundingConfig {
             ))
             .unwrap_or(24)
             .clamp(2, 64),
+            attached_files: String::new(),
         }
     }
 }
@@ -398,6 +402,7 @@ Examples:\n\
 - (after a question about a mountain) \"How high is it in metres?\" -> factual (a follow-up asking for a fact)\n\
 - \"What is 15% of 240?\" -> math\n\
 - \"What is the population of the capital of Australia?\" -> factual, queries: \"capital of Australia\", \"Canberra population\"\n\n\
+When excerpts of the user's attached files are given and the message is about them (what the file says, a value or detail that may be in it, summarizing or editing it), return kind transform with no queries: the files answer it. Search anyway only when the message plainly needs the web too (latest news, prices, comparing with outside facts).\n\
 When the user names a website or shop (\"on mediaexpert.pl\", \"from github.com\"), write at least \
 one query as `site:<domain> <keywords>` so the results come from that site; keep the keywords \
 about the product or topic, not the site's name.\n\
@@ -464,6 +469,14 @@ async fn plan(
             clip(question, 1000)
         )
     };
+    let user = if cfg.attached_files.is_empty() {
+        user
+    } else {
+        format!(
+            "{user}\n\nExcerpts from files the user attached (they bear on the message):\n{}",
+            clip(&cfg.attached_files, 1200)
+        )
+    };
 
     let messages = vec![
         ChatMessage {
@@ -471,7 +484,8 @@ async fn plan(
             content: format!(
                 "{PLANNER_PROMPT}\n\nToday's date is {today}. For questions about the latest, \
                  newest, current or most recent anything, put the current year in the queries so \
-                 that old pages don't win."
+                 that old pages don't win. A month or season without a year (\"in February\", \"next spring\") \
+                 means the next time it comes after today, so use that year, not an earlier one."
             ),
             tool_calls: None,
             images: None,
@@ -520,9 +534,22 @@ async fn plan(
 /// not in the text, and its pages refuse plain fetching.
 const DEFAULT_SHOP_SITES: &str = "x-kom.pl,komputronik.pl";
 
-/// Whether a message is about buying: prices, offers, shops.
+/// Whether a message is about travel (flights, hotels, trains, trips): prices there are not shop prices.
+fn travel_intent(text: &str) -> bool {
+    quench_regex::Regex::new(
+        r"(?i)\b(flights?|airfare|airlines?|hotels?|hostels?|trains?|bus|trip|trips|travel|holiday|holidays|itinerary|booking|airbnb|accommodation|lot|loty|lotów|lotu|lotnisk\w*|hotel\w*|nocleg\w*|pociąg\w*|wycieczk\w*|wakacj\w*|podróż\w*|bilet\w*|apartament\w*|rezerwacj\w*)\b",
+    )
+    .expect("valid regex")
+    .is_match(text)
+}
+
+/// Whether a message is about buying goods: prices, offers, shops (not travel).
 #[must_use]
 pub fn shopping_intent(text: &str) -> bool {
+    !travel_intent(text) && buying_words(text)
+}
+
+fn buying_words(text: &str) -> bool {
     quench_regex::Regex::new(
         r"(?i)\b(price|prices|pricing|cost|costs|buy|purchase|offer|offers|deal|deals|in stock|stores|shops|retailers?|cena|ceny|cenę|cenach|cen|kupić|oferta|oferty|ofert|ofertę|sklep\w*|promocj\w*)\b",
     )
@@ -1315,6 +1342,7 @@ fn build_block(hits: &[Hit], passages: &[Passage], selected: &[usize], today: &s
          - Every sentence that states a fact must end with a citation like [1]. If you cannot cite it, leave it out. Do not mention people, places, organizations or numbers that are not in the sources.\n\
          - For questions about the latest or most recent thing, compare the dates in the sources with today's date. If the newest source you have is old, say the information may be out of date.\n\
          - If sources disagree, say so and attribute each claim.\n\
+         - When the sources do not match the exact conditions asked (other dates, a nearby place, a different size), do not refuse: give what they do contain, each item labelled with how it differs from the request (\"for early February\", \"in the next district\"), and say what is missing in one sentence.\n\
          - Prices and offers: give a price only with its product, its currency and the shop or source it comes from, and keep prices in different currencies or regions apart instead of merging them. List only the offers that have both a product and a price in the sources; leave the others out. If none has, say in one sentence that the sources show no price, and do not add a \"price not listed\" note to each item: an item without a price is not mentioned at all (not even as \"Price: not listed\"). Report a figure as the source gives it; do not guess why it looks odd (never say a price is a typo, an error or likely something else) and do not choose between two prices by your own reasoning, give both with their sources. Call a price high, low, a discount or a record only when a source says so.\n\
          - A question about the future (a price, a result, a score, a date that has not come) cannot be answered. Begin by saying so. You may add that sources discuss forecasts and name them, but do not quote predicted figures or present any prediction as the answer.\n\
          - Searching has already been done for this message; only call web_search again if the sources are clearly irrelevant.\n\

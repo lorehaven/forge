@@ -28,6 +28,7 @@ const fn config() -> GroundingConfig {
         min_score: 0.0,
         rerank_model: String::new(),
         rerank_top: 24,
+        attached_files: String::new(),
     }
 }
 

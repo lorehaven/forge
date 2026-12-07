@@ -465,7 +465,8 @@ impl Turn {
     async fn run_inner(&mut self, tx: &Tx) -> Result<(), Aborted> {
         // Small models can't be trusted to decide when to search, so in grounded mode the
         // harness plans, searches and fetches up front and injects numbered sources.
-        let grounding_cfg = crate::grounding::GroundingConfig::from_env();
+        let mut grounding_cfg = crate::grounding::GroundingConfig::from_env();
+        grounding_cfg.attached_files = crate::files::rag::attached_summary(&self.injected_rag_hits);
         let grounded = grounding_cfg.enabled
             && self
                 .active_profile
@@ -752,7 +753,7 @@ impl Turn {
             &self.instance,
             &full_content,
             grounding.web_sources.len(),
-            &grounding.evidence,
+            &crate::files::rag::with_file_evidence(&grounding.evidence, &self.injected_rag_hits),
             &self.today,
             &grounding.question,
         )

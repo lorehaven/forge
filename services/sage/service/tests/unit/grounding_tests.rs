@@ -1762,3 +1762,16 @@ fn wants_polish_offers_needs_buying_words_and_poland() {
     ));
     assert!(!wants_polish_offers(&earlier, "how do SSDs wear out?"));
 }
+
+#[quench_test::test]
+fn travel_prices_are_not_shop_prices() {
+    assert!(!shopping_intent(
+        "Czy są tanie loty z Warszawy do Lizbony w lutym? Podaj linie i ceny."
+    ));
+    assert!(!shopping_intent("hotel price in Kraków near the old town"));
+    assert!(!shopping_intent(
+        "cheapest train ticket Warsaw Berlin, price?"
+    ));
+    assert!(shopping_intent("ile kosztuje dysk SSD 2TB, najlepsze ceny"));
+    assert!(shopping_intent("best price for a Samsung 990 Pro 2TB"));
+}
