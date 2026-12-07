@@ -572,7 +572,8 @@ pub fn parse_products(raw: &str) -> Vec<String> {
     out
 }
 
-/// The price searches for these products: each one restricted to each shop (`site:`).
+/// The price searches for these products: each one restricted to each shop (`site:`). "cena" (price) steers the
+/// results to the listings whose snippets carry the price.
 #[must_use]
 pub fn product_queries(products: &[String], shops: &[String]) -> Vec<String> {
     products
@@ -581,7 +582,7 @@ pub fn product_queries(products: &[String], shops: &[String]) -> Vec<String> {
             shops
                 .iter()
                 .take(2)
-                .map(move |shop| clip(&format!("site:{shop} {product}"), 200))
+                .map(move |shop| clip(&format!("site:{shop} {product} cena"), 200))
         })
         .collect()
 }
@@ -1314,6 +1315,7 @@ fn build_block(hits: &[Hit], passages: &[Passage], selected: &[usize], today: &s
          - Every sentence that states a fact must end with a citation like [1]. If you cannot cite it, leave it out. Do not mention people, places, organizations or numbers that are not in the sources.\n\
          - For questions about the latest or most recent thing, compare the dates in the sources with today's date. If the newest source you have is old, say the information may be out of date.\n\
          - If sources disagree, say so and attribute each claim.\n\
+         - Prices and offers: give a price only with its product, its currency and the shop or source it comes from, and keep prices in different currencies or regions apart instead of merging them. List only the offers that have both a product and a price in the sources; leave the others out. If none has, say in one sentence that the sources show no price, and do not add a \"price not listed\" note to each item. Call a price high, low, a discount or a record only when a source says so.\n\
          - A question about the future (a price, a result, a score, a date that has not come) cannot be answered. Begin by saying so. You may add that sources discuss forecasts and name them, but do not quote predicted figures or present any prediction as the answer.\n\
          - Searching has already been done for this message; only call web_search again if the sources are clearly irrelevant.\n\
          \n\

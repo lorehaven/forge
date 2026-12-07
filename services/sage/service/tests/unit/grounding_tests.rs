@@ -1729,10 +1729,10 @@ fn product_queries_price_each_product_in_each_shop() {
     assert_eq!(
         out,
         [
-            "site:x-kom.pl Samsung 990 PRO 2TB",
-            "site:komputronik.pl Samsung 990 PRO 2TB",
-            "site:x-kom.pl Kingston NV3 1TB",
-            "site:komputronik.pl Kingston NV3 1TB",
+            "site:x-kom.pl Samsung 990 PRO 2TB cena",
+            "site:komputronik.pl Samsung 990 PRO 2TB cena",
+            "site:x-kom.pl Kingston NV3 1TB cena",
+            "site:komputronik.pl Kingston NV3 1TB cena",
         ]
     );
     assert!(product_queries(&[], &names(&["x-kom.pl"])).is_empty());
