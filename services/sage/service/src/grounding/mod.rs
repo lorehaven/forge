@@ -555,8 +555,8 @@ pub fn plan_intent(text: &str) -> bool {
 
 /// Makes sure a plan of real places is searched, whatever the planner thought.
 ///
-/// When it chose no search for such a message, the conversation about the trip (the last user messages and this one) is
-/// searched as an itinerary.
+/// When it chose no search for such a message, the subject of the conversation (the oldest of the last user messages, or
+/// the message itself) is searched as an itinerary.
 pub fn force_plan_search(plan: &mut Plan, asked: &[&str]) {
     let Some(question) = asked.last() else {
         return;
@@ -564,9 +564,10 @@ pub fn force_plan_search(plan: &mut Plan, asked: &[&str]) {
     if plan.needs_search && !plan.queries.is_empty() || !plan_intent(question) {
         return;
     }
-    let topic = asked.join(" ");
+    // The subject of the trip is in the first of the messages; the later ones ("and where do we eat?") only add to it.
+    let subject = asked.first().copied().unwrap_or(question);
     plan.needs_search = true;
-    plan.queries = vec![clip(&format!("{} itinerary", clip(&topic, 160)), 200)];
+    plan.queries = vec![clip(&format!("{} itinerary", clip(subject, 120)), 200)];
 }
 
 /// The month (1 to 12) a message names without a year, in English or Polish.
