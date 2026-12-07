@@ -1797,7 +1797,7 @@ dependencies = [
 
 [[package]]
 name = "sage"
-version = "0.7.28"
+version = "0.7.29"
 dependencies = [
  "forge-web",
  "quench-auth",
