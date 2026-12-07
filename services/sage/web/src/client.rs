@@ -319,6 +319,24 @@ impl<T: Transport> Client<T> {
                     Err(failure) => vec![failure.write()],
                 }
             }
+            Request::DeleteProject(id) => {
+                match self
+                    .call("DELETE", format!("/api/v1/projects/{id}"), None)
+                    .await
+                {
+                    Ok(_) | Err(Failure::NotFound) => {
+                        let mut out = vec![Msg::ProjectDeleted(id)];
+                        if let Ok(list) = self
+                            .get::<Vec<ConversationItem>>("/api/v1/conversations".into())
+                            .await
+                        {
+                            out.push(Msg::Conversations(list));
+                        }
+                        out
+                    }
+                    Err(failure) => vec![failure.write()],
+                }
+            }
             Request::DeleteFile(id) => {
                 match self
                     .call("DELETE", format!("/api/v1/files/{id}"), None)

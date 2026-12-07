@@ -447,6 +447,40 @@ Example `500`:
 api_error_internal
 ```
 
+### `DELETE /api/v1/projects/{id}`
+
+Delete a project. Operation id `deleteProject`.
+
+Deletes the project with all its chats (and the links of those chats) and its files. This cannot be undone.
+
+Authentication: bearer token or session cookie.
+
+Permission: `sage:write (RequireWrite on non-GET methods)`.
+
+| Name | In | Required | Type | Description |
+|---|---|---|---|---|
+| id | path | yes | string | Project id. |
+
+| Status | Content type | Body | Meaning |
+|---|---|---|---|
+| 204 |  |  | Deleted; its chats, their messages and the project's files go with it. |
+| 403 |  |  | Someone else's record (empty body), or, for a write method, the token lacks `sage:write` (RequireWrite, empty body). |
+| 404 | text/plain | string |  |
+| 500 | text/plain | string |  |
+| 401 |  |  | No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler (empty body). |
+
+Example `404`:
+
+```text
+api_error_project_not_found
+```
+
+Example `500`:
+
+```text
+api_error_internal
+```
+
 ### `POST /api/v1/projects/{id}/instructions`
 
 Save the instructions of a project. Operation id `saveProjectInstructions`.

@@ -49,6 +49,8 @@ pub enum Request {
         target: String,
     },
     DeleteConversation(String),
+    /// Deletes a project with its chats and files.
+    DeleteProject(String),
     Rename {
         id: String,
         title: String,
@@ -125,6 +127,8 @@ pub enum Msg {
         items: Vec<ConversationItem>,
     },
     ProjectCreated(Project),
+    /// A project is gone, with its chats and files.
+    ProjectDeleted(String),
     /// The person's share links, as they are now.
     Shares(Vec<ShareInfo>),
     /// What Sage remembers, as it is now.
@@ -271,6 +275,11 @@ pub(crate) enum Dialog {
         title: String,
     },
     DeleteFile {
+        id: String,
+        name: String,
+    },
+    /// A project about to be deleted with its chats and files.
+    DeleteProject {
         id: String,
         name: String,
     },
@@ -632,6 +641,29 @@ fn receive(cx: &Ctx, m: Msg) {
                         .with_untracked(|a| a.project_id.clone())
                         .as_deref(),
                 ));
+            }
+        }
+        Msg::ProjectDeleted(id) => {
+            state.dialog.set(None);
+            let chats: Vec<String> = state.convs.with_untracked(|l| {
+                l.iter()
+                    .filter(|c| c.project_id.as_deref() == Some(id.as_str()))
+                    .map(|c| c.id.clone())
+                    .collect()
+            });
+            state
+                .picked
+                .update(|p| p.retain(|t| !chats.contains(t) && *t != id));
+            state
+                .convs
+                .update(|l| l.retain(|c| c.project_id.as_deref() != Some(id.as_str())));
+            state.projects.update(|l| l.retain(|p| p.id != id));
+            state.project_files.set(Vec::new());
+            let in_it = state
+                .active
+                .with_untracked(|a| a.project_id.as_deref() == Some(id.as_str()));
+            if in_it {
+                cx.router.navigate(&new_chat_url(&cx.base, None));
             }
         }
         Msg::Renamed(item) => {

@@ -182,6 +182,8 @@ api_error_empty_title = El título está vacío
 
 ui_instructions_open = Instrucciones personalizadas
 ui_instructions_project_open = Instrucciones del proyecto
+ui_project_delete_open = Eliminar proyecto
+ui_project_delete_confirm_text = Esto elimina el proyecto con todas sus conversaciones y archivos. No se puede deshacer. ¿Eliminar este proyecto?
 ui_instructions_title = Instrucciones personalizadas
 ui_instructions_project_title = Instrucciones del proyecto
 ui_instructions_help = ¿Qué debe saber Sage sobre ti y cómo debe responder? Se aplica a todos tus chats.

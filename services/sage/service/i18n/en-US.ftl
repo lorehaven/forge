@@ -182,6 +182,8 @@ api_error_empty_title = The title is empty
 
 ui_instructions_open = Custom instructions
 ui_instructions_project_open = Project instructions
+ui_project_delete_open = Delete project
+ui_project_delete_confirm_text = This deletes the project with all its chats and files. This cannot be undone. Delete this project?
 ui_instructions_title = Custom instructions
 ui_instructions_project_title = Project instructions
 ui_instructions_help = What should Sage know about you, and how should it answer? This applies to all your chats.

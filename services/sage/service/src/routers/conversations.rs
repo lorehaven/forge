@@ -845,6 +845,53 @@ pub async fn save_project_instructions(
     )
 }
 
+/// Deletes a project of the person's, with its chats, files and the links of those chats.
+///
+/// The database cascades the same way; the rows are removed here as well so that the links go and the result does not
+/// depend on the store.
+#[delete("/api/v1/projects/{id}")]
+pub async fn delete_project(
+    username: Username,
+    Path(id): Path<String>,
+    Inject(db): Inject<Db>,
+) -> Response {
+    let username = match username.or_401() {
+        Ok(username) => username,
+        Err(response) => return response,
+    };
+    let repo = db.repository::<Project>();
+    match repo.read(&id).await {
+        Ok(Some(project)) if project.owner == username => {}
+        Ok(Some(_)) => return Response::new(StatusCode::FORBIDDEN),
+        Ok(None) => return Response::text(StatusCode::NOT_FOUND, "api_error_project_not_found"),
+        Err(err) => return internal(err),
+    }
+    let chats: Vec<String> = match db.repository::<Conversation>().list().await {
+        Ok(list) => list
+            .into_iter()
+            .filter(|c| c.owner == username && c.project_id.as_deref() == Some(id.as_str()))
+            .map(|c| c.id)
+            .collect(),
+        Err(err) => return internal(err),
+    };
+    crate::routers::sharing::drop_for_conversations(&db, &chats).await;
+    for chat in &chats {
+        if let Err(err) = db.repository::<Conversation>().delete(chat).await {
+            return internal(err);
+        }
+    }
+    let files = db.repository::<crate::domain::models::File>();
+    for file in files.list().await.unwrap_or_default() {
+        if file.owner == username && file.project_id.as_deref() == Some(id.as_str()) {
+            let _ = files.delete(&file.id).await;
+        }
+    }
+    match repo.delete(&id).await {
+        Ok(()) => Response::new(StatusCode::NO_CONTENT),
+        Err(err) => internal(err),
+    }
+}
+
 pub fn register_routes() {
     let _ = list_conversations as fn(_, _) -> _;
     let _ = get_conversation as fn(_, _, _) -> _;
@@ -856,6 +903,7 @@ pub fn register_routes() {
     let _ = edit_message as fn(_, _, _, _) -> _;
     let _ = list_projects as fn(_, _) -> _;
     let _ = create_project as fn(_, _, _) -> _;
+    let _ = delete_project as fn(_, _, _) -> _;
     let _ = get_settings as fn(_, _) -> _;
     let _ = save_settings as fn(_, _, _) -> _;
     let _ = save_project_instructions as fn(_, _, _, _) -> _;

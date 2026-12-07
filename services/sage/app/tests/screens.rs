@@ -972,6 +972,38 @@ fn a_project_is_created_from_a_dialog() {
 }
 
 #[quench_test::test]
+fn an_open_project_is_deleted_after_a_confirmation_and_the_page_leaves_it() {
+    let l = live("/sage/ui/home?project_id=p1");
+    l.send(Msg::Models(models(true)));
+    l.send(Msg::NewId("n".into()));
+    l.send(Msg::Projects(vec![
+        project("p1", "Atlas"),
+        project("p2", "Borealis"),
+    ]));
+    assert!(present(&l.r, "project-delete-open"));
+    l.forget();
+    l.click("button", "project-delete-open");
+    let text = l.text();
+    assert!(
+        text.contains("This deletes the project with all its chats and files"),
+        "{text}"
+    );
+    assert!(text.contains("\"Atlas\""), "{text}");
+    // cancel closes it without asking
+    l.click("button", "dialog-cancel");
+    assert!(!present(&l.r, "dialog"));
+    assert_eq!(l.asked(), [] as [sage_app::Request; 0]);
+    // the confirmation asks
+    l.click("button", "project-delete-open");
+    l.click("button", "dialog-confirm");
+    assert_eq!(l.asked(), vec![Request::DeleteProject("p1".into())]);
+    l.send(Msg::ProjectDeleted("p1".into()));
+    assert!(!present(&l.r, "dialog"));
+    assert!(!present(&l.r, "project-p1") && present(&l.r, "project-p2"));
+    assert_eq!(l.path(), "/sage/ui/home");
+}
+
+#[quench_test::test]
 fn the_open_project_lists_its_files_which_can_be_deleted() {
     let l = live("/sage/ui/home?project_id=p1");
     assert!(

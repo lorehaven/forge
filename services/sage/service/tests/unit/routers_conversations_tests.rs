@@ -241,6 +241,7 @@ async fn every_route_needs_a_session_when_auth_is_enabled() {
         (Method::POST, "/api/v1/conversations/c/resume", None),
         (Method::GET, "/api/v1/projects", None),
         (Method::POST, "/api/v1/projects", Some(project)),
+        (Method::DELETE, "/api/v1/projects/p", None),
         (Method::GET, "/api/v1/conversation-id", None),
         (Method::POST, "/api/v1/messages/m/edit", Some(edit)),
         (Method::POST, "/api/v1/turns", Some(turn)),
@@ -1331,4 +1332,85 @@ fn only_a_message_about_the_person_is_worth_learning_from() {
         "Make a rough 3-day plan using those places."
     ));
     assert!(!speaks_about_self("What is the capital of Australia?"));
+}
+
+#[quench_test::test]
+async fn deleting_a_project_removes_its_chats_and_files_and_nothing_else() {
+    use sage_service::domain::models::{File, Project as ProjectRow};
+    let rig = rig().await;
+    let projects = rig.db.repository::<ProjectRow>();
+    for (id, owner) in [("p1", "admin"), ("p2", "admin"), ("p3", "mallory")] {
+        projects
+            .create(&ProjectRow {
+                id: id.into(),
+                name: format!("project {id}"),
+                owner: owner.into(),
+                created_at: "2026-01-01T00:00:00Z".into(),
+                updated_at: "2026-01-01T00:00:00Z".into(),
+                instructions: String::new(),
+            })
+            .await
+            .unwrap();
+    }
+    let chats = rig.db.repository::<Conversation>();
+    for (id, project) in [
+        ("in1", Some("p1")),
+        ("in2", Some("p1")),
+        ("other", Some("p2")),
+        ("loose", None),
+    ] {
+        let mut chat = conversation(id, "admin", None, "2026-01-01T00:00:00Z");
+        chat.project_id = project.map(str::to_string);
+        chats.create(&chat).await.unwrap();
+    }
+    let files = rig.db.repository::<File>();
+    for (id, project) in [("f1", "p1"), ("f2", "p2")] {
+        files
+            .create(&File {
+                id: id.into(),
+                owner: "admin".into(),
+                file_name: format!("{id}.txt"),
+                mime_type: "text/plain".into(),
+                file_size: 1,
+                conversation_id: None,
+                project_id: Some(project.into()),
+                message_id: None,
+                status: "ready".into(),
+                error_message: None,
+                created_at: "2026-01-01T00:00:00Z".into(),
+                updated_at: "2026-01-01T00:00:00Z".into(),
+            })
+            .await
+            .unwrap();
+    }
+
+    // somebody else's project, and one that is not there
+    let (status, _) = call(&rig, Method::DELETE, "/api/v1/projects/p3", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(projects.read("p3").await.unwrap().is_some());
+    let (status, body) = call(&rig, Method::DELETE, "/api/v1/projects/nope", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(body.contains("api_error_project_not_found"), "{body}");
+
+    let (status, _) = call(&rig, Method::DELETE, "/api/v1/projects/p1", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(projects.read("p1").await.unwrap().is_none());
+    let left: Vec<String> = chats
+        .list()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|c| c.id)
+        .collect();
+    assert!(
+        !left.contains(&"in1".to_string()) && !left.contains(&"in2".to_string()),
+        "{left:?}"
+    );
+    assert!(
+        left.contains(&"other".to_string()) && left.contains(&"loose".to_string()),
+        "{left:?}"
+    );
+    assert!(files.read("f1").await.unwrap().is_none());
+    assert!(files.read("f2").await.unwrap().is_some());
+    assert!(projects.read("p2").await.unwrap().is_some());
 }

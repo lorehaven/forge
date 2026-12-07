@@ -1598,6 +1598,44 @@ paths:
         '401':
           description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
             (empty body).
+  /api/v1/projects/{id}:
+    delete:
+      tags:
+      - projects
+      operationId: deleteProject
+      summary: Delete a project
+      description: Deletes the project with all its chats (and the links of those chats) and its files. This cannot be undone.
+      x-permission: sage:write (RequireWrite on non-GET methods)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Project id.
+      responses:
+        '204':
+          description: Deleted; its chats, their messages and the project's files go with it.
+        '403':
+          description: Someone else's record (empty body), or, for a write method, the token lacks `sage:write` (RequireWrite,
+            empty body).
+        '404':
+          description: ''
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_project_not_found
+        '500':
+          description: ''
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: api_error_internal
+        '401':
+          description: No valid token or session. From `Auth` (empty body, or a redirect for a browser) and from the handler
+            (empty body).
   /api/v1/projects/{id}/instructions:
     post:
       tags:

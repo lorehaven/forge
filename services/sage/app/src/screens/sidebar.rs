@@ -387,6 +387,22 @@ pub fn sidebar(env: &Env, state: &State) -> View {
                             .text(env.t.t("ui_instructions_project_open"))
                     };
                     project_list = project_list.child(project_instructions);
+                    let project_delete = {
+                        let (state, id, name) =
+                            (state.clone(), project.id.clone(), project.name.clone());
+                        button()
+                            .attr("type", "button")
+                            .attr("id", "project-delete-open")
+                            .class("sg-btn sg-small sg-instructions-btn")
+                            .on_click(move || {
+                                state.dialog.set(Some(Dialog::DeleteProject {
+                                    id: id.clone(),
+                                    name: name.clone(),
+                                }));
+                            })
+                            .text(env.t.t("ui_project_delete_open"))
+                    };
+                    project_list = project_list.child(project_delete);
                     let mut section = div().attr("id", "project-files").child(header(
                         &files_open,
                         "files-toggle",

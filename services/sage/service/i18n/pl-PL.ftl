@@ -182,6 +182,8 @@ api_error_empty_title = Tytuł jest pusty
 
 ui_instructions_open = Własne instrukcje
 ui_instructions_project_open = Instrukcje projektu
+ui_project_delete_open = Usuń projekt
+ui_project_delete_confirm_text = To usunie projekt razem ze wszystkimi jego rozmowami i plikami. Tego nie można cofnąć. Usunąć ten projekt?
 ui_instructions_title = Własne instrukcje
 ui_instructions_project_title = Instrukcje projektu
 ui_instructions_help = Co Sage powinien o Tobie wiedzieć i jak ma odpowiadać? Dotyczy wszystkich Twoich czatów.

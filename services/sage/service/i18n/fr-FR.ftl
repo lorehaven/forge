@@ -182,6 +182,8 @@ api_error_empty_title = Le titre est vide
 
 ui_instructions_open = Instructions personnalisées
 ui_instructions_project_open = Instructions du projet
+ui_project_delete_open = Supprimer le projet
+ui_project_delete_confirm_text = Cela supprime le projet avec toutes ses conversations et tous ses fichiers. Action irréversible. Supprimer ce projet ?
 ui_instructions_title = Instructions personnalisées
 ui_instructions_project_title = Instructions du projet
 ui_instructions_help = Que doit savoir Sage sur vous, et comment doit-il répondre ? Cela vaut pour toutes vos conversations.

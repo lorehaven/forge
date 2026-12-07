@@ -329,6 +329,35 @@ fn deleting_a_conversation_reports_it_and_reads_the_list_again() {
 }
 
 #[quench_test::test]
+fn deleting_a_project_reports_it_and_reads_the_list_again() {
+    let (c, seen, _) = client(|r| {
+        if r.method == "DELETE" {
+            (204, String::new())
+        } else {
+            (200, "[]".into())
+        }
+    });
+    let msgs = run(&c, Request::DeleteProject("p1".into()));
+    assert_eq!(msgs[0], Msg::ProjectDeleted("p1".into()));
+    assert!(matches!(&msgs[1], Msg::Conversations(l) if l.is_empty()));
+    assert_eq!(
+        seen.borrow()[0],
+        ("DELETE".into(), "/api/v1/projects/p1".into())
+    );
+    // one that is already gone is gone; a refusal is a failure
+    let (c, _, _) = client(|_| (404, String::new()));
+    assert_eq!(
+        run(&c, Request::DeleteProject("p1".into()))[0],
+        Msg::ProjectDeleted("p1".into())
+    );
+    let (c, _, _) = client(|_| (403, String::new()));
+    assert!(!matches!(
+        run(&c, Request::DeleteProject("p1".into()))[0],
+        Msg::ProjectDeleted(_)
+    ));
+}
+
+#[quench_test::test]
 fn files_are_deleted_polled_and_reprocessed() {
     let (c, seen, _) = client(|r| match (r.method, r.path.as_str()) {
         ("DELETE", _) => (204, String::new()),

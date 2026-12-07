@@ -182,6 +182,8 @@ api_error_empty_title = Der Titel ist leer
 
 ui_instructions_open = Eigene Anweisungen
 ui_instructions_project_open = Projektanweisungen
+ui_project_delete_open = Projekt löschen
+ui_project_delete_confirm_text = Das löscht das Projekt mit allen Unterhaltungen und Dateien. Das lässt sich nicht rückgängig machen. Dieses Projekt löschen?
 ui_instructions_title = Eigene Anweisungen
 ui_instructions_project_title = Projektanweisungen
 ui_instructions_help = Was soll Sage über dich wissen, und wie soll es antworten? Das gilt für alle deine Chats.

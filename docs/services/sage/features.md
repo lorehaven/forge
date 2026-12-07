@@ -13,6 +13,7 @@ Two kinds of standing instructions, both free text:
 
 * Personal: `GET /api/v1/settings` and `POST /api/v1/settings/instructions` (table `user_settings`). They apply to every chat of the person.
 * Project: `POST /api/v1/projects/{id}/instructions` (`projects.instructions`). They apply to the chats of that project and are added after the personal ones.
+* Deleting a project: `DELETE /api/v1/projects/{id}` (owner only) removes the project with its chats, the links of those chats and its files; the sidebar button "Delete project" asks for a confirmation that says so. There is no way to keep the chats.
 
 `personal_context` (`routers/turns.rs`) builds one block for the system prompt from the instructions and the memory. Instructions are never part of a shared chat.
 

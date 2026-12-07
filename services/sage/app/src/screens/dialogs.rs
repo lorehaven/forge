@@ -305,6 +305,17 @@ pub fn dialogs(env: &Env, state: &State) -> View {
                 Rc::new(move || ask(Request::DeleteFile(id.clone()))),
             )
         }
+        Some(Dialog::DeleteProject { id, name }) => {
+            let ask = Rc::clone(&env.ask);
+            confirm(
+                &env,
+                &state,
+                "ui_modal_delete_title",
+                "ui_project_delete_confirm_text",
+                &format!("\"{name}\""),
+                Rc::new(move || ask(Request::DeleteProject(id.clone()))),
+            )
+        }
         Some(Dialog::RenameConversation { id, .. }) => rename_conversation(&env, &state, id),
         Some(Dialog::Instructions { project_id }) => {
             instructions(&env, &state, project_id.as_deref())
