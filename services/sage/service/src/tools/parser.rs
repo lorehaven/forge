@@ -102,7 +102,9 @@ fn parse_tool_json_format2(json_str: &str) -> Option<ToolCall> {
         // Try "name" field first (Qwen format)
         let tool_name = json["name"]
             .as_str()
-            .or_else(|| json["function"]["name"].as_str());
+            .or_else(|| json["function"]["name"].as_str())
+            // Some models put the tool in `type`: {"type": "calculator", "arguments": {...}}.
+            .or_else(|| json["type"].as_str().filter(|t| *t != "function"));
 
         let args = json["arguments"]
             .as_object()

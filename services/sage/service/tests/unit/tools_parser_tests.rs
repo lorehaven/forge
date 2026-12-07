@@ -108,3 +108,17 @@ Here are results."#;
     assert!(cleaned.contains("And also"));
     assert!(cleaned.contains("And mismatched"));
 }
+
+#[quench_test::test]
+fn a_tool_named_in_type_is_parsed() {
+    // Qwen3.5 answered "17% of 2380" with this, and the user saw the raw tag.
+    let content = r#"To calculate 17% of 2380, I'll use the calculator tool.
+<toolcall>{"type": "calculator", "arguments": {"expression": "0.17 * 2380"}}</toolcall>"#;
+    let calls = parse_tool_calls(content);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].name, "calculator");
+    assert_eq!(calls[0].arguments["expression"], "0.17 * 2380");
+    // the OpenAI-style `type: function` is still read from `function`
+    let openai = r#"<tool_call>{"type": "function", "function": {"name": "web_search", "arguments": {"query": "x"}}}</tool_call>"#;
+    assert_eq!(parse_tool_calls(openai)[0].name, "web_search");
+}
