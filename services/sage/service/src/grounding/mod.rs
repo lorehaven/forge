@@ -518,6 +518,13 @@ async fn plan(
             fallback_plan(question)
         }
     };
+    if !history.is_empty() && reformat_intent(question) {
+        // "make a table of them": the earlier answer is the material, there is nothing new to look up
+        return Plan {
+            needs_search: false,
+            queries: Vec::new(),
+        };
+    }
     let plan = add_site_queries(
         anchor_followup(plan, history, question),
         question,
@@ -541,6 +548,24 @@ async fn plan(
     force_plan_search(&mut plan, &asked);
     roll_year_forward(&mut plan.queries, &asked.join(" "), today);
     plan
+}
+
+/// Whether the message asks to reshape what was just answered (a table, a list, a summary "of them").
+///
+/// It must point at the earlier material (`them`, `those`, `z nich`) and say how to present it, so a new request that
+/// merely contains the word "list" or "table" is still searched.
+#[must_use]
+pub fn reformat_intent(text: &str) -> bool {
+    const PATTERNS: [&str; 3] = [
+        r"(?i)\b(put|turn|make|show|format|convert|arrange|zrób|ułóż|przedstaw|pokaż)\b[^.?!]{0,30}\b(them|those|these|z nich|nich|tych)\b",
+        r"(?i)\b(them|those|these|z nich|tych)\b[^.?!]{0,30}\b(in|into|as|w)\s+(a\s+|an\s+)?(table|list|bullets?|tabel\w*|list\w*)\b",
+        r"(?i)\b(summari[sz]e|sort|rank|shorten|podsumuj|posortuj|skróć)\s+(them|those|these|it|je|to)\b",
+    ];
+    PATTERNS.iter().any(|pattern| {
+        quench_regex::Regex::new(pattern)
+            .expect("valid regex")
+            .is_match(text)
+    })
 }
 
 /// Whether the message asks for a plan of places or days (an itinerary, a day-by-day plan).
@@ -731,8 +756,9 @@ async fn shop_products(
             content: "You pick products from shop search results. Name up to 2 specific products (brand, model and \
                       capacity, as the shop writes them) that best fit what the user is looking for. Take them from the \
                       results: product names, product page addresses and listings all count, even when most results \
-                      are category pages. The product must be the thing the user wants itself, not a device that \
-                      contains or uses it (an SSD drive, not a laptop with an SSD). Reply with an empty list only when \
+                      are category pages. The product must be the thing the user asks for itself, not a device or a \
+                      part that merely contains or goes with it (asked for a drive: the drive, not a laptop with one inside; \
+                      asked for a laptop: the laptop, whatever its parts). Reply with an empty list only when \
                       no result names any such product."
                 .to_string(),
             tool_calls: None,
@@ -1715,7 +1741,7 @@ population as if it answered the question). A claim that something already happe
 on a date after today's date is contradicted. An answer that says it could not find something \
 is supported. When two sources disagree and one is clearly older (an old date, \"last updated\" years ago, \"was current\"), the newer source wins: an answer that agrees with the newer \
 source is supported and must not be flagged because of the stale one. A sum, difference, percentage or conversion that is arithmetically correct for numbers that appear in the sources is \
-supported: do the arithmetic before flagging it. Ignore style, opinions, greetings and offers of help. If every claim is \
+supported: do the arithmetic before flagging it. An answer that gives a valid example or member of the category the question asks for (\"a fruit that starts with B\" answered \"Blueberries\") is supported when the sources name related members; do not flag a singular or plural form, a translation or a shorter name of something a source names. Ignore style, opinions, greetings and offers of help. If every claim is \
 supported, return an empty list.\n\n\
 Give each listed claim a `severity`:\n\
 - contradicted: a source says the opposite, or the claim is impossible (for example a future date \

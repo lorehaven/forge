@@ -1840,3 +1840,17 @@ fn a_plan_of_places_is_searched_even_when_the_planner_skipped_it() {
     assert!(!none.needs_search && none.queries.is_empty());
     assert!(plan_intent("Zaplanuj mi trzy dni w Gdańsku"));
 }
+
+#[quench_test::test]
+fn a_request_to_reshape_the_last_answer_needs_no_search() {
+    assert!(reformat_intent("Zrób z nich tabelę: model, cena, sklep."));
+    assert!(reformat_intent("Put those in a table with prices."));
+    assert!(reformat_intent("Summarize them in three bullets"));
+    // new information, or a table with nothing earlier to point at
+    assert!(!reformat_intent("Find laptops under 4000 zł at x-kom"));
+    assert!(!reformat_intent(
+        "List the best laptops to buy and compare them"
+    ));
+    assert!(!reformat_intent("How to make a table in Word?"));
+    assert!(!reformat_intent("What is the capital of Australia?"));
+}

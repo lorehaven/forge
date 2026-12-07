@@ -482,6 +482,7 @@ impl Turn {
         };
 
         let messages = self.assemble_messages();
+        self.tell_if_history_cut(tx).await?;
         // Grounded mode skips native tool calls: the harness already retrieved, and the launch
         // config may not enable auto tool choice (vLLM rejects `tools` then).
         let tools_json = if grounded {
@@ -635,9 +636,24 @@ impl Turn {
         Ok(state)
     }
 
-    /// The prompt: the system message, as much recent history as the budget allows, and the new
-    /// user message.
-    fn assemble_messages(&self) -> Vec<ChatMessage> {
+    /// Tells the person when the start of a long chat no longer fits (the line shows until the first words of the answer).
+    async fn tell_if_history_cut(&self, tx: &Tx) -> Result<(), Aborted> {
+        let cut = self
+            .history
+            .len()
+            .saturating_sub(self.select_history().len());
+        if cut == 0 {
+            return Ok(());
+        }
+        let notice = event(&StreamEvent::Status(Status {
+            stage: "trimmed".to_string(),
+            detail: Some(cut.to_string()),
+        }));
+        tx.send(notice).await.map_err(|_| Aborted)
+    }
+
+    /// The newest history that fits the prompt budget after the system message and the new user message.
+    fn select_history(&self) -> std::collections::VecDeque<ChatMessage> {
         let skip_user = self.req.skip_user_message;
         // The grounding block counts against the prompt budget before history is selected.
         let system_tokens = estimate_tokens(&self.system_message);
@@ -654,7 +670,14 @@ impl Turn {
                 break;
             }
         }
+        selected_history
+    }
 
+    /// The prompt: the system message, as much recent history as the budget allows, and the new
+    /// user message.
+    fn assemble_messages(&self) -> Vec<ChatMessage> {
+        let skip_user = self.req.skip_user_message;
+        let selected_history = self.select_history();
         let mut system = self.system_message.clone();
         let left_out = self.history.len().saturating_sub(selected_history.len());
         if left_out > 0 {
