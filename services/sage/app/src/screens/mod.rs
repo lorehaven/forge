@@ -11,7 +11,7 @@ use crate::live::{Notice, Problem, Request, State};
 mod canvas;
 mod chat;
 mod dialogs;
-mod icons;
+pub(crate) mod icons;
 mod init;
 mod manage;
 mod markdown;
@@ -85,6 +85,7 @@ pub(crate) fn banner(env: &Env, state: &State) -> View {
         Rc::clone(&env.t),
     );
     let env = env.clone();
+    let dismiss = state.notice.clone();
     View::dynamic(move || match (problem.get(), notice.get()) {
         (Some(Problem::Failed(why)), _) => p()
             .attr("id", "problem")
@@ -101,18 +102,37 @@ pub(crate) fn banner(env: &Env, state: &State) -> View {
                     .text(t.t("ui_sign_in")),
             )
             .into_view(),
-        (_, Some(Notice::ErrKey(key))) => p()
-            .attr("id", "notice")
-            .class("fui-notice fui-notice-error")
-            .text(t.t(&key))
-            .into_view(),
-        (_, Some(Notice::Err(why))) => p()
-            .attr("id", "notice")
-            .class("fui-notice fui-notice-error")
-            .text(env.words(&why))
-            .into_view(),
+        (_, Some(Notice::ErrKey(key))) => error_notice(&dismiss, t.t(&key)),
+        (_, Some(Notice::Err(why))) => error_notice(&dismiss, env.words(&why)),
         _ => View::Empty,
     })
+}
+
+/// An error that stays until it is read: the text and a button that clears it.
+fn error_notice(slot: &Signal<Option<Notice>>, text: String) -> View {
+    let slot = slot.clone();
+    p().attr("id", "notice")
+        .class("fui-notice fui-notice-error sg-notice")
+        .child(span().class("sg-notice-text").text(text))
+        .child(
+            button()
+                .attr("type", "button")
+                .attr("id", "notice-close")
+                .class("sg-notice-close")
+                .attr("aria-label", "Close")
+                .on_click(move || slot.set(None))
+                .text("×"),
+        )
+        .into_view()
+}
+
+/// A transparent layer over the screen behind an open menu: touching anywhere else closes it.
+pub(crate) fn scrim(close: impl Fn() + 'static) -> Element {
+    button()
+        .attr("type", "button")
+        .class("sg-scrim")
+        .attr("aria-label", "Close")
+        .on_click(close)
 }
 
 /// A menu opened by its trigger. In a page it is the browser's `<details>`; in the phone's program, where nothing opens a
@@ -142,9 +162,14 @@ pub(crate) fn menu(
             )
             .child(View::dynamic(move || {
                 if shown.get() {
+                    let away = open.clone();
                     div()
-                        .class("fui-dropdown-menu")
-                        .children(items(&open).into_iter().map(IntoView::into_view))
+                        .child(scrim(move || away.set(false)))
+                        .child(
+                            div()
+                                .class("fui-dropdown-menu")
+                                .children(items(&open).into_iter().map(IntoView::into_view)),
+                        )
                         .into_view()
                 } else {
                     View::Empty

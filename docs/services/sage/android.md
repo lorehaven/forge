@@ -47,5 +47,9 @@ The release key is made with `quench android keystore` and, for Conveyor, stored
 ## Open items
 
 * A page that needs its scripts (an app, a chart) shows only its markup; the browser has the real preview.
-* A real phone and the real service: everything above was run on the emulator against a stand-in server.
+* Run on a real phone (motorola edge 60 pro) against the real service on 2026-12-08: sign-in, chat, pickers, background answer, attaching a text file (the answer quoted it) and the camera (the photo uploaded; the service refused it because `SAGE_IMAGES_ENABLED=false`, so the camera icon is now shown only when the service's accepted types include `.jpg`).
+* The service needs a Sage release for the `/api/v1/search` and `/api/v1/settings` auth fix (Bearer clients got 401 there).
+* Phone UI after that test (emulator-checked, not yet on the phone): an error from a refused upload is a styled notice with a close button; menus (chat row ⋮, pickers, language) close when touching anywhere else (`sg-scrim`) and sit just under their button; the language is an icon with a list; dialogs (share, rename, delete…) are placed with explicit offsets because the native renderer ignores `inset`, `dvh` and flex-centering of a fixed overlay; a long chat title is cut with an ellipsis in the bar.
+* Scrolling: each frame is rendered whole on the CPU and sent whole to the Kotlin host (emulator, 1080x2400: about 10 ms render + 9 ms send per frame). Smoother scrolling needs a change in `quench-android-surface` (send only what changed, or share memory), not in Sage.
+* Fixes made after that test, not yet on the phone (a release needs the key passwords): the chat-row ⋮ buttons are flat, not grey boxes; the keyboard is closed when the app is left, so it does not reopen by itself.
 * The first release: `release.keystore` is in place (the same as klaxon's, as everywhere here; alias `release`). Set the CI secret `SAGE_KEYSTORE_B64`, then `anvil artifact release sage`.

@@ -792,24 +792,37 @@ fn composer(env: &Env, state: &State) -> View {
             })
     };
     // The phone's camera: the photo is attached like a picked file.
+    // Offered only when the service takes pictures (it lists `.jpg` among what it accepts).
     let camera = env.mobile.then(|| {
-        let (state, ask) = (state.clone(), Rc::clone(&env.ask));
-        button()
-            .attr("type", "button")
-            .class("sg-camera")
-            .attr("id", "camera")
-            .on_click(move || {
-                let (conversation_id, project_id) = state
-                    .active
-                    .with_untracked(|a| (a.id.clone(), a.project_id.clone()));
-                ask(Request::Capture {
-                    conversation_id,
-                    project_id,
-                });
-            })
-            .attr("title", env.t.t("ui_chat_camera"))
-            .attr("aria-label", env.t.t("ui_chat_camera"))
-            .child(super::icons::icon(super::icons::Icon::Camera))
+        let (state, ask, env) = (state.clone(), Rc::clone(&env.ask), env.clone());
+        View::dynamic(move || {
+            let takes_pictures = state.models.with(|m| {
+                m.as_ref()
+                    .is_some_and(|m| m.accept.split(',').any(|e| e.trim() == ".jpg"))
+            });
+            if !takes_pictures {
+                return View::Empty;
+            }
+            let (state, ask) = (state.clone(), Rc::clone(&ask));
+            button()
+                .attr("type", "button")
+                .class("sg-camera")
+                .attr("id", "camera")
+                .on_click(move || {
+                    let (conversation_id, project_id) = state
+                        .active
+                        .with_untracked(|a| (a.id.clone(), a.project_id.clone()));
+                    state.notice.set(None);
+                    ask(Request::Capture {
+                        conversation_id,
+                        project_id,
+                    });
+                })
+                .attr("title", env.t.t("ui_chat_camera"))
+                .attr("aria-label", env.t.t("ui_chat_camera"))
+                .child(super::icons::icon(super::icons::Icon::Camera))
+                .into_view()
+        })
     });
     let attach = if env.mobile {
         // No page script to post a chosen file: the program picks it and uploads it.
@@ -823,6 +836,7 @@ fn composer(env: &Env, state: &State) -> View {
                 let (conversation_id, project_id) = state
                     .active
                     .with_untracked(|a| (a.id.clone(), a.project_id.clone()));
+                state.notice.set(None);
                 ask(Request::Attach {
                     conversation_id,
                     project_id,
@@ -977,7 +991,11 @@ fn choice_icon(
                     .child(span().class("sg-pick-label").text(label.clone()))
                     .into_view()
             });
-            div().class("fui-dropdown-menu").children(rows).into_view()
+            let away = closing.clone();
+            div()
+                .child(super::scrim(move || away.set(0)))
+                .child(div().class("fui-dropdown-menu").children(rows))
+                .into_view()
         }))
         .into_view()
 }

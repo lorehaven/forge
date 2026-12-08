@@ -261,10 +261,10 @@ fn the_model_picker_is_an_icon_that_opens_the_choices_and_changes_the_model() {
             })
             .collect()
     };
-    // the search provider's and the model's: icons with the chosen one as their name
+    // the language's, the search provider's and the model's: icons with the chosen one as their name
     let picked = chips(&l);
-    assert_eq!(picked.len(), 2, "{}", l.r.html());
-    let model = picked[1];
+    assert_eq!(picked.len(), 3, "{}", l.r.html());
+    let model = picked[2];
     assert!(l.r.attr(model, "aria-label").unwrap().contains("qwen"));
     assert!(!l.r.html().contains("llama"), "the choices stay closed");
     l.r.fire(model, &Event::Click);
@@ -280,7 +280,7 @@ fn the_model_picker_is_an_icon_that_opens_the_choices_and_changes_the_model() {
     assert!(l.r.html().contains("llama"));
     l.r.fire(items[1], &Event::Click);
     assert!(
-        l.r.attr(chips(&l)[1], "aria-label")
+        l.r.attr(chips(&l)[2], "aria-label")
             .unwrap()
             .contains("llama")
     );
@@ -291,3 +291,52 @@ fn the_model_picker_is_an_icon_that_opens_the_choices_and_changes_the_model() {
 }
 
 quench_test::main!();
+
+#[quench_test::test]
+fn the_camera_is_offered_only_when_the_service_takes_pictures() {
+    let l = live(true);
+    (l.deliver)(Msg::Models(models()));
+    let camera = |l: &Live| {
+        l.r.document_order()
+            .into_iter()
+            .any(|n| l.r.attr(n, "id").as_deref() == Some("camera"))
+    };
+    assert!(!camera(&l), "the service takes no pictures");
+    let mut view = models();
+    view.accept = ".txt,.jpg,.png".into();
+    (l.deliver)(Msg::Models(view));
+    assert!(camera(&l), "{}", l.r.html());
+}
+
+#[quench_test::test]
+fn a_refused_upload_stays_as_a_notice_until_it_is_closed() {
+    let l = live(true);
+    (l.deliver)(Msg::Models(models()));
+    (l.deliver)(Msg::Rejected("Unsupported file type".into()));
+    assert!(l.r.html().contains("Unsupported file type"));
+    l.r.fire(find(&l.r, "notice-close"), &Event::Click);
+    assert!(
+        !l.r.html().contains("Unsupported file type"),
+        "{}",
+        l.r.html()
+    );
+}
+
+#[quench_test::test]
+fn the_language_is_an_icon_that_opens_the_languages() {
+    let l = live(true);
+    let chip = find(&l.r, "language");
+    assert!(!l.r.html().contains("Deutsch"), "closed at first");
+    l.r.fire(chip, &Event::Click);
+    assert!(l.r.html().contains("Deutsch"));
+    l.r.fire(find(&l.r, "language-de-DE"), &Event::Click);
+    assert!(
+        l.asked
+            .borrow()
+            .iter()
+            .any(|r| matches!(r, Request::Language(c) if c == "de-DE")),
+        "{:?}",
+        l.asked.borrow()
+    );
+    assert!(!l.r.html().contains("Deutsch"), "closed after the choice");
+}

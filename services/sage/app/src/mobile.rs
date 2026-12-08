@@ -73,25 +73,70 @@ pub(crate) fn sign_in(env: &Env, state: &State, mobile: &Mobile) -> View {
         .into_view()
 }
 
-/// The language and the sign-out, under the list of chats. (The native renderer has no drop-down, so the languages are buttons.)
-fn account(env: &Env, state: &State) -> Element {
-    let mut languages = div().class("sgm-languages");
-    for (code, name) in LANGUAGES {
-        let (t, ask) = (Rc::clone(&env.t), Rc::clone(&env.ask));
-        let shown = Rc::clone(&env.t);
-        languages = languages.child(
-            button()
-                .attr("type", "button")
-                .attr("id", format!("language-{code}"))
-                .class("sg-btn sg-small")
-                .class_if("sg-primary", move || shown.language() == code)
-                .on_click(move || {
-                    t.set_language(code);
-                    ask(Request::Language(code.to_string()));
-                })
-                .text(name),
-        );
+/// A title that fits the bar on one line: the native renderer cannot cut it with an ellipsis itself.
+fn shorten(title: &str) -> String {
+    const MAX: usize = 20;
+    let title = title.trim();
+    if title.chars().count() <= MAX {
+        return title.to_string();
     }
+    let head: String = title.chars().take(MAX - 1).collect();
+    format!("{}…", head.trim_end())
+}
+
+/// The language and the sign-out, under the list of chats. (The native renderer has no drop-down: the language is an icon that
+/// opens a list of its own.)
+fn account(env: &Env, state: &State) -> Element {
+    let open = create_signal(false);
+    let (toggle, shown) = (open.clone(), open.clone());
+    let languages = {
+        let env = env.clone();
+        div()
+            .class("fui-dropdown fui-dropdown-up sg-menu sg-picker sgm-languages")
+            .child(
+                button()
+                    .attr("type", "button")
+                    .attr("id", "language")
+                    .class("sg-iconchip")
+                    .attr("title", env.t.t("locale_label"))
+                    .attr("aria-label", env.t.t("locale_label"))
+                    .on_click(move || toggle.update(|o| *o = !*o))
+                    .child(screens::icons::icon(screens::icons::Icon::Language)),
+            )
+            .child(View::dynamic(move || {
+                if !shown.get() {
+                    return View::Empty;
+                }
+                let rows = LANGUAGES.iter().map(|(code, name)| {
+                    let (t, ask, close) = (Rc::clone(&env.t), Rc::clone(&env.ask), open.clone());
+                    let current = Rc::clone(&env.t);
+                    button()
+                        .attr("type", "button")
+                        .attr("id", format!("language-{code}"))
+                        .class("fui-dropdown-item")
+                        .on_click(move || {
+                            t.set_language(code);
+                            ask(Request::Language((*code).to_string()));
+                            close.set(false);
+                        })
+                        .child(span().class("sg-tick").text_fn(move || {
+                            if current.language() == *code {
+                                "✓"
+                            } else {
+                                ""
+                            }
+                            .to_string()
+                        }))
+                        .child(span().class("sg-pick-label").text(*name))
+                        .into_view()
+                });
+                let away = open.clone();
+                div()
+                    .child(screens::scrim(move || away.set(false)))
+                    .child(div().class("fui-dropdown-menu").children(rows))
+                    .into_view()
+            }))
+    };
     let out = {
         let (ask, state) = (Rc::clone(&env.ask), state.clone());
         button()
@@ -133,7 +178,7 @@ pub(crate) fn frame(
             let name = convs
                 .iter()
                 .find(|c| c.id == active.id && !c.title.trim().is_empty())
-                .map_or_else(|| "Sage".to_string(), |c| c.title.clone());
+                .map_or_else(|| "Sage".to_string(), |c| shorten(&c.title));
             h1().class("q-appbar-title sgm-title")
                 .text(name)
                 .into_view()
@@ -216,4 +261,17 @@ pub(crate) fn back(state: &State) -> Rc<dyn Fn() -> bool> {
         state.show_list.set(true);
         true
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shorten;
+
+    #[test]
+    fn a_long_title_is_cut_with_an_ellipsis_and_a_short_one_is_kept() {
+        assert_eq!(shorten("Short title"), "Short title");
+        let cut = shorten("A title that is much too long to fit the bar of a phone");
+        assert!(cut.ends_with('…'), "{cut}");
+        assert!(cut.chars().count() <= 20, "{cut}");
+    }
 }

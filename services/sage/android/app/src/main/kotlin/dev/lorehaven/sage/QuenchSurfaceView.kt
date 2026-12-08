@@ -84,6 +84,12 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
 
     fun setVisible(shown: Boolean) {
         host.visible(shown)
+        if (!shown) {
+            // Leaving the app closes the keyboard, so it does not come back on its own with the composer's focus.
+            composing = null
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.hideSoftInputFromWindow(windowToken, 0)
+        }
         if (shown) post { sendClipboard() }
     }
 
