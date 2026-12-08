@@ -8,15 +8,19 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.util.SparseArray
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowInsets
 import android.view.View
+import android.view.ViewStructure
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
+import android.view.autofill.AutofillManager
+import android.view.autofill.AutofillValue
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -226,10 +230,94 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
         post {
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             imm.updateSelection(this, anchor, cursor, -1, -1)
+            // The manager that may save a sign-in is told the real text (the tree holds bullets for a password).
+            if (autofillFocus != -1 && autofillManager?.isEnabled == true) {
+                autofillManager.notifyValueChanged(this, autofillFocus, AutofillValue.forText(text))
+            }
         }
     }
 
     override fun onCheckIsTextEditor(): Boolean = true
+
+    // ---- autofill: a password manager fills the program's text fields -----------------------------------------
+    //
+    // The screen is one view, so its text fields are offered to the autofill framework as virtual children, built from the
+    // accessibility tree (the program says which field takes what with `autocomplete`). What the manager fills goes back to
+    // the program as typed text, so the program's own listeners see it.
+
+    private val autofillManager: AutofillManager? = context.getSystemService(AutofillManager::class.java)
+    private var autofillFocus = -1
+    private var hadPassword = false
+
+    init {
+        importantForAutofill = IMPORTANT_FOR_AUTOFILL_YES
+    }
+
+    private fun hintOf(name: String): String = when (name) {
+        "username" -> AUTOFILL_HINT_USERNAME
+        "current-password", "password" -> AUTOFILL_HINT_PASSWORD
+        "new-password" -> "newPassword"
+        "email" -> AUTOFILL_HINT_EMAIL_ADDRESS
+        "one-time-code" -> "smsOTPCode"
+        else -> name
+    }
+
+    private fun rectOf(n: Node) = Rect(
+        n.bounds[0].toInt(), n.bounds[1].toInt(), (n.bounds[0] + n.bounds[2]).toInt(), (n.bounds[1] + n.bounds[3]).toInt(),
+    )
+
+    /** Tells the framework which field the person is in, and that a sign-in form that went away was submitted. */
+    private fun syncAutofill() {
+        val manager = autofillManager ?: return
+        if (!isAttachedToWindow || !manager.isEnabled) return
+        val fields = tree.filter { it.role == 9 }
+        val focused = fields.firstOrNull { it.flag(1) }
+        val focusedId = focused?.id ?: -1
+        if (focusedId != autofillFocus) {
+            if (autofillFocus != -1) manager.notifyViewExited(this, autofillFocus)
+            if (focused != null) manager.notifyViewEntered(this, focused.id, rectOf(focused))
+            autofillFocus = focusedId
+        }
+        // A form with a password that is replaced by the app was answered: the manager may offer to save what was typed.
+        val password = fields.any { it.flag(14) }
+        if (hadPassword && !password) manager.commit()
+        hadPassword = password
+    }
+
+    override fun onProvideAutofillVirtualStructure(structure: ViewStructure, flags: Int) {
+        super.onProvideAutofillVirtualStructure(structure, flags)
+        val fields = tree.filter { it.role == 9 }
+        structure.setClassName(javaClass.name)
+        structure.addChildCount(fields.size)
+        val id = autofillId ?: return
+        fields.forEachIndexed { i, n ->
+            val child = structure.newChild(i)
+            val password = n.flag(14)
+            child.setAutofillId(id, n.id)
+            child.setClassName("android.widget.EditText")
+            child.setAutofillType(AUTOFILL_TYPE_TEXT)
+            if (n.autofill.isNotEmpty()) child.setAutofillHints(arrayOf(hintOf(n.autofill)))
+            // A password is never in the tree (bullets only): the manager is given the field empty.
+            child.setAutofillValue(AutofillValue.forText(if (password) "" else n.value))
+            child.setInputType(
+                InputType.TYPE_CLASS_TEXT or if (password) InputType.TYPE_TEXT_VARIATION_PASSWORD else 0,
+            )
+            child.setHint(n.name)
+            child.setDimens(n.bounds[0].toInt(), n.bounds[1].toInt(), 0, 0, n.bounds[2].toInt(), n.bounds[3].toInt())
+            child.setVisibility(VISIBLE)
+            child.setFocusable(true)
+            child.setFocused(n.flag(1))
+            child.setEnabled(!n.flag(2))
+        }
+    }
+
+    /** What the manager filled: each field's text goes to the program as if typed. */
+    override fun autofill(values: SparseArray<AutofillValue>) {
+        for (i in 0 until values.size()) {
+            val value = values.valueAt(i)
+            if (value.isText) host.autofill(values.keyAt(i), value.textValue.toString())
+        }
+    }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
         // No suggestions or autocorrect: a keyboard that "fixes" a user name, or adds a space after a suggestion, makes a
@@ -306,6 +394,8 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
         val name: String,
         val value: String,
         val description: String,
+        /** For a text field: what a password manager is told it takes (`username`, `current-password`, ...), or empty. */
+        val autofill: String,
         /** The smallest, largest and current value of a slider or progress bar, or null. */
         val range: FloatArray?,
     ) {
@@ -317,6 +407,7 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
         val parsed = parseTree(bytes)
         post {
             tree = parsed
+            syncAutofill()
             if (isAttachedToWindow) sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
         }
     }
@@ -341,8 +432,9 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
             val name = text()
             val value = text()
             val description = text()
+            val autofill = text()
             val range = if (b.get().toInt() != 0) FloatArray(3) { b.float } else null
-            nodes.add(Node(id, parent, role, flags, level, bounds, name, value, description, range))
+            nodes.add(Node(id, parent, role, flags, level, bounds, name, value, description, autofill, range))
         }
         val byId = nodes.associateBy { it.id }
         for (n in nodes) byId[n.parent]?.children?.add(n.id)
@@ -410,6 +502,7 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
             info.isChecked = n.flag(4)
             info.isSelected = n.flag(6)
             info.isEditable = n.role == 9 && !n.flag(10)
+            info.isPassword = n.role == 9 && n.flag(14)
             if (Build.VERSION.SDK_INT >= 28) info.isHeading = n.role == 1
             n.range?.let {
                 // A progress bar that has no value yet is reported as at its start.

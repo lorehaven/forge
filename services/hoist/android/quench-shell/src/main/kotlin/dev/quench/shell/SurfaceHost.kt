@@ -210,6 +210,12 @@ class SurfaceHost(private val context: Context, private val listener: Listener) 
     /** A plugin's answer or event (a JSON envelope). */
     fun reply(json: String) = send(12) { writeLong(json) }
 
+    /** A password manager filled the text field [id] (a node of the tree): what it holds now. */
+    fun autofill(id: Int, text: String) = send(13) {
+        writeInt(id)
+        writeLong(text)
+    }
+
     private fun DataOutputStream.writeLong(text: String) {
         val bytes = text.toByteArray(Charsets.UTF_8)
         writeInt(bytes.size)

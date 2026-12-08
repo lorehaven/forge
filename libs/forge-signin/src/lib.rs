@@ -92,7 +92,7 @@ pub fn form(
             .attr("id", "login-form")
             .class("fsi-form")
             .child(ask_server.then(|| text_field("Server URL", &server, "url", None)))
-            .child(text_field("Username", &user, "text", None))
+            .child(username_field("Username", &user))
             .child(password_field("Password", &password))
             .child(
                 p().attr("id", "login-error")
@@ -140,6 +140,7 @@ fn password_field(text: &str, field: &Field) -> Element {
     let control = field
         .input()
         .class("q-textfield-input fsi-password-input")
+        .attr("autocomplete", "current-password")
         .attr_fn("type", move || {
             if kind.get() { "text" } else { "password" }.to_string()
         });
@@ -159,5 +160,26 @@ fn password_field(text: &str, field: &Field) -> Element {
                 .text(text),
         )
         .child(div().class("fsi-password").child(control).child(eye_button))
+        .child(field.error_view().class("q-textfield-error"))
+}
+
+/// The user name: a text field that says it is one, so a password manager offers (and fills) the account.
+fn username_field(text: &str, field: &Field) -> Element {
+    div()
+        .class("q-textfield")
+        .child(
+            label()
+                .attr("for", field.name())
+                .class("q-textfield-label")
+                .text(text),
+        )
+        .child(
+            field
+                .input()
+                .attr("type", "text")
+                .attr("autocomplete", "username")
+                .attr("autocapitalize", "none")
+                .class("q-textfield-input"),
+        )
         .child(field.error_view().class("q-textfield-error"))
 }

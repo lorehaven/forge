@@ -180,4 +180,26 @@ fn the_stylesheet_styles_what_the_form_builds() {
     }
 }
 
+#[quench_test::test]
+fn the_fields_say_what_they_take_so_a_password_manager_fills_them() {
+    let p = page(true);
+    let attr = |id: &str, name: &str| {
+        let n =
+            p.r.document_order()
+                .into_iter()
+                .find(|n| p.r.attr(*n, "id").as_deref() == Some(id))
+                .unwrap();
+        p.r.attr(n, name)
+    };
+    assert_eq!(
+        attr("username", "autocomplete").as_deref(),
+        Some("username")
+    );
+    assert_eq!(
+        attr("password", "autocomplete").as_deref(),
+        Some("current-password")
+    );
+    assert_eq!(attr("password", "type").as_deref(), Some("password"));
+}
+
 quench_test::main!();
