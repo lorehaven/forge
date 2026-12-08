@@ -1885,7 +1885,6 @@ name = "sage-web"
 version = "0.1.0"
 dependencies = [
  "quench-core",
- "quench-serde",
  "quench-test",
  "quench-ui",
  "quench-ui-web",

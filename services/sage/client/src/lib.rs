@@ -481,7 +481,9 @@ impl<T: Transport> Client<T> {
             }
             Request::Settings => match self.get::<Instructions>("/api/v1/settings".into()).await {
                 Ok(saved) => vec![Msg::Instructions(saved)],
-                Err(failure) => vec![failure.read()],
+                Err(Failure::SignedOut) => vec![Msg::SignedOut],
+                // The instructions are optional: not getting them is no reason to show a failure.
+                Err(_) => vec![],
             },
             Request::SaveInstructions { project_id, text } => {
                 let body = Instructions { instructions: text };

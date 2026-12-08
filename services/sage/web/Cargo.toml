@@ -19,7 +19,6 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 quench-core = { workspace = true }
-quench-serde = { workspace = true }
 quench-ui = { workspace = true }
 quench-ui-web = { workspace = true }
 sage-app = { workspace = true }

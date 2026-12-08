@@ -80,7 +80,13 @@ impl Bearer {
         drop(guard);
         match sent {
             Ok(response) => {
-                let status = response.status().as_u16();
+                // `Session::call` has already renewed the token and tried again: a 401 that is left is this route
+                // refusing the call, not the session being over (that is `Error::Unauthorized`, below). Saying
+                // "signed out" for it would send the person to the sign-in again and again.
+                let status = match response.status().as_u16() {
+                    401 => 403,
+                    other => other,
+                };
                 Ok(HttpResponse {
                     status,
                     body: response.text().unwrap_or_default(),
@@ -279,7 +285,6 @@ impl Host {
                         |_| Msg::Rejected(format!("{name}: the answer is unreadable")),
                         Msg::Attached,
                     ),
-                    401 => Msg::SignedOut,
                     _ if body.trim().starts_with("api_error_") => {
                         Msg::Rejected(body.trim().to_string())
                     }
