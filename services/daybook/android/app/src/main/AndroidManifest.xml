@@ -49,6 +49,7 @@
         <activity android:name=".QuickAddActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:windowSoftInputMode="stateVisible|adjustResize" android:theme="@style/WidgetPickerTheme" />
         <activity android:name=".ListPickerActivity" android:excludeFromRecents="true" android:exported="false" android:taskAffinity="" android:theme="@style/WidgetPickerTheme" />
         <service android:name=".WidgetRefreshJobService" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <meta-data android:name="dev.lorehaven.forge.signed_out_text" android:value="Open Daybook and sign in to see your tasks and get your reminders." />
         <!-- quench:components -->
     </application>
 </manifest>

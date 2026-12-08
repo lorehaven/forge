@@ -1,4 +1,6 @@
 [workspace]
+# `libs/forge-android` is a Gradle library, not a crate.
+exclude = ["libs/forge-android"]
 members = [
   "cli/*",
   "libs/*",
@@ -98,6 +100,7 @@ gatehouse-auth = { path = "libs/gatehouse-auth", registry = "ennor", version = "
 forge-ui = { path = "libs/forge-ui", version = "0.1.0" }
 forge-tui = { path = "libs/forge-tui", registry = "ennor", version = "0.1.0" }
 forge-shell = { path = "libs/forge-shell" }
+forge-appdir = { path = "libs/forge-appdir" }
 forge-web = { path = "libs/forge-web" }
 mail-html = { path = "libs/mail-html" }
 mailroom-client = { path = "libs/mailroom-client" }

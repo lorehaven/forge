@@ -9,7 +9,7 @@ Application id `dev.lorehaven.forklift`, `minSdk 26`, `targetSdk` and `compileSd
 
 ## Manifest
 
-Permissions: `INTERNET`, `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` (`maxSdkVersion 32`), `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`. Components: `MainActivity` (exported, web host), `SurfaceActivity` (launcher), `BackupJobService` (`BIND_JOB_SERVICE`), `BackupReceiver` (`BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`), `BackupService` (foreground service type `dataSync`). `allowBackup=false`.
+Permissions: `INTERNET`, `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` (`maxSdkVersion 32`), `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`. Components: `SurfaceActivity` (launcher), `BackupJobService` (`BIND_JOB_SERVICE`), `BackupReceiver` (`BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`), `BackupService` (foreground service type `dataSync`). `allowBackup=false`.
 
 ## MediaStore versus the Storage Access Framework
 

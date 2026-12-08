@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "daybook-desktop"
-version = "0.1.17"
+version = "0.2.0"
 dependencies = [
  "daybook-app",
  "daybook-core",
@@ -220,6 +220,7 @@ name = "daybook-net"
 version = "0.1.0"
 dependencies = [
  "daybook-core",
+ "forge-appdir",
  "gatehouse-client",
  "quench-serde",
  "quench-test",
@@ -295,6 +296,13 @@ dependencies = [
  "quench-cli",
  "quench-core",
  "quench-serde",
+ "quench-test",
+]
+
+[[package]]
+name = "forge-appdir"
+version = "0.1.0"
+dependencies = [
  "quench-test",
 ]
 
@@ -398,7 +406,7 @@ dependencies = [
 
 [[package]]
 name = "forklift-desktop"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "forklift-app",
  "forklift-core",
@@ -425,6 +433,7 @@ dependencies = [
 name = "forklift-net"
 version = "0.1.0"
 dependencies = [
+ "forge-appdir",
  "forklift-core",
  "gatehouse-client",
  "quench-serde",
@@ -773,7 +782,7 @@ dependencies = [
 
 [[package]]
 name = "hoist-desktop"
-version = "0.1.13"
+version = "0.2.0"
 dependencies = [
  "hoist-app",
  "hoist-core",
@@ -829,7 +838,7 @@ dependencies = [
 
 [[package]]
 name = "klaxon-surface"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "klaxon-app",
  "klaxon-core",
@@ -1854,6 +1863,7 @@ dependencies = [
 name = "sage-host"
 version = "0.1.0"
 dependencies = [
+ "forge-appdir",
  "gatehouse-client",
  "quench-client",
  "quench-core",
@@ -1867,7 +1877,7 @@ dependencies = [
 
 [[package]]
 name = "sage-surface"
-version = "0.1.7"
+version = "0.2.0"
 dependencies = [
  "forge-shell",
  "quench-android-surface",
@@ -1985,7 +1995,7 @@ dependencies = [
 
 [[package]]
 name = "songbook-player"
-version = "0.1.16"
+version = "0.2.0"
 dependencies = [
  "quench-serde",
  "quench-test",

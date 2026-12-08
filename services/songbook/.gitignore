@@ -4,4 +4,5 @@
 /android/.kotlin
 /android/local.properties
 /android/app/build
+/android/quench-shell/build
 /android/app/src/main/jniLibs

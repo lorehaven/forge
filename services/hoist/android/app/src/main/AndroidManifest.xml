@@ -18,20 +18,12 @@
         android:extractNativeLibs="true"
         android:enableOnBackInvokedCallback="false"
         android:networkSecurityConfig="@xml/network_security_config">
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:launchMode="singleTop"
-            android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale|layoutDirection|locale">
-            
-            <!-- quench:activity -->
-        </activity>
-        <activity android:name=".SurfaceActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale|layoutDirection|locale">
+        <activity android:name=".SurfaceActivity" android:exported="true" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale|layoutDirection|locale">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- quench:activity -->
         </activity>
         <receiver android:name=".InstallReceiver" android:exported="false">
             <intent-filter>
@@ -42,6 +34,7 @@
             android:name=".UpdateCheckService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <meta-data android:name="dev.lorehaven.forge.signed_out_text" android:value="Open Hoist and sign in to see updates for your apps." />
         <!-- quench:components -->
     </application>
 </manifest>

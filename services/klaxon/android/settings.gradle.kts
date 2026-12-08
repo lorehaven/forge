@@ -8,6 +8,7 @@ pluginManagement {
 
 plugins {
     id("com.android.application") version "9.1.0" apply false
+    id("com.android.library") version "9.1.0" apply false
 }
 
 dependencyResolutionManagement {
@@ -19,3 +20,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "klaxon"
 include(":app")
+include(":quench-shell")

@@ -1,5 +1,7 @@
 package dev.lorehaven.hoist
 
+import dev.quench.shell.*
+
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -124,6 +126,11 @@ class PackagesPlugin(private val activity: Activity) : Plugin("packages") {
         try {
             val installer = context.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            // An update of an app this one installed can go through with no confirmation (Android 12 and later; the system
+            // decides: when it does not, it asks as before and `InstallReceiver` shows the confirmation).
+            if (Build.VERSION.SDK_INT >= 31) {
+                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
             val id = installer.createSession(params)
             installer.openSession(id).use { session ->
                 (context.contentResolver.openInputStream(apk) ?: throw java.io.FileNotFoundException(apk.toString())).use { input ->

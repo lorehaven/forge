@@ -60,6 +60,8 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":quench-shell"))
+    implementation(project(":forge-android"))
     // The player and the session that Android Auto, the lock screen and the notification talk to.
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")

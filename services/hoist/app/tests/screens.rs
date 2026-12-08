@@ -452,7 +452,7 @@ fn with_a_session_the_catalog_is_asked_for_at_once_and_downloads_follow_the_butt
 }
 
 #[quench_test::test]
-fn update_all_installs_every_update_with_this_app_last() {
+fn update_all_installs_one_update_at_a_time_with_this_app_last() {
     let (r, asked, deliver, _m) = live(true);
     let (mut rows, _) = sample_catalog();
     // Hoist itself, newer than what is installed, and another program with an update too.
@@ -462,42 +462,74 @@ fn update_all_installs_every_update_with_this_app_last() {
     {
         a.version_code += 100;
     }
-    let mut installed = std::collections::BTreeMap::new();
-    for a in &rows {
-        installed.insert(
-            a.program.clone(),
-            hoist_core::Installed {
-                program: a.program.clone(),
-                version_code: a.version_code - 100,
-                version_name: "old".into(),
-            },
-        );
-    }
-    // The app was built with its own ledger: use the live app's, which has the sample's.
     deliver(Msg::Catalog(rows));
     r.fire(find(&r, "button", ("id", "updates-open")), &Event::Click);
     r.fire(find(&r, "button", ("id", "update-all")), &Event::Click);
-    let installs: Vec<String> = asked
-        .borrow()
-        .iter()
-        .filter_map(|q| {
-            if let Request::Install(a) = q {
-                Some(a.program.clone())
-            } else {
-                None
-            }
-        })
-        .collect();
-    assert!(installs.len() >= 2, "{installs:?}");
-    if installs.contains(&"hoist".to_string()) {
-        assert_eq!(
-            installs.last().map(String::as_str),
-            Some("hoist"),
-            "{installs:?}"
-        );
+    let installs = |asked: &Asked| -> Vec<(String, i64)> {
+        asked
+            .borrow()
+            .iter()
+            .filter_map(|q| {
+                if let Request::Install(a) = q {
+                    Some((a.program.clone(), a.version_code))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+    // Only the first goes out: the installer takes one at a time.
+    let first = installs(&asked);
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(r.text().contains("Updating 1 of "), "{}", r.text());
+    // Each one that finishes lets the next go; this app is the last.
+    let mut order = vec![first[0].0.clone()];
+    loop {
+        let done = installs(&asked).last().cloned().unwrap();
+        deliver(Msg::Installed {
+            program: done.0.clone(),
+            version_code: done.1,
+            version_name: "new".into(),
+            path: String::new(),
+        });
+        let now = installs(&asked);
+        if now.len() == order.len() {
+            break;
+        }
+        order.push(now.last().unwrap().0.clone());
+        assert!(order.len() < 20, "{order:?}");
     }
-    assert!(r.text().contains("Updating"), "{}", r.text());
-    let _ = installed;
+    assert!(order.len() >= 2, "{order:?}");
+    if order.contains(&"hoist".to_string()) {
+        assert_eq!(order.last().map(String::as_str), Some("hoist"), "{order:?}");
+    }
+    assert!(r.text().contains("Updated "), "{}", r.text());
+}
+
+#[quench_test::test]
+fn a_refused_update_stops_the_rest_of_update_all() {
+    let (r, asked, deliver, _m) = live(true);
+    let (mut rows, _) = sample_catalog();
+    for a in rows
+        .iter_mut()
+        .filter(|a| a.program == "hoist" || a.program == "daybook")
+    {
+        a.version_code += 100;
+    }
+    deliver(Msg::Catalog(rows));
+    r.fire(find(&r, "button", ("id", "updates-open")), &Event::Click);
+    r.fire(find(&r, "button", ("id", "update-all")), &Event::Click);
+    let count = |asked: &Asked| {
+        asked
+            .borrow()
+            .iter()
+            .filter(|q| matches!(q, Request::Install(_)))
+            .count()
+    };
+    assert_eq!(count(&asked), 1);
+    deliver(Msg::DownloadFailed("the install was cancelled".into()));
+    assert_eq!(count(&asked), 1, "nothing more goes out");
+    assert!(r.text().contains("not updated"), "{}", r.text());
 }
 
 #[quench_test::test]

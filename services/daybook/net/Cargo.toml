@@ -25,6 +25,7 @@ default = ["client"]
 client = ["dep:gatehouse-client"]
 
 [dependencies]
+forge-appdir = { workspace = true }
 daybook-core = { workspace = true }
 gatehouse-client = { workspace = true, optional = true }
 quench-serde = { workspace = true }

@@ -34,3 +34,6 @@ docs/_site/
 
 # The estate's shared dev certificate (certs/README.md)
 /certs/*.pem
+
+# Gradle output of the Android library in libs/forge-android
+/libs/forge-android/build/

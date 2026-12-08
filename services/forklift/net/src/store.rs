@@ -6,8 +6,9 @@
 //! crash leaves the old manifest or the new one and a big library is not rewritten for a few changed files.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::io::Write;
 use std::path::{Path, PathBuf};
+
+use forge_appdir::AppDir;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
@@ -141,52 +142,37 @@ fn persist(conn: &mut Connection, items: &[Item]) -> quench_sqlite::Result<()> {
 /// The data directory's files.
 #[derive(Debug, Clone)]
 pub struct Store {
-    dir: PathBuf,
+    dir: AppDir,
 }
 
 impl Store {
     #[must_use]
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self {
+            dir: AppDir::new(dir),
+        }
     }
 
     /// The directory the platform gives apps: `$XDG_DATA_HOME/forklift`, else `$HOME/.local/share/forklift`. (On
     /// Android the host sets `HOME` to the app's files directory.)
     #[must_use]
     pub fn standard() -> Self {
-        let base = std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-            .unwrap_or_else(std::env::temp_dir);
-        Self::new(base.join("forklift"))
+        Self {
+            dir: AppDir::standard("forklift"),
+        }
     }
 
     #[must_use]
     pub fn dir(&self) -> &Path {
-        &self.dir
+        self.dir.path()
     }
 
     fn write(&self, name: &str, text: &str, private: bool) {
-        use std::os::unix::fs::OpenOptionsExt;
-        let _ = std::fs::create_dir_all(&self.dir);
-        let target = self.dir.join(name);
-        let temp = self.dir.join(format!("{name}.tmp"));
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        if private {
-            options.mode(0o600);
-        }
-        if let Ok(mut file) = options.open(&temp)
-            && file.write_all(text.as_bytes()).is_ok()
-            && file.sync_all().is_ok()
-        {
-            let _ = std::fs::rename(&temp, &target);
-        }
+        self.dir.write(name, text, private);
     }
 
     fn read(&self, name: &str) -> Option<String> {
-        std::fs::read_to_string(self.dir.join(name)).ok()
+        self.dir.read(name)
     }
 
     /// The right to run the backup: one program at a time (the window or the background run) sends files and writes
@@ -194,12 +180,12 @@ impl Store {
     /// ends, however it ends.
     #[must_use]
     pub fn try_lock_run(&self) -> Option<RunLock> {
-        let _ = std::fs::create_dir_all(&self.dir);
+        let _ = std::fs::create_dir_all(self.dir.path());
         let file = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(false)
-            .open(self.dir.join("run.lock"))
+            .open(self.dir.file("run.lock"))
             .ok()?;
         file.try_lock().ok()?;
         Some(RunLock(file))
@@ -209,7 +195,7 @@ impl Store {
     /// removes it when the window is back).
     #[must_use]
     pub fn is_hidden(&self) -> bool {
-        self.dir.join("hidden").exists()
+        self.dir.file("hidden").exists()
     }
 
     fn cursor_file(storage: &str) -> String {
@@ -246,7 +232,7 @@ impl Store {
 
     /// Signs out: the token goes.
     pub fn clear_token(&self) {
-        let _ = std::fs::remove_file(self.dir.join("session"));
+        self.dir.remove("session");
     }
 
     #[must_use]
@@ -263,9 +249,9 @@ impl Store {
     /// The manifest database, made if it is not there. A writer in another program holds it for the length of one
     /// commit, so a busy answer is waited out for a while.
     fn open_db(&self) -> Option<Connection> {
-        let _ = std::fs::create_dir_all(&self.dir);
+        let _ = std::fs::create_dir_all(self.dir.path());
         for _ in 0..150 {
-            match Connection::open_or_create(self.dir.join(MANIFEST_DB)) {
+            match Connection::open_or_create(self.dir.file(MANIFEST_DB)) {
                 Ok(mut conn) => return conn.execute(SCHEMA, &[]).ok().map(|_| conn),
                 Err(quench_sqlite::Error::Busy) => std::thread::sleep(Duration::from_millis(20)),
                 Err(_) => return None,
@@ -288,7 +274,7 @@ impl Store {
 
     /// Reads the records of the earlier text manifest into an empty database, once.
     fn import_legacy(&self, conn: &mut Connection) {
-        let legacy = self.dir.join(LEGACY_MANIFEST);
+        let legacy = self.dir.file(LEGACY_MANIFEST);
         let empty = conn
             .query("SELECT count(*) FROM items", &[])
             .ok()
@@ -307,7 +293,7 @@ impl Store {
         let items: Vec<Item> = Manifest::from_text(&text).items().cloned().collect();
         if persist(conn, &items).is_ok() {
             self.write_counts(&items);
-            let _ = std::fs::rename(&legacy, self.dir.join("manifest.imported"));
+            let _ = std::fs::rename(&legacy, self.dir.file("manifest.imported"));
         }
     }
 
@@ -323,10 +309,10 @@ impl Store {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut manifest = if let Some(items) = items {
-            unreadable.remove(&self.dir);
+            unreadable.remove(self.dir.path());
             Manifest::from_items(items)
         } else {
-            unreadable.insert(self.dir.clone());
+            unreadable.insert(self.dir.path().to_path_buf());
             Manifest::default()
         };
         drop(unreadable);
@@ -351,14 +337,14 @@ impl Store {
         *PENDING
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(self.dir.clone())
+            .entry(self.dir.path().to_path_buf())
             .or_insert(0) += 1;
         std::thread::spawn(move || {
             store.write_manifest(&items, number);
             let mut pending = PENDING
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(n) = pending.get_mut(&store.dir) {
+            if let Some(n) = pending.get_mut(store.dir.path()) {
                 *n = n.saturating_sub(1);
             }
             drop(pending);
@@ -371,7 +357,7 @@ impl Store {
         let mut pending = PENDING
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        while pending.get(&self.dir).copied().unwrap_or(0) > 0 {
+        while pending.get(self.dir.path()).copied().unwrap_or(0) > 0 {
             pending = WRITTEN_SIGNAL
                 .wait(pending)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -387,7 +373,7 @@ impl Store {
         let mut written = WRITTEN
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let last = written.entry(self.dir.clone()).or_insert(0);
+        let last = written.entry(self.dir.path().to_path_buf()).or_insert(0);
         if number <= *last {
             return;
         }
@@ -395,7 +381,7 @@ impl Store {
         let unreadable = UNREADABLE
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .contains(&self.dir);
+            .contains(self.dir.path());
         if unreadable {
             return;
         }
@@ -420,7 +406,7 @@ impl Store {
 
     /// Signed out: what the screen showed goes with the session.
     pub fn clear_snapshot(&self) {
-        let _ = std::fs::remove_file(self.dir.join("snapshot"));
+        self.dir.remove("snapshot");
     }
 
     /// When the backup last looked (epoch milliseconds).

@@ -65,6 +65,7 @@
             android:name=".SongDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <meta-data android:name="dev.lorehaven.forge.signed_out_text" android:value="Open Songbook and sign in to keep listening." />
         <!-- quench:components -->
     </application>
 </manifest>

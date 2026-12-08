@@ -19,6 +19,7 @@ path = "tests/unit.rs"
 harness = false
 
 [dependencies]
+forge-appdir = { workspace = true }
 gatehouse-client = { workspace = true }
 forklift-core = { workspace = true }
 quench-serde = { workspace = true }

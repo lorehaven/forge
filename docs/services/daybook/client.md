@@ -86,7 +86,7 @@ A failed call with `NetError::Unauthorized` signs out; any other failure becomes
 
 ## Android (`daybook-surface` + `android/`)
 
-The Rust program is started by the Kotlin host (`SurfaceHost`) with `HOME` set to the app's files directory, draws with the native renderer (no WebView) and talks to the app's plugins through the surface `Bridge`: stdin carries touches and keys, stdout frames (so log to stderr).
+The Rust program is started by the Kotlin host (`SurfaceHost` of the `quench-shell` module) with `HOME` set to the app's files directory, draws with the native renderer (no WebView) and talks to the app's plugins through the surface `Bridge`: stdin carries touches and keys, stdout frames (so log to stderr).
 
 * Manifest permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `USE_EXACT_ALARM`, `SCHEDULE_EXACT_ALARM` (max SDK 32). `allowBackup=false`. Release builds forbid cleartext traffic (`network_security_config.xml`); a debug variant has its own config.
 * `minSdk` 26, `compileSdk`/`targetSdk` 36, application id `dev.lorehaven.daybook`.

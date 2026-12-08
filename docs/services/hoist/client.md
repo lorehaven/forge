@@ -80,7 +80,7 @@ Refresh tokens rotate: `keeping_tokens` stores each new one as soon as it is giv
 
 Application id `dev.lorehaven.hoist`, `minSdk 26`, `targetSdk`/`compileSdk 36`. Debug builds get the id suffix `.debug` and the label `Hoist (debug)`.
 
-Manifest permissions: `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `QUERY_ALL_PACKAGES`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`. Components: `MainActivity` (exported, web host), `SurfaceActivity` (launcher), `InstallReceiver` (action `dev.lorehaven.hoist.INSTALL_RESULT`), `UpdateCheckService` (`BIND_JOB_SERVICE`).
+Manifest permissions: `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `QUERY_ALL_PACKAGES`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`. Components: `SurfaceActivity` (launcher), `InstallReceiver` (action `dev.lorehaven.hoist.INSTALL_RESULT`), `UpdateCheckService` (`BIND_JOB_SERVICE`).
 
 Plugins (`Plugins.kt`): `EchoPlugin`, `PackagesPlugin`. The `packages` plugin methods, as used by `hoist-surface`:
 
@@ -91,10 +91,10 @@ Plugins (`Plugins.kt`): `EchoPlugin`, `PackagesPlugin`. The `packages` plugin me
 | `installed` | `{package}` | `{installed, version_name, version_code}`. |
 | `list` | none | `{apps: [{package, label, version_name, version_code, system}]}`; the app hides `system: true`. |
 | `launch` | `{package}` | `{launched}`. |
-| `install` | `{uri}` (`file://<path>`) | Streams the APK into a `PackageInstaller` session; events `install {status: pending|success|cancelled|failure, package, message}`. |
+| `install` | `{uri}` (`file://<path>`) | Streams the APK into a `PackageInstaller` session (on Android 12 and later with `USER_ACTION_NOT_REQUIRED`: an update of an app Hoist installed can go through with no confirmation, and where the system still asks, `InstallReceiver` shows its confirmation); events `install {status: pending|success|cancelled|failure, package, message}`. |
 | `install_from_url` | `{url, headers}` | Present in the plugin (downloads to `cacheDir/download.apk`, emits `download {sent,total}`); `hoist-surface` does not use it. |
 
-*Unverified:* the full `PackageInstaller` flow (the user-action prompt) was read, not run, for this page.
+*Unverified:* the full `PackageInstaller` flow (the user-action prompt, and whether an update goes through with no confirmation) was read, not run, for this page. **Update all** installs one program at a time (the next starts when the one before is installed; a failure or a refusal stops the rest: `N more not updated`), this app last.
 
 ## Background check
 

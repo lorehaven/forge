@@ -122,6 +122,68 @@ pub struct Setup {
     pub loader_min_ms: u32,
 }
 
+/// The updates "Update all" still has to do. The installer takes one at a time: the next goes when the one before is
+/// done (installed, or downloaded where there is no installer), so confirmations do not pile up and a build is never
+/// mistaken for another; a failure or a refusal stops the rest.
+#[derive(Debug, Default)]
+pub(crate) struct UpdateQueue {
+    waiting: std::collections::VecDeque<Artifact>,
+    total: usize,
+    started: usize,
+}
+
+impl UpdateQueue {
+    /// Starts a run of `list` (in the order to install).
+    pub(crate) fn start(&mut self, list: Vec<Artifact>) {
+        self.total = list.len();
+        self.started = 0;
+        self.waiting = list.into();
+    }
+
+    /// The next to install, with its place (1-based) and the size of the run.
+    pub(crate) fn next(&mut self) -> Option<(usize, usize, Artifact)> {
+        let artifact = self.waiting.pop_front()?;
+        self.started += 1;
+        Some((self.started, self.total, artifact))
+    }
+
+    /// Drops what is left; how many were dropped.
+    pub(crate) fn stop(&mut self) -> usize {
+        let left = self.waiting.len();
+        self.waiting.clear();
+        self.total = 0;
+        self.started = 0;
+        left
+    }
+
+    /// When a run of more than one has just ended: how many it had (once).
+    pub(crate) fn finished(&mut self) -> Option<usize> {
+        if !self.waiting.is_empty() || self.total < 2 {
+            return None;
+        }
+        let total = self.total;
+        self.total = 0;
+        self.started = 0;
+        Some(total)
+    }
+}
+
+/// Installs the next of the run, if there is one.
+fn install_next(
+    queue: &std::cell::RefCell<UpdateQueue>,
+    requests: &Rc<dyn Fn(Request)>,
+    busy: &Signal<bool>,
+    message: &Signal<String>,
+) -> bool {
+    let Some((n, total, artifact)) = queue.borrow_mut().next() else {
+        return false;
+    };
+    busy.set(true);
+    message.set(format!("Updating {n} of {total}: {}", artifact.title()));
+    requests(Request::Install(artifact));
+    true
+}
+
 /// Where the messages go once the views exist.
 type Inbox = Rc<std::cell::RefCell<Option<Rc<dyn Fn(Msg)>>>>;
 
@@ -161,6 +223,7 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
         let known_updates = Rc::new(std::cell::Cell::new(None::<usize>));
         let checking = Rc::new(std::cell::Cell::new(false));
         let raw = create_signal(Vec::<Artifact>::new());
+        let queue = Rc::new(std::cell::RefCell::new(UpdateQueue::default()));
         let installed = Rc::new(std::cell::RefCell::new(setup.installed.clone()));
         let self_program = setup.self_program.clone();
         // The public catalogue: what it installs goes through the same busy state and installer as the registry's.
@@ -195,10 +258,11 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
                 busy.clone(),
                 raw.clone(),
             );
-            let (requests, installed, self_program) = (
+            let (requests, installed, self_program, queue) = (
                 Rc::clone(&requests),
                 Rc::clone(&installed),
                 self_program.clone(),
+                Rc::clone(&queue),
             );
             let (background, asked, known_updates, checking) = (
                 Rc::clone(&background),
@@ -214,8 +278,18 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
                     message.set("Signed in".into());
                     requests(Request::Catalog);
                 }
-                Msg::LoginFailed(why) | Msg::CatalogFailed(why) | Msg::DownloadFailed(why) => {
+                Msg::LoginFailed(why) | Msg::CatalogFailed(why) => {
                     message.set(why);
+                    busy.set(false);
+                }
+                Msg::DownloadFailed(why) => {
+                    // A refusal or a failure ends the run: what is left is not done.
+                    let left = queue.borrow_mut().stop();
+                    message.set(if left > 0 {
+                        format!("{why} ({left} more not updated)")
+                    } else {
+                        why
+                    });
                     busy.set(false);
                 }
                 Msg::Catalog(rows) => {
@@ -267,6 +341,7 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
                 Msg::Downloaded { program, path } => {
                     message.set(format!("Downloaded {program} to {path}"));
                     busy.set(false);
+                    install_next(&queue, &requests, &busy, &message);
                 }
                 Msg::Installed {
                     program,
@@ -291,6 +366,11 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
                         &self_program,
                     ));
                     busy.set(false);
+                    if !install_next(&queue, &requests, &busy, &message)
+                        && let Some(total) = queue.borrow_mut().finished()
+                    {
+                        message.set(format!("Updated {total} programs"));
+                    }
                 }
                 Msg::Device(list) => device_in.set(list),
                 Msg::Categories(rows) => public_in.on_categories(rows),
@@ -320,6 +400,7 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
         let act: Act = {
             let (requests, raw, message, busy) =
                 (Rc::clone(&requests), raw, message.clone(), busy.clone());
+            let queue = Rc::clone(&queue);
             let (installed, self_program) = (Rc::clone(&installed), self_program);
             let selected = selected.clone();
             Rc::new(move |action: Action| {
@@ -341,12 +422,11 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
                                 .filter(|e| e.state() == hoist_core::InstallState::UpdateAvailable)
                                 .collect();
                         due.sort_by_key(|e| e.is_self);
-                        if !due.is_empty() {
-                            busy.set(true);
-                            message.set(format!("Updating {} programs...", due.len()));
-                            for entry in due {
-                                requests(Request::Install(entry.latest));
-                            }
+                        if !due.is_empty() && !busy.get() {
+                            queue
+                                .borrow_mut()
+                                .start(due.into_iter().map(|e| e.latest).collect());
+                            install_next(&queue, &requests, &busy, &message);
                         }
                         None
                     }
