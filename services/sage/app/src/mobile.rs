@@ -11,7 +11,7 @@ use quench_ui::kit::{icon_button, text_field};
 use quench_ui::prelude::*;
 use quench_ui::router::Router;
 
-use crate::live::{LANGUAGES, Request, State, new_chat_url};
+use crate::live::{LANGUAGES, Notice, Request, State, new_chat_url};
 use crate::screens::{self, Env};
 
 /// What a program that signs in by itself needs to be told.
@@ -203,6 +203,11 @@ pub(crate) fn frame(
             let id = state.active.with_untracked(|a| a.id.clone());
             if state.active.with_untracked(|a| !a.messages.is_empty()) {
                 screens::open_share(&env, &state, &id);
+            } else {
+                // Nothing to share yet: say so, a tap that does nothing looks broken.
+                state
+                    .notice
+                    .set(Some(Notice::ErrKey("api_error_nothing_to_share".into())));
             }
         })
         .into_view()

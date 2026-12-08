@@ -52,6 +52,16 @@ fn add_styles(renderer: &NativeRenderer) {
     renderer.add_stylesheet(sage_app::MOBILE_STYLE);
 }
 
+/// Opens the system's share sheet with `text` (it has *Copy* among the apps).
+fn share(bridge: &Bridge, text: String) {
+    bridge.call(
+        "share",
+        "text",
+        attach::args(&[("text", quench_android_surface::Value::String(text))]),
+        |_| {},
+    );
+}
+
 fn main() -> std::io::Result<()> {
     let renderer = Rc::new(NativeRenderer::new());
     add_styles(&renderer);
@@ -112,12 +122,12 @@ fn main() -> std::io::Result<()> {
                 conversation_id,
                 project_id,
             } => attach::capture(&bridge, &host, &tell(&inbox), conversation_id, project_id),
-            sage_app::Request::ShareText(text) => bridge.call(
-                "share",
-                "text",
-                attach::args(&[("text", quench_android_surface::Value::String(text))]),
-                |_| {},
-            ),
+            sage_app::Request::ShareText(text) => share(&bridge, text),
+            sage_app::Request::ShareLink(path) => {
+                if let Some(url) = host.public_url(&path) {
+                    share(&bridge, url);
+                }
+            }
             other => host.request(other),
         })
     };

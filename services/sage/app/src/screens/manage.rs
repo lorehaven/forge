@@ -88,7 +88,25 @@ pub(super) fn share(env: &Env, state: &State, conversation_id: &str) -> View {
     let mut footer = vec![close(env, state).into_view()];
     if let Some(link) = link {
         let path = link_path(env, &link.token);
-        body = body.child(
+        let shown = if env.mobile {
+            // The phone has no page to follow or copy from: the address is shown and the share sheet (which has *Copy*) takes it.
+            let ask = env.ask.clone();
+            div()
+                .class("sg-share-link")
+                .child(
+                    p().attr("id", "share-link")
+                        .class("sg-link-text")
+                        .text(path.clone()),
+                )
+                .child(
+                    button()
+                        .attr("type", "button")
+                        .attr("id", "share-copy")
+                        .class("fui-btn fui-btn-primary")
+                        .on_click(move || ask(Request::ShareLink(path.clone())))
+                        .text(env.t.t("ui_share_open")),
+                )
+        } else {
             div()
                 .class("sg-share-link")
                 .child(
@@ -105,8 +123,9 @@ pub(super) fn share(env: &Env, state: &State, conversation_id: &str) -> View {
                         .class("fui-btn fui-btn-primary sg-copy")
                         .attr("data-copy-path", path)
                         .text(env.t.t("ui_share_copy")),
-                ),
-        );
+                )
+        };
+        body = body.child(shown);
         body = body.child(p().class("sg-muted").attr("id", "share-when").text(format!(
             "{} {}",
             env.t.t("ui_share_snapshot"),

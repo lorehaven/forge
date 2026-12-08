@@ -206,7 +206,8 @@ impl<T: Transport> Client<T> {
             | Request::SignOut
             | Request::Attach { .. }
             | Request::Capture { .. }
-            | Request::ShareText(_) => vec![],
+            | Request::ShareText(_)
+            | Request::ShareLink(_) => vec![],
             // Nothing to report: the turn's own stream says when it ended.
             Request::Stop(id) => {
                 let _ = self

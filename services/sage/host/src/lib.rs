@@ -160,6 +160,15 @@ impl Host {
         (self.deliver)(msg);
     }
 
+    /// The whole address of a page of the service (`path` is below its prefix), as a person outside the app would open it.
+    #[must_use]
+    pub fn public_url(&self, path: &str) -> Option<String> {
+        let guard = lock(&self.session);
+        guard
+            .as_ref()
+            .map(|session| format!("{}{PREFIX}{path}", session.base()))
+    }
+
     /// Does what the app asks, off the calling thread; the answers come through `deliver`.
     pub fn request(self: &Arc<Self>, request: Request) {
         match request {

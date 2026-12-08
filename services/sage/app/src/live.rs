@@ -102,6 +102,8 @@ pub enum Request {
     SignOut,
     /// A program with no page: offers the text to other apps (its share sheet has *Copy*).
     ShareText(String),
+    /// The address of a shared chat, below the service's prefix: the phone makes it whole and opens the share sheet with it.
+    ShareLink(String),
     /// A program with no page: the person picks files to attach to this conversation (or project); the host uploads them and
     /// answers each with `Msg::Attached`.
     Attach {
@@ -983,6 +985,7 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox, back: &Ba
                     | Request::Attach { .. }
                     | Request::Capture { .. }
                     | Request::ShareText(_)
+                    | Request::ShareLink(_)
             );
             if own || signed_in.get_untracked() {
                 asked(request);
