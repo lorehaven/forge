@@ -1867,7 +1867,7 @@ dependencies = [
 
 [[package]]
 name = "sage-surface"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "forge-shell",
  "quench-android-surface",
