@@ -1,3 +1,4 @@
+*{box-sizing:border-box}
 body{user-select:none}input,textarea{user-select:text}
 body{margin:0;font-family:var(--fui-font,system-ui,sans-serif);font-size:.9375rem;line-height:1.43;background:var(--fa-bg);color:var(--fa-text)}
 

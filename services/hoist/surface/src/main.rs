@@ -273,7 +273,10 @@ fn main() -> std::io::Result<()> {
                 .unwrap_or_default();
             match status {
                 "success" => {
-                    if let Some((artifact, path)) = current.borrow_mut().take() {
+                    // Take it first, so the borrow ends before the app is told: it answers by asking for the next install of a run,
+                    // which sets `current` again.
+                    let done = current.borrow_mut().take();
+                    if let Some((artifact, path)) = done {
                         let installed = Installed {
                             program: artifact.program.clone(),
                             version_code: artifact.version_code,

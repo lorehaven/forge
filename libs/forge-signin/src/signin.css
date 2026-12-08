@@ -15,3 +15,4 @@
 .fsi-login .q-textfield .fsi-password .q-textfield-input,.fsi-login .q-textfield .fsi-password .q-textfield-input:focus-visible{flex:1;min-width:0;border:0;background:transparent}
 .fsi-login .fsi-eye{flex:none;min-width:44px;min-height:44px;padding:0;border:0;background:transparent}
 .fsi-login .fsi-eye img{width:22px;height:22px}
+.fsi-login .fsi-error:empty,.fsi-login .q-form-error:empty{display:none}
