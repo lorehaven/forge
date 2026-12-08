@@ -42,7 +42,7 @@ pub(crate) fn sign_in(env: &Env, state: &State, mobile: &Mobile) -> View {
     div()
         .attr("id", "login")
         .class("sgm-login")
-        .child(h2().text(format!("Sage · {}", env.t.t("ui_sign_in"))))
+        .child(h2().text("Sign in to Sage"))
         .child(
             form.element(move |_| {
                 busy.set(true);
@@ -66,9 +66,8 @@ pub(crate) fn sign_in(env: &Env, state: &State, mobile: &Mobile) -> View {
                 button()
                     .attr("type", "submit")
                     .attr("id", "sign-in")
-                    .class("sg-btn sg-primary")
                     .attr_fn("aria-busy", move || shown_busy.get().to_string())
-                    .text(env.t.t("ui_sign_in")),
+                    .text("Sign in"),
             ),
         )
         .into_view()

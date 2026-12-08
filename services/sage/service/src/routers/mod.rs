@@ -32,6 +32,8 @@ pub fn wrap_auth(
         "/api/v1/projects",
         "/api/v1/turns",
         "/api/v1/messages",
+        "/api/v1/search",
+        "/api/v1/settings",
     ]
     .iter()
     .map(|path| &*Box::leak(format!("{base_path}{path}").into_boxed_str()))
