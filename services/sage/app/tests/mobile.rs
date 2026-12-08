@@ -340,3 +340,14 @@ fn the_language_is_an_icon_that_opens_the_languages() {
     );
     assert!(!l.r.html().contains("Deutsch"), "closed after the choice");
 }
+
+#[quench_test::test]
+fn a_notice_goes_when_the_person_does_something_else() {
+    let l = live(true);
+    (l.deliver)(Msg::Models(models()));
+    (l.deliver)(Msg::Rejected("Unsupported file type".into()));
+    assert!(l.r.html().contains("Unsupported file type"));
+    l.r.fire(find(&l.r, "language"), &Event::Click);
+    l.r.fire(find(&l.r, "language-de-DE"), &Event::Click);
+    assert!(!l.r.html().contains("Unsupported file type"));
+}

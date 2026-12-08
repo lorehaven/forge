@@ -58,5 +58,7 @@ body{margin:0;background:var(--fui-bg);color:var(--fui-text);font-family:system-
 .fui-modal-body{padding:.5rem 1rem}
 .fui-modal-body p{margin:0 0 .5rem}
 .fui-modal-footer{display:flex;flex-direction:column-reverse;gap:.5rem;padding:.75rem 1rem 1rem}
-.sg-link-text{margin:.5rem 0;color:var(--sg-text-2);overflow-wrap:anywhere;font-size:.875rem}
+.sg-link-text{margin:.5rem 0;color:var(--sg-text-2);font-size:.875rem}
 .sg-share-link{display:flex;flex-direction:column;gap:.5rem;align-items:stretch}
+.sg-link-line{margin:0}
+.sg-link-text .sg-link-line{margin:0;line-height:1.25}

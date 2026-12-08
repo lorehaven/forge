@@ -73,6 +73,13 @@ fn close(env: &Env, state: &State) -> Element {
         .text(env.t.t("ui_common_close"))
 }
 
+/// An address cut into lines that fit the phone's width: the native renderer does not break a long word itself.
+fn broken(text: &str) -> Vec<String> {
+    const LINE: usize = 30;
+    let chars: Vec<char> = text.chars().collect();
+    chars.chunks(LINE).map(|c| c.iter().collect()).collect()
+}
+
 /// The address of a link, below the service's path prefix.
 fn link_path(env: &Env, token: &str) -> String {
     format!("{}/ui/shared/{token}", env.base)
@@ -94,9 +101,14 @@ pub(super) fn share(env: &Env, state: &State, conversation_id: &str) -> View {
             div()
                 .class("sg-share-link")
                 .child(
-                    p().attr("id", "share-link")
+                    div()
+                        .attr("id", "share-link")
                         .class("sg-link-text")
-                        .text(path.clone()),
+                        .children(
+                            broken(&format!("{}/sage{path}", state.origin.get_untracked()))
+                                .into_iter()
+                                .map(|line| p().class("sg-link-line").text(line).into_view()),
+                        ),
                 )
                 .child(
                     button()
@@ -444,4 +456,15 @@ pub fn open_share(env: &Env, state: &State, conversation_id: &str) {
     state
         .dialog
         .set(Some(Dialog::Share(conversation_id.to_string())));
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_address_is_cut_into_short_lines_that_join_back() {
+        let url = "http://10.0.2.2:8099/sage/ui/shared/abcdef0123456789abcdef0123456789";
+        let lines = super::broken(url);
+        assert!(lines.len() > 1 && lines.iter().all(|l| l.chars().count() <= 30));
+        assert_eq!(lines.concat(), url);
+    }
 }

@@ -38,7 +38,7 @@ pub(crate) fn sign_in(env: &Env, state: &State, mobile: &Mobile) -> View {
         state.signing.clone(),
         state.sign_in_error.clone(),
     );
-    let ask = Rc::clone(&env.ask);
+    let (ask, origin) = (Rc::clone(&env.ask), state.origin.clone());
     div()
         .attr("id", "login")
         .class("sgm-login")
@@ -46,6 +46,7 @@ pub(crate) fn sign_in(env: &Env, state: &State, mobile: &Mobile) -> View {
         .child(
             form.element(move |_| {
                 busy.set(true);
+                origin.set(server_in.value().trim().trim_end_matches('/').to_string());
                 ask(Request::SignIn {
                     server: server_in.value().trim().trim_end_matches('/').to_string(),
                     username: user_in.value().trim().to_string(),

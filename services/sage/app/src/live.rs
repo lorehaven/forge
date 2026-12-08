@@ -377,6 +377,8 @@ pub(crate) struct State {
     pub now_ms: fn() -> i64,
     pub problem: Signal<Option<Problem>>,
     pub notice: Signal<Option<Notice>>,
+    /// The server's address as a person outside the app opens it (the phone knows it; the browser's links are relative).
+    pub origin: Signal<String>,
     /// The phone's frame: whether the person is signed in, why a sign-in failed, whether one is under way, and whether the
     /// list of chats is what is on screen.
     pub signed_in: Signal<bool>,
@@ -417,6 +419,7 @@ impl State {
             message_edit: Field::new("edit-input", ""),
             problem: create_signal(None),
             notice: create_signal(None),
+            origin: create_signal(String::new()),
             signed_in: create_signal(true),
             sign_in_error: create_signal(String::new()),
             signing: create_signal(false),
@@ -1011,7 +1014,14 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox, back: &Ba
     let env = Env {
         t: Rc::clone(&i18n),
         base: base.clone(),
-        ask: Rc::clone(requests),
+        // Whatever the person does next, an old notice is no longer news.
+        ask: {
+            let (state, requests) = (state.clone(), Rc::clone(requests));
+            Rc::new(move |request| {
+                state.notice.set(None);
+                requests(request);
+            })
+        },
         login: setup.login_url.clone(),
         mobile: setup.mobile.is_some(),
         open: {
@@ -1020,6 +1030,9 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox, back: &Ba
         },
     };
 
+    if let Some(m) = &setup.mobile {
+        state.origin.set(m.server.clone());
+    }
     if setup.mobile.as_ref().is_none_or(|m| m.signed_in) {
         (env.ask)(Request::Sidebar);
         (env.ask)(Request::Settings);
