@@ -807,7 +807,9 @@ fn composer(env: &Env, state: &State) -> View {
                     project_id,
                 });
             })
-            .text(env.t.t("ui_chat_camera"))
+            .attr("title", env.t.t("ui_chat_camera"))
+            .attr("aria-label", env.t.t("ui_chat_camera"))
+            .child(super::icons::icon(super::icons::Icon::Camera))
     });
     let attach = if env.mobile {
         // No page script to post a chosen file: the program picks it and uploads it.
@@ -837,8 +839,11 @@ fn composer(env: &Env, state: &State) -> View {
             .child(picker)
     };
 
+    // Which of the phone's pickers is open (0: none), so only one is.
+    let open_picker = create_signal(0_u8);
     let providers = {
-        let (state, models) = (state.clone(), state.models.clone());
+        let open_picker = open_picker.clone();
+        let (env, state, models) = (env.clone(), state.clone(), state.models.clone());
         View::dynamic(move || {
             let options = models.with(|m| {
                 m.as_ref()
@@ -850,6 +855,15 @@ fn composer(env: &Env, state: &State) -> View {
                     })
                     .unwrap_or_default()
             });
+            if env.mobile {
+                return choice_icon(
+                    &open_picker,
+                    1,
+                    super::icons::Icon::Search,
+                    &state.provider,
+                    options,
+                );
+            }
             select_field(&state.provider, options)
                 .class("sg-select")
                 .into_view()
@@ -870,6 +884,15 @@ fn composer(env: &Env, state: &State) -> View {
                 }
                 _ => vec![(String::new(), env.t.t("ui_chat_no_models"))],
             };
+            if env.mobile {
+                return choice_icon(
+                    &open_picker,
+                    2,
+                    super::icons::Icon::Model,
+                    &state.model,
+                    options,
+                );
+            }
             select_field(&state.model, options)
                 .class("sg-select")
                 .into_view()
@@ -893,6 +916,67 @@ fn composer(env: &Env, state: &State) -> View {
                 .child(providers)
                 .child(models),
         )
+        .into_view()
+}
+
+/// The phone's stand-in for a drop-down (the native renderer has none): an icon that opens the choices above it, the chosen one
+/// marked. Choosing sets the field the drop-down would have.
+fn choice_icon(
+    active: &Signal<u8>,
+    me: u8,
+    icon: super::icons::Icon,
+    field: &Field,
+    options: Vec<(String, String)>,
+) -> View {
+    let (toggle, shown, closing) = (active.clone(), active.clone(), active.clone());
+    let current = {
+        let (field, options) = (field.clone(), options.clone());
+        move || {
+            let value = field.value();
+            options
+                .iter()
+                .find(|(id, _)| *id == value)
+                .map(|(_, label)| label.clone())
+                .unwrap_or_default()
+        }
+    };
+    let field = field.clone();
+    div()
+        .class("fui-dropdown fui-dropdown-up sg-menu sg-picker")
+        .child(
+            button()
+                .attr("type", "button")
+                .class("sg-iconchip")
+                .attr_fn("title", current.clone())
+                .attr_fn("aria-label", current)
+                .on_click(move || toggle.update(|o| *o = if *o == me { 0 } else { me }))
+                .child(super::icons::icon(icon)),
+        )
+        .child(View::dynamic(move || {
+            if shown.get() != me {
+                return View::Empty;
+            }
+            let chosen = field.value();
+            let rows = options.iter().map(|(id, label)| {
+                let (field, closing, id) = (field.clone(), closing.clone(), id.clone());
+                button()
+                    .attr("type", "button")
+                    .class("fui-dropdown-item")
+                    .on_click({
+                        let id = id.clone();
+                        move || {
+                            field.set(&id);
+                            closing.set(0);
+                        }
+                    })
+                    .text(format!(
+                        "{}{label}",
+                        if id == chosen { "✓ " } else { "   " }
+                    ))
+                    .into_view()
+            });
+            div().class("fui-dropdown-menu").children(rows).into_view()
+        }))
         .into_view()
 }
 

@@ -33,4 +33,9 @@ body{margin:0;background:var(--fui-bg);color:var(--fui-text);font-family:system-
 .sgm-chatpane .sg-split.sgm-canvas-open>.sg-chat{display:none}
 .sgm-chatpane .sg-canvas-body{flex-direction:column;overflow:auto}
 .sgm-chatpane .sg-canvas-doc{padding:1rem}
-.sgm-chatpane .sg-camera{background:var(--sg-surface);color:var(--sg-text-2);border:1px solid var(--sg-border);border-radius:999px;padding:.35rem .8rem;margin-left:.5rem}
+/* The composer's round icon buttons (attach, camera, search, model) and the input centred on its row */
+.sgm-chatpane .sg-attach,.sgm-chatpane .sg-camera,.sgm-chatpane .sg-iconchip{display:flex;align-items:center;justify-content:center;width:40px;height:40px;min-height:0;padding:0;margin:0;background:var(--sg-surface);border:1px solid var(--sg-border);border-radius:999px}
+.sgm-chatpane .sg-extras{gap:.5rem}
+.sgm-chatpane .sg-picker .fui-dropdown-menu{top:auto;left:auto;right:0;bottom:calc(100% + .5rem);min-width:12rem;max-width:80vw}
+.sgm-chatpane .sg-input-row{align-items:center}
+.sgm-chatpane .sg-input{min-height:2.25rem;padding:.375rem 0;box-sizing:border-box}

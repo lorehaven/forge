@@ -11,6 +11,7 @@ use crate::live::{Notice, Problem, Request, State};
 mod canvas;
 mod chat;
 mod dialogs;
+mod icons;
 mod init;
 mod manage;
 mod markdown;

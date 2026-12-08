@@ -243,4 +243,51 @@ fn choosing_a_chat_hides_the_list_and_the_menu_opens_by_a_tap() {
     assert!(hidden(&l.r, find(&l.r, "new-chat")));
 }
 
+#[quench_test::test]
+fn the_model_picker_is_an_icon_that_opens_the_choices_and_changes_the_model() {
+    let l = live(true);
+    let mut view = models();
+    view.instances.push(ModelOption {
+        id: "i2".into(),
+        model: "llama".into(),
+    });
+    (l.deliver)(Msg::Models(view));
+    let chips = |l: &Live| -> Vec<NodeId> {
+        l.r.document_order()
+            .into_iter()
+            .filter(|n| {
+                l.r.attr(*n, "class")
+                    .is_some_and(|c| c.split_whitespace().any(|w| w == "sg-iconchip"))
+            })
+            .collect()
+    };
+    // the search provider's and the model's: icons with the chosen one as their name
+    let picked = chips(&l);
+    assert_eq!(picked.len(), 2, "{}", l.r.html());
+    let model = picked[1];
+    assert!(l.r.attr(model, "aria-label").unwrap().contains("qwen"));
+    assert!(!l.r.html().contains("llama"), "the choices stay closed");
+    l.r.fire(model, &Event::Click);
+    let items: Vec<NodeId> =
+        l.r.document_order()
+            .into_iter()
+            .filter(|n| {
+                l.r.attr(*n, "class")
+                    .is_some_and(|c| c.split_whitespace().any(|w| w == "fui-dropdown-item"))
+            })
+            .collect();
+    assert_eq!(items.len(), 2, "{}", l.r.html());
+    assert!(l.r.html().contains("llama"));
+    l.r.fire(items[1], &Event::Click);
+    assert!(
+        l.r.attr(chips(&l)[1], "aria-label")
+            .unwrap()
+            .contains("llama")
+    );
+    assert!(
+        !l.r.html().contains("fui-dropdown-menu"),
+        "choosing closes it"
+    );
+}
+
 quench_test::main!();
