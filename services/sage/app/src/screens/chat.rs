@@ -791,13 +791,51 @@ fn composer(env: &Env, state: &State) -> View {
                     .with(|m| m.as_ref().map(|m| m.accept.clone()).unwrap_or_default())
             })
     };
-    let attach = label()
-        .class("sg-attach")
-        .attr("id", "attach")
-        .attr("for", "composer-file-input")
-        .attr("title", env.t.t("ui_chat_attach_tooltip"))
-        .child(glyph("+"))
-        .child(picker);
+    // The phone's camera: the photo is attached like a picked file.
+    let camera = env.mobile.then(|| {
+        let (state, ask) = (state.clone(), Rc::clone(&env.ask));
+        button()
+            .attr("type", "button")
+            .class("sg-camera")
+            .attr("id", "camera")
+            .on_click(move || {
+                let (conversation_id, project_id) = state
+                    .active
+                    .with_untracked(|a| (a.id.clone(), a.project_id.clone()));
+                ask(Request::Capture {
+                    conversation_id,
+                    project_id,
+                });
+            })
+            .text(env.t.t("ui_chat_camera"))
+    });
+    let attach = if env.mobile {
+        // No page script to post a chosen file: the program picks it and uploads it.
+        let (state, ask) = (state.clone(), Rc::clone(&env.ask));
+        button()
+            .attr("type", "button")
+            .class("sg-attach")
+            .attr("id", "attach")
+            .attr("title", env.t.t("ui_chat_attach_tooltip"))
+            .on_click(move || {
+                let (conversation_id, project_id) = state
+                    .active
+                    .with_untracked(|a| (a.id.clone(), a.project_id.clone()));
+                ask(Request::Attach {
+                    conversation_id,
+                    project_id,
+                });
+            })
+            .child(glyph("+"))
+    } else {
+        label()
+            .class("sg-attach")
+            .attr("id", "attach")
+            .attr("for", "composer-file-input")
+            .attr("title", env.t.t("ui_chat_attach_tooltip"))
+            .child(glyph("+"))
+            .child(picker)
+    };
 
     let providers = {
         let (state, models) = (state.clone(), state.models.clone());
@@ -849,6 +887,7 @@ fn composer(env: &Env, state: &State) -> View {
             div()
                 .class("sg-extras")
                 .child(attach)
+                .child(camera)
                 .child(upload_result_input)
                 .child(div().class("sg-grow"))
                 .child(providers)
@@ -885,10 +924,40 @@ fn export_markdown(env: &Env, state: &State) {
 }
 
 /// The export menu (markdown file, PDF through the browser's print) and the title only a printed page shows.
+/// The export menu of a page: Markdown as a download, and the browser's print.
+fn export_menu(env: &Env, markdown: Rc<dyn Fn()>) -> Element {
+    let (markdown_label, pdf_label) = (env.t.t("ui_export_markdown"), env.t.t("ui_export_pdf"));
+    super::menu(
+        env,
+        "sg-menu-trigger sg-export-trigger",
+        &env.t.t("ui_export_menu"),
+        "⤓",
+        move |_| {
+            let markdown = Rc::clone(&markdown);
+            vec![
+                button()
+                    .attr("type", "button")
+                    .attr("id", "export-markdown")
+                    .class("fui-dropdown-item")
+                    .on_click(move || markdown())
+                    .text(markdown_label.clone()),
+                button()
+                    .attr("type", "button")
+                    .attr("id", "export-pdf")
+                    .attr("data-print", "")
+                    .class("fui-dropdown-item")
+                    .text(pdf_label.clone()),
+            ]
+        },
+    )
+    .attr("id", "export-menu")
+}
+
 fn export_tools(env: &Env, state: &State) -> View {
     let (env, state) = (env.clone(), state.clone());
     View::dynamic(move || {
-        if state.active.with(|a| a.messages.is_empty()) {
+        // The phone has its share button in the bar, and neither download nor print.
+        if env.mobile || state.active.with(|a| a.messages.is_empty()) {
             return View::Empty;
         }
         let title = state
@@ -899,9 +968,9 @@ fn export_tools(env: &Env, state: &State) -> View {
                     .with_untracked(|a| l.iter().find(|c| c.id == a.id).map(|c| c.title.clone()))
             })
             .unwrap_or_default();
-        let markdown = {
+        let markdown: Rc<dyn Fn()> = {
             let (env, state) = (env.clone(), state.clone());
-            move || export_markdown(&env, &state)
+            Rc::new(move || export_markdown(&env, &state))
         };
         let share = {
             let (env, state) = (env.clone(), state.clone());
@@ -924,38 +993,7 @@ fn export_tools(env: &Env, state: &State) -> View {
                         .on_click(share)
                         .text("⇪"),
                 )
-                .child(
-                    element("details")
-                        .class("fui-dropdown sg-menu")
-                        .child(
-                            element("summary")
-                                .class("sg-menu-trigger sg-export-trigger")
-                                .attr("id", "export-menu")
-                                .attr("title", env.t.t("ui_export_menu"))
-                                .attr("aria-label", env.t.t("ui_export_menu"))
-                                .text("⤓"),
-                        )
-                        .child(
-                            div()
-                                .class("fui-dropdown-menu")
-                                .child(
-                                    button()
-                                        .attr("type", "button")
-                                        .attr("id", "export-markdown")
-                                        .class("fui-dropdown-item")
-                                        .on_click(markdown)
-                                        .text(env.t.t("ui_export_markdown")),
-                                )
-                                .child(
-                                    button()
-                                        .attr("type", "button")
-                                        .attr("id", "export-pdf")
-                                        .attr("data-print", "")
-                                        .class("fui-dropdown-item")
-                                        .text(env.t.t("ui_export_pdf")),
-                                ),
-                        ),
-                )
+                .child(export_menu(&env, markdown.clone()))
                 .into_view(),
         ])
     })
@@ -975,8 +1013,11 @@ pub fn chat(env: &Env, state: &State) -> View {
         .child(navigator(env, state))
         .child(export_tools(env, state))
         .child(composer(env, state));
+    let open = state.canvas.clone();
     div()
         .class("sg-split")
+        // On the phone an open canvas takes the whole pane (the chat is back when it is closed).
+        .class_if("sgm-canvas-open", move || open.with(Option::is_some))
         .child(column)
         .child(super::canvas(env, state))
         .into_view()

@@ -3,9 +3,14 @@
 //! included, so the same screens run in the browser and in tests.
 
 pub mod live;
+pub mod mobile;
 pub mod screens;
 
 pub use live::{LANGUAGES, Msg, Request, Sage, Setup, sage};
+pub use mobile::Mobile;
 
 /// The app's own style on top of the framework's.
 pub const STYLE: &str = include_str!("style.css");
+
+/// The phone's frame (the bar, the list of chats, the sign-in) on top of the app's own.
+pub const MOBILE_STYLE: &str = include_str!("mobile.css");

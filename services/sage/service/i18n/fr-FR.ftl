@@ -41,6 +41,7 @@ ui_chat_no_models = Aucun modèle disponible
 ui_chat_switchboard_unavailable = Switchboard indisponible
 ui_chat_welcome_tooltip = Bonjour ! Je suis Sage...
 ui_chat_attach_tooltip = Joindre un fichier (images, pdf, txt, csv, md, html, json, yaml, code source…)
+ui_chat_camera = Prendre une photo
 ui_chat_untitled = Nouvelle discussion
 ui_chat_delete_confirm_text = Voulez-vous vraiment supprimer cette conversation ?
 ui_chat_this_conversation = cette conversation

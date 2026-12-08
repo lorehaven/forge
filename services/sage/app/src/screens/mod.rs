@@ -14,12 +14,14 @@ mod dialogs;
 mod init;
 mod manage;
 mod markdown;
+mod page;
 mod sidebar;
 
 pub(crate) use canvas::canvas;
 pub(crate) use chat::chat;
 pub(crate) use dialogs::dialogs;
 pub(crate) use init::initializing;
+pub(crate) use manage::open_share;
 pub(crate) use sidebar::sidebar;
 
 /// What every screen needs of the app.
@@ -29,6 +31,8 @@ pub struct Env {
     pub base: String,
     pub ask: Rc<dyn Fn(Request)>,
     pub login: String,
+    /// Whether this is the phone's program (no page script: a `<details>` menu is not opened by a tap there).
+    pub mobile: bool,
     /// Opens a block of an answer in the canvas.
     pub open: Rc<dyn Fn(sage_core::artifact::Artifact)>,
 }
@@ -38,6 +42,7 @@ impl std::fmt::Debug for Env {
         f.debug_struct("Env")
             .field("base", &self.base)
             .field("login", &self.login)
+            .field("mobile", &self.mobile)
             .finish_non_exhaustive()
     }
 }
@@ -107,4 +112,56 @@ pub(crate) fn banner(env: &Env, state: &State) -> View {
             .into_view(),
         _ => View::Empty,
     })
+}
+
+/// A menu opened by its trigger. In a page it is the browser's `<details>`; in the phone's program, where nothing opens a
+/// `<details>`, it is a button that shows and hides the list. `items` is given the signal that closes the menu, for the items that
+/// should close it.
+pub(crate) fn menu(
+    env: &Env,
+    trigger_class: &str,
+    title: &str,
+    glyph: &str,
+    items: impl Fn(&Signal<bool>) -> Vec<Element> + 'static,
+) -> Element {
+    let open = create_signal(false);
+    if env.mobile {
+        let toggle = open.clone();
+        let shown = open.clone();
+        return div()
+            .class("fui-dropdown sg-menu")
+            .child(
+                button()
+                    .attr("type", "button")
+                    .class(trigger_class)
+                    .attr("title", title)
+                    .attr("aria-label", title)
+                    .on_click(move || toggle.update(|o| *o = !*o))
+                    .text(glyph),
+            )
+            .child(View::dynamic(move || {
+                if shown.get() {
+                    div()
+                        .class("fui-dropdown-menu")
+                        .children(items(&open).into_iter().map(IntoView::into_view))
+                        .into_view()
+                } else {
+                    View::Empty
+                }
+            }));
+    }
+    element("details")
+        .class("fui-dropdown sg-menu")
+        .child(
+            element("summary")
+                .class(trigger_class)
+                .attr("title", title)
+                .attr("aria-label", title)
+                .text(glyph),
+        )
+        .child(
+            div()
+                .class("fui-dropdown-menu")
+                .children(items(&open).into_iter().map(IntoView::into_view)),
+        )
 }

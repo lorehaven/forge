@@ -23,6 +23,7 @@ quench-serde = { workspace = true }
 quench-ui = { workspace = true }
 quench-ui-web = { workspace = true }
 sage-app = { workspace = true }
+sage-client = { workspace = true }
 sage-core = { workspace = true }
 
 [[test]]

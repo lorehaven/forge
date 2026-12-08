@@ -2,7 +2,7 @@
 //! set.
 
 pub mod browser;
-pub mod client;
+pub use sage_client as client;
 
 pub use browser::app;
 

@@ -70,37 +70,37 @@ fn conversation_row(
     if selecting {
         return row;
     }
-    row.child(
-        element("details")
-            .class("fui-dropdown sg-menu")
-            .child(
-                element("summary")
-                    .class("sg-menu-trigger")
-                    .attr("title", env.t.t("ui_sidebar_conversation_menu"))
-                    .attr("aria-label", env.t.t("ui_sidebar_conversation_menu"))
-                    .text("⋮"),
-            )
-            .child(
-                div()
-                    .class("fui-dropdown-menu")
-                    .child(
-                        button()
-                            .attr("type", "button")
-                            .attr("data-action", "rename")
-                            .class("fui-dropdown-item")
-                            .on_click(rename)
-                            .text(env.t.t("ui_common_rename")),
-                    )
-                    .child(
-                        button()
-                            .attr("type", "button")
-                            .attr("data-action", "delete")
-                            .class("fui-dropdown-item sg-delete")
-                            .on_click(open)
-                            .text(env.t.t("ui_common_delete")),
-                    ),
-            ),
-    )
+    let (rename_label, delete_label) = (env.t.t("ui_common_rename"), env.t.t("ui_common_delete"));
+    row.child(super::menu(
+        env,
+        "sg-menu-trigger",
+        &env.t.t("ui_sidebar_conversation_menu"),
+        "⋮",
+        move |close| {
+            let (close_rename, close_delete) = (close.clone(), close.clone());
+            let (rename, open) = (rename.clone(), open.clone());
+            vec![
+                button()
+                    .attr("type", "button")
+                    .attr("data-action", "rename")
+                    .class("fui-dropdown-item")
+                    .on_click(move || {
+                        close_rename.set(false);
+                        rename();
+                    })
+                    .text(rename_label.clone()),
+                button()
+                    .attr("type", "button")
+                    .attr("data-action", "delete")
+                    .class("fui-dropdown-item sg-delete")
+                    .on_click(move || {
+                        close_delete.set(false);
+                        open();
+                    })
+                    .text(delete_label.clone()),
+            ]
+        },
+    ))
 }
 
 fn file_row(env: &Env, state: &State, file: &FileInfo) -> Element {
@@ -147,25 +147,28 @@ fn file_row(env: &Env, state: &State, file: &FileInfo) -> Element {
         .class("sg-item sg-nested sg-file")
         .attr("id", format!("file-item-{}", file.id))
         .child(link_el)
-        .child(
-            element("details")
-                .class("fui-dropdown sg-menu")
-                .child(
-                    element("summary")
-                        .class("sg-menu-trigger")
-                        .attr("title", env.t.t("ui_common_delete"))
-                        .text("⋮"),
-                )
-                .child(
-                    div().class("fui-dropdown-menu").child(
+        .child(super::menu(
+            env,
+            "sg-menu-trigger",
+            &env.t.t("ui_common_delete"),
+            "⋮",
+            {
+                let label = env.t.t("ui_common_delete");
+                move |close| {
+                    let (close, ask_delete) = (close.clone(), ask_delete.clone());
+                    vec![
                         button()
                             .attr("type", "button")
                             .class("fui-dropdown-item sg-delete")
-                            .on_click(ask_delete)
-                            .text(env.t.t("ui_common_delete")),
-                    ),
-                ),
-        )
+                            .on_click(move || {
+                                close.set(false);
+                                ask_delete();
+                            })
+                            .text(label.clone()),
+                    ]
+                }
+            },
+        ))
 }
 
 /// A collapsible section header: a chevron, the label, and whatever sits at the end.

@@ -4,11 +4,13 @@
 //! reach the app with, and the page it is served with cannot touch the network. Nothing the person edits here is sent anywhere
 //! until they choose "use in chat", which quotes the text into the message they are writing.
 
+use std::rc::Rc;
+
 use sage_core::artifact::{Kind, file_name, page_of};
 
 use super::Env;
 use super::markdown::render;
-use crate::live::{Canvas, CanvasTab, State};
+use crate::live::{Canvas, CanvasTab, Request, State};
 use quench_ui::prelude::*;
 
 /// The text as it is now: in the code tab what is typed, otherwise what was last taken from it.
@@ -128,6 +130,19 @@ fn body(env: &Env, state: &State, canvas: &Canvas) -> View {
             .attr("id", "canvas-preview")
             .children(render(env, &[], "canvas", &canvas.text))
             .into_view(),
+        // A host with no browser frame draws the page or the drawing itself.
+        CanvasTab::Preview if env.mobile => match canvas.kind {
+            Kind::Svg => super::page::drawing(&canvas.text).into_view(),
+            Kind::Mermaid => match sage_core::diagram::render_svg(&canvas.text) {
+                Ok(svg) => super::page::drawing(&svg).into_view(),
+                Err(why) => p().class("sg-content").text(why).into_view(),
+            },
+            _ => div()
+                .class("sg-content sg-canvas-doc")
+                .attr("id", "canvas-preview")
+                .child(super::page::page(&canvas.text))
+                .into_view(),
+        },
         CanvasTab::Preview => element("iframe")
             .attr("id", "canvas-preview")
             .class("sg-canvas-frame")
@@ -175,18 +190,31 @@ fn foot(env: &Env, state: &State, open: &Canvas) -> Element {
                 open.lang,
                 text.trim_end_matches('\n')
             ));
+            // On the phone the composer is behind the canvas: close it to show what was quoted.
+            if env.mobile {
+                state.canvas.set(None);
+            }
         }
     };
     div()
         .class("sg-canvas-foot")
-        .child(
+        .child(if env.mobile {
+            // No page script to copy: the share sheet has *Copy* among the apps.
+            let (state, open, ask) = (state.clone(), open.clone(), Rc::clone(&env.ask));
+            button()
+                .attr("type", "button")
+                .attr("id", "canvas-copy-button")
+                .class("sg-btn sg-small sg-copy")
+                .on_click(move || ask(Request::ShareText(current(&state, &open))))
+                .text(env.t.t("ui_share_open"))
+        } else {
             button()
                 .attr("type", "button")
                 .attr("id", "canvas-copy-button")
                 .class("sg-btn sg-small sg-copy")
                 .attr("data-copy-target", copy_target)
-                .text(env.t.t("ui_code_copy")),
-        )
+                .text(env.t.t("ui_code_copy"))
+        })
         .child(
             button()
                 .attr("type", "button")

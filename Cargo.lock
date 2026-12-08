@@ -1826,9 +1826,19 @@ name = "sage-app"
 version = "0.1.0"
 dependencies = [
  "forge-shell",
+ "quench-html",
  "quench-serde",
  "quench-test",
  "quench-ui",
+ "sage-core",
+]
+
+[[package]]
+name = "sage-client"
+version = "0.1.0"
+dependencies = [
+ "quench-serde",
+ "sage-app",
  "sage-core",
 ]
 
@@ -1841,6 +1851,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "sage-host"
+version = "0.1.0"
+dependencies = [
+ "gatehouse-client",
+ "quench-client",
+ "quench-core",
+ "quench-serde",
+ "quench-test",
+ "sage-app",
+ "sage-client",
+ "sage-core",
+ "tokio",
+]
+
+[[package]]
+name = "sage-surface"
+version = "0.1.0"
+dependencies = [
+ "forge-shell",
+ "quench-android-surface",
+ "quench-core",
+ "quench-style",
+ "quench-ui",
+ "quench-ui-native",
+ "sage-app",
+ "sage-core",
+ "sage-host",
+]
+
+[[package]]
 name = "sage-web"
 version = "0.1.0"
 dependencies = [
@@ -1850,6 +1890,7 @@ dependencies = [
  "quench-ui",
  "quench-ui-web",
  "sage-app",
+ "sage-client",
  "sage-core",
 ]
 

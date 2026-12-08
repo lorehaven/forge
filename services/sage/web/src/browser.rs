@@ -150,6 +150,7 @@ pub fn app() -> View {
     let Sage {
         view,
         deliver: to_app,
+        ..
     } = sage(
         requests,
         Setup {
@@ -158,6 +159,7 @@ pub fn app() -> View {
             base,
             language,
             history: Rc::new(history),
+            mobile: None,
         },
     );
     *slot.borrow_mut() = Some(to_app);

@@ -60,8 +60,11 @@ members = [
   "services/songbook/service",
   "services/songbook/web",
   "services/sage/app",
+  "services/sage/client",
   "services/sage/core",
+  "services/sage/host",
   "services/sage/service",
+  "services/sage/surface",
   "services/sage/web",
   "services/switchboard/app",
   "services/switchboard/core",
@@ -169,7 +172,9 @@ switchboard-app = { path = "services/switchboard/app" }
 switchboard-core = { path = "services/switchboard/core" }
 switchboard-web = { path = "services/switchboard/web" }
 sage-app = { path = "services/sage/app" }
+sage-client = { path = "services/sage/client" }
 sage-core = { path = "services/sage/core" }
+sage-host = { path = "services/sage/host" }
 sage-web = { path = "services/sage/web" }
 songbook-app = { path = "services/songbook/app" }
 songbook-core = { path = "services/songbook/core" }

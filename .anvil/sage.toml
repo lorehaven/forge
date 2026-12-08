@@ -1,0 +1,11 @@
+# Android only for now: the version is the surface crate's (the service and the browser client version on their own).
+[artifacts.programs.sage]
+program = "dev.lorehaven.sage"
+dir = "services/sage"
+version_file = "surface/Cargo.toml"
+
+[[artifacts.programs.sage.targets]]
+platform = "android"
+format = "apk"
+build = ["quench", "build", "apk", "--release"]
+file = "dist/sage-${version_name}-${version_code}.apk"

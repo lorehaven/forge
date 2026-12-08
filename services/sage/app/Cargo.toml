@@ -19,12 +19,18 @@ crate-type = ["rlib"]
 
 [dependencies]
 forge-shell = { workspace = true }
+quench-html = { workspace = true }
 quench-ui = { workspace = true }
 sage-core = { workspace = true }
 
 [[test]]
 name = "screens"
 path = "tests/screens.rs"
+harness = false
+
+[[test]]
+name = "mobile"
+path = "tests/mobile.rs"
 harness = false
 
 [dev-dependencies]

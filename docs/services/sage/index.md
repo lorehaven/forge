@@ -13,7 +13,10 @@ Sage is the estate's LLM chat service. A conversation is a tree of messages; a t
 |---|---|---|---|
 | `sage-core` | `services/sage/core` | 0.1.0 | Wire model (`ConversationView`, `MessageNode`, `FileInfo`, `ModelsView`, bodies), the stream events (`StreamEvent`, `EVENT_NAMES`), form drafts (`MessageDraft`, `ProjectDraft`), the Markdown renderer. No I/O. |
 | `sage-app` | `services/sage/app` | 0.1.0 | Screens and the `Request`/`Msg` protocol. |
-| `sage-web` | `services/sage/web` | 0.1.0 | `wasm32` module: `Client::execute`, the `fetch` transport, `EventSource` for turns. |
+| `sage-client` | `services/sage/client` | 0.1.0 | The app's requests as API calls (`Client::execute`) over a `Transport`. |
+| `sage-web` | `services/sage/web` | 0.1.0 | `wasm32` module: the `fetch` transport, `EventSource` for turns. |
+| `sage-host` | `services/sage/host` | 0.1.0 | The phone's session, bearer transport and SSE reader. |
+| `sage-surface` | `services/sage/surface` | 0.1.0 | The Android program. See [Android app](android.md). |
 | `sage` | `services/sage/service` | 0.7.7 | The server. Binary `sage-service`. |
 
 The foundry module `sage` 0.2.2 (schema `sage`) owns the tables.
@@ -38,6 +41,7 @@ The foundry module `sage` 0.2.2 (schema `sage`) owns the tables.
 | [Tools and profiles](tools.md) | Tools, capability profiles, confirmations, search providers. |
 | [Observability](observability.md) | Metrics, costs, rate limiting, audit log. |
 | [Permissions](permissions.md) | Token requirements and ownership rules. |
+| [Android app](android.md) | The phone app: crates, how it differs from the browser, building, open items. |
 | [Configuration](configuration.md) | Every environment variable. |
 | [Data](data.md) | Tables. |
 | [Operations](operations.md) | Running, health, failure modes. |

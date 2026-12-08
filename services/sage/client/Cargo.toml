@@ -1,0 +1,23 @@
+[package]
+name = "sage-client"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+authors = { workspace = true }
+homepage = { workspace = true }
+repository = { workspace = true }
+license = { workspace = true }
+
+# Sage's API as the app sees it: the app's requests as calls, the answers as messages, over whatever sends a request (the
+# browser's `fetch`, a program's session with the bearer, or a test's stand-in). No browser and no device in it.
+[lib]
+name = "sage_client"
+path = "src/lib.rs"
+
+[dependencies]
+quench-serde = { workspace = true }
+sage-app = { workspace = true }
+sage-core = { workspace = true }
+
+[lints]
+workspace = true

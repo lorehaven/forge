@@ -120,7 +120,7 @@ fn live(url: &str) -> Live {
     let asked: Asked = Rc::default();
     let log = asked.clone();
     let history = Rc::new(MemoryHistory::new(url));
-    let Sage { view, deliver } = sage(
+    let Sage { view, deliver, .. } = sage(
         Rc::new(move |q| log.borrow_mut().push(q)),
         Setup {
             now_ms: || 1_796_558_400_000,
@@ -128,6 +128,7 @@ fn live(url: &str) -> Live {
             language: "en-US".into(),
             login_url: "/sage/ui/login".into(),
             history: history.clone(),
+            mobile: None,
         },
     );
     let r = Rc::new(TestRenderer::new());

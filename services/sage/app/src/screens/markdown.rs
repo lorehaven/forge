@@ -8,6 +8,7 @@ use sage_core::markdown::{Block, Inline, parse};
 use std::rc::Rc;
 
 use super::Env;
+use crate::live::Request;
 
 fn inlines(runs: &[Inline], cites: &[Source]) -> Vec<View> {
     runs.iter().map(|run| inline(run, cites)).collect()
@@ -78,6 +79,121 @@ fn open_button(env: &Env, lang: &str, code: &str) -> View {
         .into_view()
 }
 
+/// Code as lines, for a renderer that collapses white space: a block for each line, its indentation as padding (a run of
+/// spaces would be dropped), the spaces inside it made hard ones, scrolling sideways when a line is long.
+fn code_lines(lang: &str, code: &str) -> View {
+    // Tenths of an em of padding for a column (a tab is four).
+    const COLUMN_TENTHS: usize = 6;
+    fn line(parts: Vec<View>, indent: usize) -> View {
+        let parts = if parts.is_empty() {
+            vec![View::text("\u{a0}".to_string())]
+        } else {
+            parts
+        };
+        div()
+            .class("sg-code-line")
+            .attr(
+                "style",
+                format!(
+                    "padding-left:{}.{}em",
+                    indent * COLUMN_TENTHS / 10,
+                    indent * COLUMN_TENTHS % 10
+                ),
+            )
+            .children(parts)
+            .into_view()
+    }
+    let indent_of = |text: &str| {
+        text.chars()
+            .take_while(|c| matches!(c, ' ' | '\t'))
+            .map(|c| if c == '\t' { 4 } else { 1 })
+            .sum::<usize>()
+    };
+    let indents: Vec<usize> = code.split('\n').map(indent_of).collect();
+    let hard = |text: &str| {
+        text.replace(' ', "\u{a0}")
+            .replace('\t', "\u{a0}\u{a0}\u{a0}\u{a0}")
+    };
+    let mut lines = Vec::new();
+    let mut current: Vec<View> = Vec::new();
+    for token in highlight(lang, code) {
+        let class = token.kind.class();
+        for (at, piece) in token.text.split('\n').enumerate() {
+            if at > 0 {
+                let indent = indents.get(lines.len()).copied().unwrap_or(0);
+                lines.push(line(std::mem::take(&mut current), indent));
+            }
+            // The start of a line is the padding's.
+            let piece = if current.is_empty() {
+                piece.trim_start_matches([' ', '\t'])
+            } else {
+                piece
+            };
+            if piece.is_empty() {
+                continue;
+            }
+            current.push(class.map_or_else(
+                || View::text(hard(piece)),
+                |class| span().class(class).text(hard(piece)).into_view(),
+            ));
+        }
+    }
+    if !current.is_empty() {
+        let indent = indents.get(lines.len()).copied().unwrap_or(0);
+        lines.push(line(current, indent));
+    }
+    div().class("sg-code-lines").children(lines).into_view()
+}
+
+/// A fenced block: its language, what the canvas can do with it, and the code.
+fn code_block(env: &Env, prefix: &str, index: usize, lang: &str, code: &str) -> View {
+    let id = format!("code-{prefix}-{index}");
+    div()
+        .class("sg-code")
+        .child(
+            div()
+                .class("sg-code-head")
+                .child(span().class("sg-code-lang").text(lang.to_string()))
+                .child(
+                    div()
+                        .class("sg-code-actions")
+                        .child(open_button(env, lang, code))
+                        .child(if env.mobile {
+                            // No page script to copy: the share sheet has *Copy* among the apps.
+                            let (ask, code) = (Rc::clone(&env.ask), code.to_string());
+                            button()
+                                .attr("type", "button")
+                                .class("sg-copy")
+                                .on_click(move || ask(Request::ShareText(code.clone())))
+                                .text(env.t.t("ui_share_open"))
+                        } else {
+                            button()
+                                .attr("type", "button")
+                                .class("sg-copy")
+                                .attr("data-copy-target", id.clone())
+                                .text(env.t.t("ui_code_copy"))
+                        }),
+                ),
+        )
+        .child(if env.mobile {
+            code_lines(lang, code)
+        } else {
+            pre()
+                .child(
+                    element("code")
+                        .attr("id", id)
+                        .children(highlight(lang, code).into_iter().map(|token| {
+                            match token.kind.class() {
+                                Some(class) => span().class(class).text(token.text).into_view(),
+                                None => View::text(token.text),
+                            }
+                        })),
+                )
+                .into_view()
+        })
+        .into_view()
+}
+
 fn block(env: &Env, cites: &[Source], prefix: &str, index: usize, b: &Block) -> View {
     match b {
         Block::Paragraph(runs) => p().children(inlines(runs, cites)).into_view(),
@@ -87,8 +203,18 @@ fn block(env: &Env, cites: &[Source], prefix: &str, index: usize, b: &Block) -> 
         }
         Block::List { ordered, items } => {
             let mut list = element(if *ordered { "ol" } else { "ul" });
-            for item in items {
-                list = list.child(li().children(inlines(item, cites)));
+            for (at, item) in items.iter().enumerate() {
+                let mut row = li();
+                if env.mobile {
+                    // The native renderer draws no list markers: the marker is text.
+                    let marker = if *ordered {
+                        format!("{}. ", at + 1)
+                    } else {
+                        "• ".to_string()
+                    };
+                    row = row.child(span().class("sg-marker").text(marker));
+                }
+                list = list.child(row.children(inlines(item, cites)));
             }
             list.into_view()
         }
@@ -115,41 +241,7 @@ fn block(env: &Env, cites: &[Source], prefix: &str, index: usize, b: &Block) -> 
                 .into_view()
         }
         Block::Rule => element("hr").into_view(),
-        Block::Code { lang, code } => {
-            let id = format!("code-{prefix}-{index}");
-            div()
-                .class("sg-code")
-                .child(
-                    div()
-                        .class("sg-code-head")
-                        .child(span().class("sg-code-lang").text(lang.clone()))
-                        .child(
-                            div()
-                                .class("sg-code-actions")
-                                .child(open_button(env, lang, code))
-                                .child(
-                                    button()
-                                        .attr("type", "button")
-                                        .class("sg-copy")
-                                        .attr("data-copy-target", id.clone())
-                                        .text(env.t.t("ui_code_copy")),
-                                ),
-                        ),
-                )
-                .child(
-                    pre().child(
-                        element("code").attr("id", id).children(
-                            highlight(lang, code).into_iter().map(|token| {
-                                match token.kind.class() {
-                                    Some(class) => span().class(class).text(token.text).into_view(),
-                                    None => View::text(token.text),
-                                }
-                            }),
-                        ),
-                    ),
-                )
-                .into_view()
-        }
+        Block::Code { lang, code } => code_block(env, prefix, index, lang, code),
         Block::Tool {
             name,
             error,

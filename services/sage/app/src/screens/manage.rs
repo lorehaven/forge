@@ -420,7 +420,7 @@ pub(super) fn delete_many(env: &Env, state: &State, ids: &[String]) -> View {
 }
 
 /// Opens the dialog of one conversation's link (and has the host read the links first).
-pub(super) fn open_share(env: &Env, state: &State, conversation_id: &str) {
+pub fn open_share(env: &Env, state: &State, conversation_id: &str) {
     (env.ask)(Request::Shares);
     state
         .dialog

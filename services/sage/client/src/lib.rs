@@ -200,7 +200,13 @@ impl<T: Transport> Client<T> {
     #[allow(clippy::too_many_lines)]
     pub async fn execute(&self, request: Request) -> Vec<Msg> {
         match request {
-            Request::Language(_) | Request::StopStream => vec![],
+            Request::Language(_)
+            | Request::StopStream
+            | Request::SignIn { .. }
+            | Request::SignOut
+            | Request::Attach { .. }
+            | Request::Capture { .. }
+            | Request::ShareText(_) => vec![],
             // Nothing to report: the turn's own stream says when it ended.
             Request::Stop(id) => {
                 let _ = self

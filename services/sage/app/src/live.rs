@@ -16,6 +16,7 @@ use sage_core::{
     ModelsView, NewProject, Project, SendBody, ShareInfo, Status, StreamEvent,
 };
 
+use crate::mobile::{self, Mobile};
 use crate::screens::{self, Env};
 
 /// What the app asks its host for.
@@ -91,6 +92,27 @@ pub enum Request {
     Stop(String),
     /// The person chose a language (the host keeps it for next time).
     Language(String),
+    /// A program that signs in by itself: the server, the user name and the password (used once, not kept).
+    SignIn {
+        server: String,
+        username: String,
+        password: String,
+    },
+    /// A program that signs in by itself: ends the session.
+    SignOut,
+    /// A program with no page: offers the text to other apps (its share sheet has *Copy*).
+    ShareText(String),
+    /// A program with no page: the person picks files to attach to this conversation (or project); the host uploads them and
+    /// answers each with `Msg::Attached`.
+    Attach {
+        conversation_id: String,
+        project_id: Option<String>,
+    },
+    /// A program with no page: the camera takes a photo, which is attached like a picked file.
+    Capture {
+        conversation_id: String,
+        project_id: Option<String>,
+    },
 }
 
 /// What the host tells the app.
@@ -139,6 +161,12 @@ pub enum Msg {
     Failed(String),
     /// The session ended: the person has to sign in again.
     SignedOut,
+    /// A program that signs in by itself: the sign-in worked.
+    SignedIn,
+    /// A program that signs in by itself: the sign-in did not work; the text is for the person.
+    SignInFailed(String),
+    /// A file the person picked is uploaded and waits in the composer.
+    Attached(FileInfo),
 }
 
 /// What the host knows that the app needs.
@@ -153,6 +181,8 @@ pub struct Setup {
     pub history: Rc<dyn History>,
     /// The time now, in milliseconds since 1970: the sidebar groups conversations by how long ago they were used.
     pub now_ms: fn() -> i64,
+    /// A program with no page around it (the phone's): it signs in by itself and has its own frame.
+    pub mobile: Option<Mobile>,
 }
 
 impl std::fmt::Debug for Setup {
@@ -170,6 +200,9 @@ pub struct Sage {
     pub view: View,
     /// Hand every message from the host to this, on the thread of the views.
     pub deliver: Rc<dyn Fn(Msg)>,
+    /// What the phone's Back button does: closes what is open (a dialog, the canvas), then shows the chats; `false` when there is
+    /// nothing left to close and the program may leave.
+    pub back: Rc<dyn Fn() -> bool>,
 }
 
 impl std::fmt::Debug for Sage {
@@ -342,6 +375,12 @@ pub(crate) struct State {
     pub now_ms: fn() -> i64,
     pub problem: Signal<Option<Problem>>,
     pub notice: Signal<Option<Notice>>,
+    /// The phone's frame: whether the person is signed in, why a sign-in failed, whether one is under way, and whether the
+    /// list of chats is what is on screen.
+    pub signed_in: Signal<bool>,
+    pub sign_in_error: Signal<String>,
+    pub signing: Signal<bool>,
+    pub show_list: Signal<bool>,
 }
 
 impl State {
@@ -376,6 +415,10 @@ impl State {
             message_edit: Field::new("edit-input", ""),
             problem: create_signal(None),
             notice: create_signal(None),
+            signed_in: create_signal(true),
+            sign_in_error: create_signal(String::new()),
+            signing: create_signal(false),
+            show_list: create_signal(false),
         }
     }
 }
@@ -504,6 +547,7 @@ fn show_latest(state: &State) {
 }
 
 type Inbox = Rc<RefCell<Option<Rc<dyn Fn(Msg)>>>>;
+type BackSlot = Rc<RefCell<Option<Rc<dyn Fn() -> bool>>>>;
 
 /// Builds the app. The views are built when they are mounted.
 #[must_use]
@@ -515,8 +559,20 @@ pub fn sage(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Sage {
             f(m);
         }
     });
-    let view = View::lazy(move || shell(&requests, &setup, &inbox));
-    Sage { view, deliver }
+    let back_slot: BackSlot = Rc::default();
+    let back: Rc<dyn Fn() -> bool> = {
+        let slot = Rc::clone(&back_slot);
+        Rc::new(move || {
+            let back = slot.borrow().clone();
+            back.is_some_and(|back| back())
+        })
+    };
+    let view = View::lazy(move || shell(&requests, &setup, &inbox, &back_slot));
+    Sage {
+        view,
+        deliver,
+        back,
+    }
 }
 
 /// The address of the chat for a conversation.
@@ -548,6 +604,7 @@ pub(crate) fn new_chat_url(base: &str, project: Option<&str>) -> String {
 }
 
 struct Ctx {
+    mobile: bool,
     state: State,
     router: Router,
     base: String,
@@ -720,7 +777,32 @@ fn receive(cx: &Ctx, m: Msg) {
             state.notice.set(Some(Notice::Err(why)));
         }
         Msg::Failed(why) => state.problem.set(Some(Problem::Failed(why))),
+        Msg::SignedOut if cx.mobile => {
+            state.signing.set(false);
+            state.signed_in.set(false);
+        }
         Msg::SignedOut => state.problem.set(Some(Problem::SignedOut)),
+        Msg::SignedIn => {
+            state.signing.set(false);
+            state.sign_in_error.set(String::new());
+            state.problem.set(None);
+            state.signed_in.set(true);
+            // What the screens asked for before there was a session got no answer: ask again.
+            (cx.ask)(Request::Sidebar);
+            (cx.ask)(Request::Settings);
+            (cx.ask)(Request::Models);
+            let open = state.active.with_untracked(|a| a.id.clone());
+            (cx.ask)(if open.is_empty() {
+                Request::NewId
+            } else {
+                Request::Conversation(open)
+            });
+        }
+        Msg::Attached(file) => state.staged.update(|l| l.push(file)),
+        Msg::SignInFailed(why) => {
+            state.signing.set(false);
+            state.sign_in_error.set(why);
+        }
     }
 }
 
@@ -878,13 +960,40 @@ fn open_chat(cx: &Ctx, base_path: &str) {
 }
 
 #[allow(clippy::too_many_lines)]
-fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
+fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox, back: &BackSlot) -> View {
     let i18n = Rc::new(I18n::new(&LOCALES, &setup.language).expect("the translations parse"));
     let state = State::new(setup.now_ms);
     let router = Router::new(Rc::clone(&setup.history));
     router.provide();
     let base = setup.base.clone();
+    if let Some(m) = &setup.mobile {
+        state.signed_in.set(m.signed_in);
+    }
+    // A program that signs in by itself asks nothing of the service until it has a session: what the screens ask for on the way
+    // up would only be refused (and could end a sign-in that is under way).
+    let requests = &if setup.mobile.is_some() {
+        let (asked, signed_in) = (Rc::clone(requests), state.signed_in.clone());
+        let gated: Rc<dyn Fn(Request)> = Rc::new(move |request| {
+            let own = matches!(
+                request,
+                Request::SignIn { .. }
+                    | Request::SignOut
+                    | Request::Language(_)
+                    | Request::StopStream
+                    | Request::Attach { .. }
+                    | Request::Capture { .. }
+                    | Request::ShareText(_)
+            );
+            if own || signed_in.get_untracked() {
+                asked(request);
+            }
+        });
+        gated
+    } else {
+        Rc::clone(requests)
+    };
     let cx = Rc::new(Ctx {
+        mobile: setup.mobile.is_some(),
         state: state.clone(),
         router: router.clone(),
         base: base.clone(),
@@ -901,14 +1010,17 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
         base: base.clone(),
         ask: Rc::clone(requests),
         login: setup.login_url.clone(),
+        mobile: setup.mobile.is_some(),
         open: {
             let state = state.clone();
             Rc::new(move |artifact| open_artifact(&state, artifact))
         },
     };
 
-    (env.ask)(Request::Sidebar);
-    (env.ask)(Request::Settings);
+    if setup.mobile.as_ref().is_none_or(|m| m.signed_in) {
+        (env.ask)(Request::Sidebar);
+        (env.ask)(Request::Settings);
+    }
 
     let home = {
         let (env, state, cx) = (env.clone(), state.clone(), Rc::clone(&cx));
@@ -1013,6 +1125,35 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
 
     let banner = screens::banner(&env, &state);
     let dialog = screens::dialogs(&env, &state);
+
+    if let Some(m) = &setup.mobile {
+        *back.borrow_mut() = Some(mobile::back(&state));
+        let (shown_frame, shown_login) = (state.signed_in.clone(), state.signed_in.clone());
+        // Both are mounted for good (their effects live with them); the one that is not wanted is hidden.
+        return div()
+            .class("sgm-host")
+            .child(
+                div()
+                    .class("sgm-root")
+                    .class_if("sgm-off", move || !shown_frame.get())
+                    .child(mobile::frame(
+                        &env,
+                        &state,
+                        &router,
+                        nav,
+                        banner,
+                        pages.view(&router),
+                    ))
+                    .child(dialog),
+            )
+            .child(
+                div()
+                    .class("sgm-signin")
+                    .class_if("sgm-off", move || shown_login.get())
+                    .child(mobile::sign_in(&env, &state, m)),
+            )
+            .into_view();
+    }
 
     div()
         .attr("id", "sage")
