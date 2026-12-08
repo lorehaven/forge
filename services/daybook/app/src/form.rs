@@ -379,7 +379,7 @@ fn main_form(
                     .on_click(move || step.set(Step::NewLabel))
                     .into_view(),
             );
-            div().class("dbk-chips").children(chips).into_view()
+            div().class("fa-chips").children(chips).into_view()
         })
     };
     let repeating_actions = original.filter(|t| t.recurrence.is_some()).map(|task| {
@@ -388,7 +388,7 @@ fn main_form(
         let before = Draft::from_task(task, &zone);
         let stop_id = task.id.clone();
         div()
-            .class("dbk-actions")
+            .class("fa-actions")
             .child(
                 button()
                     .attr("type", "button")
@@ -464,7 +464,7 @@ fn main_form(
         button()
             .attr("type", "button")
             .attr("id", "delete-task")
-            .class("dbk-danger")
+            .class("fa-danger")
             .text("Delete")
             .on_click(move || {
                 confirm.set(Some(id.clone()));
@@ -509,7 +509,7 @@ fn main_form(
         .child(repeating_actions)
         .child(
             p().attr("id", "form-error")
-                .class("dbk-error")
+                .class("fa-error")
                 .text_fn(move || error.get()),
         )
         .child(
@@ -527,7 +527,7 @@ fn main_form(
                     button()
                         .attr("type", "button")
                         .attr("id", "save-task")
-                        .class("dbk-primary-small")
+                        .class("fa-primary-small")
                         .attr_fn("aria-busy", move || busy.get().to_string())
                         .text_fn(move || {
                             if saving.get() {
@@ -858,7 +858,7 @@ fn repeat_custom(draft: &Signal<Draft>, step: &Signal<Step>, zone_name: &str) ->
                         .into_view()
                 })
                 .collect();
-            div().class("dbk-chips").children(chips).into_view()
+            div().class("fa-chips").children(chips).into_view()
         })
     };
     let after = {
@@ -887,9 +887,9 @@ fn repeat_custom(draft: &Signal<Draft>, step: &Signal<Step>, zone_name: &str) ->
         .attr("id", "repeat-custom")
         .child(h3().text("Repeat"))
         .child(stepper)
-        .child(div().class("dbk-chips").children(units))
+        .child(div().class("fa-chips").children(units))
         .child(days)
-        .child(div().class("dbk-chips").child(after))
+        .child(div().class("fa-chips").child(after))
         .child(
             div()
                 .class("q-dialog-actions")
@@ -904,7 +904,7 @@ fn repeat_custom(draft: &Signal<Draft>, step: &Signal<Step>, zone_name: &str) ->
                     button()
                         .attr("type", "button")
                         .attr("id", "repeat-ok")
-                        .class("dbk-primary-small")
+                        .class("fa-primary-small")
                         .text("OK")
                         .on_click(move || {
                             let r = ok_rule.get_untracked();
@@ -964,7 +964,7 @@ fn new_label(ctx: &Context, step: &Signal<Step>, waiting: &Signal<bool>) -> View
                     button()
                         .attr("type", "button")
                         .attr("id", "label-ok")
-                        .class("dbk-primary-small")
+                        .class("fa-primary-small")
                         .text("Add")
                         .on_click(move || {
                             let text = field.value_untracked();

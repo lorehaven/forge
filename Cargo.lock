@@ -167,6 +167,7 @@ name = "daybook-app"
 version = "0.1.0"
 dependencies = [
  "daybook-core",
+ "forge-signin",
  "quench-core",
  "quench-test",
  "quench-tz",
@@ -307,6 +308,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-appstyle"
+version = "0.1.0"
+dependencies = [
+ "quench-test",
+]
+
+[[package]]
 name = "forge-bdd"
 version = "0.2.0"
 dependencies = [
@@ -337,6 +345,14 @@ dependencies = [
 
 [[package]]
 name = "forge-shell"
+version = "0.1.0"
+dependencies = [
+ "quench-test",
+ "quench-ui",
+]
+
+[[package]]
+name = "forge-signin"
 version = "0.1.0"
 dependencies = [
  "quench-test",
@@ -392,6 +408,7 @@ dependencies = [
 name = "forklift-app"
 version = "0.1.0"
 dependencies = [
+ "forge-signin",
  "forklift-core",
  "quench-test",
  "quench-ui",
@@ -766,6 +783,7 @@ dependencies = [
 name = "hoist-app"
 version = "0.1.0"
 dependencies = [
+ "forge-signin",
  "hoist-core",
  "quench-test",
  "quench-ui",
@@ -1835,6 +1853,7 @@ name = "sage-app"
 version = "0.1.0"
 dependencies = [
  "forge-shell",
+ "forge-signin",
  "quench-html",
  "quench-serde",
  "quench-test",
@@ -2018,6 +2037,7 @@ dependencies = [
 name = "songbook-surface"
 version = "0.1.0"
 dependencies = [
+ "forge-signin",
  "quench-android-surface",
  "quench-image",
  "quench-layout",

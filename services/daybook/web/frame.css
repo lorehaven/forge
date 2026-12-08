@@ -2,9 +2,9 @@
 .fui-client-web { min-height: 100vh; background: var(--fui-bg); }
 .fui-client-web #daybook { height: calc(100vh - var(--fui-topbar-h)); background: var(--fui-bg); color: var(--fui-text); }
 .fui-client-web .dbk-side { background: var(--fui-surface); border-right-color: var(--fui-border); }
-.fui-client-web .dbk-toast { background: var(--fui-surface-2); color: var(--fui-text); }
-.fui-client-web .dbk-login > * { max-width: 26rem; margin-left: auto; margin-right: auto; }
-.fui-client-web .dbk-login { padding-top: 2rem; }
+.fui-client-web .fa-toast { background: var(--fui-surface-2); color: var(--fui-text); }
+.fui-client-web .fsi-login > * { max-width: 26rem; margin-left: auto; margin-right: auto; }
+.fui-client-web .fsi-login { padding-top: 2rem; }
 .fui-side-fixed { display: none; }
 @media (min-width: 840px) {
   /* The brand takes the corner the sidebar owns; the bar and the app start beside it. */

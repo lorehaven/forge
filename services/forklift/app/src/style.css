@@ -1,0 +1,24 @@
+/* Forklift's own rules, in the tokens of forge-appstyle (libs/forge-appstyle): what is not common to the apps. */
+#forklift{display:flex;flex-direction:column;height:100vh}
+.forklift-screen{flex:1;min-height:0;display:flex;flex-direction:column}
+.forklift-scrolls,.forklift-scroll{overflow-y:auto}
+.forklift-scroll{flex:1;min-height:0}
+.forklift-section{margin-bottom:.5rem}
+.forklift-section-head{display:flex;align-items:center;justify-content:space-between}
+.forklift-description{margin:1rem 0;color:var(--fa-text-3);white-space:pre-wrap}
+.forklift-hidden{display:none}
+.forklift-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 var(--q-space-4)}
+.forklift-toolbar{display:flex;gap:.5rem;align-items:center;padding:.5rem 0}
+.forklift-package{margin:0 0 1rem;color:var(--fa-text-3)}
+.forklift-row-package{color:var(--fa-text-3);font-size:.8125rem}
+.forklift-setting-column{flex-direction:column;align-items:stretch;gap:.25rem}
+.forklift-setting-icon{width:24px;height:24px}
+.forklift-setting-error{margin:0;color:var(--fa-error-text)}
+.forklift-server{min-height:44px;padding:.625rem .875rem;color:var(--fa-text);font-size:1rem;background:var(--fa-surface);border:1px solid var(--fa-strong);border-radius:8px}
+.forklift-rule{border-top:1px solid var(--fa-border)}
+.forklift-card{margin:1rem 0;padding:1.25rem;background:var(--fa-surface);border:1px solid var(--fa-border);border-radius:12px}
+.forklift-headline{font-size:1.125rem;font-weight:600;margin:0 0 .75rem;color:var(--fa-text)}
+.forklift-bar{height:8px;border-radius:999px;background:var(--fa-hover)}
+.forklift-bar-fill{height:8px;border-radius:999px;background:var(--fa-brand-500)}
+.forklift-sub{margin:.5rem 0 0;color:var(--fa-text-3);font-size:.9375rem}
+.forklift-count{color:var(--fa-text);font-size:.9375rem}

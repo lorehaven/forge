@@ -1,0 +1,31 @@
+[package]
+name = "forge-signin"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+authors = { workspace = true }
+homepage = { workspace = true }
+repository = { workspace = true }
+license = { workspace = true }
+autotests = false
+
+# The sign-in form of forge's apps: the same card in Sage, Daybook, Forklift, Hoist and Songbook. It builds for the
+# browser, the native renderer and the tests, like the screens that use it. Its stylesheet is `src/signin.css`; an app
+# adds it to its own (see the README).
+[lib]
+name = "forge_signin"
+path = "src/lib.rs"
+
+[[test]]
+name = "unit"
+path = "tests/unit.rs"
+harness = false
+
+[dependencies]
+quench-ui = { workspace = true }
+
+[dev-dependencies]
+quench-test = { workspace = true }
+
+[lints]
+workspace = true

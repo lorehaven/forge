@@ -12,7 +12,7 @@ use daybook_core::order::{open_count, view};
 use daybook_core::{Data, Label, ListRef, Msg, Request, Task};
 use quench_core::time::Time;
 use quench_tz::Zone;
-use quench_ui::form::{Field, Form, rules};
+use quench_ui::form::Field;
 use quench_ui::kit::{app_bar, dialog, pull_to_refresh, sheet, snackbar, swipe_action, text_field};
 use quench_ui::prelude::*;
 
@@ -384,7 +384,7 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
         View::show(
             move || blocked.get(),
             || {
-                p().attr("id", "notifications-blocked").class("dbk-note").text("Reminders are off: allow notifications for Daybook in the system settings.").into_view()
+                p().attr("id", "notifications-blocked").class("fa-note").text("Reminders are off: allow notifications for Daybook in the system settings.").into_view()
             },
         )
     };
@@ -748,7 +748,7 @@ fn tasks_screen(s: &Screen) -> View {
                 move || empty.with(Vec::is_empty),
                 || {
                     p().attr("id", "empty")
-                        .class("dbk-empty")
+                        .class("fa-empty")
                         .text("Nothing here. Add a task with the + button.")
                         .into_view()
                 },
@@ -829,8 +829,8 @@ fn tasks_screen(s: &Screen) -> View {
                     .attr("id", "loader")
                     .attr("role", "progressbar")
                     .attr("aria-label", "Working")
-                    .class("dbk-loader")
-                    .child(span().class("dbk-dot"))
+                    .class("fa-loader")
+                    .child(span().class("fa-dot"))
                     .into_view()
             },
         ))
@@ -917,7 +917,7 @@ fn task_row(
         .into_view()
 }
 
-/// The sign-in form: the server, a user name and a password; the password goes to the host once and is not kept.
+/// The sign-in form: the one every forge app shows. The password goes to the host once and is not kept.
 fn login_form(
     server: &str,
     ask_server: bool,
@@ -925,66 +925,22 @@ fn login_form(
     busy: Signal<bool>,
     error: Signal<String>,
 ) -> View {
-    let server_field = Field::new("server", server);
-    // A page is always on its own server, so there is nothing to ask and nothing to check.
-    let server_field = if ask_server {
-        server_field.rule(rules::check(
-            |v| v.starts_with("https://") || v.starts_with("http://"),
-            "The address starts with https://",
-        ))
-    } else {
-        server_field
-    };
-    let user = Field::new("username", "").rule(rules::required("Enter your user name"));
-    let password = Field::new("password", "").rule(rules::required("Enter your password"));
-    let form = Form::new()
-        .field(&server_field)
-        .field(&user)
-        .field(&password);
-    let (server_in, user_in, password_in, working, shown_busy) = (
-        server_field.clone(),
-        user.clone(),
-        password.clone(),
-        busy.clone(),
+    forge_signin::form(
+        forge_signin::SignIn {
+            app: "Daybook",
+            server,
+            ask_server,
+        },
         busy,
-    );
-    div()
-        .attr("id", "login")
-        .class("dbk-login")
-        .child(h2().text("Sign in to Daybook"))
-        .child(
-            form.element(move |_| {
-                working.set(true);
-                requests(Request::Login {
-                    server: if ask_server {
-                        server_in.value().trim().trim_end_matches('/').to_string()
-                    } else {
-                        String::new()
-                    },
-                    username: user_in.value().trim().to_string(),
-                    password: password_in.value(),
-                });
-            })
-            .attr("id", "login-form")
-            .child(ask_server.then(|| text_field("Server URL", &server_field, "url", None)))
-            .child(text_field("Username", &user, "text", None))
-            .child(text_field("Password", &password, "password", None))
-            .child(
-                p().attr("id", "login-error")
-                    .class("dbk-error")
-                    .text_fn(move || error.get()),
-            )
-            .child(form.error_view())
-            .child(
-                button()
-                    .attr("type", "submit")
-                    .attr("id", "sign-in")
-                    .class("dbk-primary")
-                    .attr_fn("aria-busy", move || shown_busy.get().to_string())
-                    .text("Sign in"),
-            ),
-        )
-        .into_view()
+        error,
+        Rc::new(move |c: forge_signin::Credentials| {
+            requests(Request::Login {
+                server: c.server,
+                username: c.username,
+                password: c.password,
+            });
+        }),
+    )
 }
 
 fn confirm_dialog(
@@ -1000,7 +956,7 @@ fn confirm_dialog(
         move || {
             let words = words.clone();
             p().attr("id", "confirm-words")
-                .class("dbk-note")
+                .class("fa-note")
                 .text_fn(move || match words.get() {
                     Some(Confirm::DeleteTask { title, .. }) => format!("Delete “{title}”?"),
                     Some(Confirm::DeleteProject { name, .. }) => {
@@ -1034,7 +990,7 @@ fn confirm_dialog(
                 button()
                     .attr("type", "button")
                     .attr("id", "confirm-yes")
-                    .class("dbk-danger")
+                    .class("fa-danger")
                     .text("Yes")
                     .on_click(move || {
                         match confirm.get_untracked() {
@@ -1132,7 +1088,7 @@ fn naming_dialog(
                             button()
                                 .attr("type", "button")
                                 .attr("id", "name-ok")
-                                .class("dbk-primary-small")
+                                .class("fa-primary-small")
                                 .text("Save")
                                 .on_click(move || {
                                     let text = field.value_untracked();

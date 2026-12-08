@@ -18,6 +18,7 @@ path = "src/lib.rs"
 crate-type = ["rlib"]
 
 [dependencies]
+forge-signin = { workspace = true }
 daybook-core = { workspace = true }
 quench-core = { workspace = true }
 quench-tz = { workspace = true }

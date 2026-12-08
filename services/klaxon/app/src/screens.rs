@@ -145,7 +145,7 @@ pub fn list(
             if alarms.is_empty() {
                 return p()
                     .attr("id", "empty")
-                    .class("klaxon-empty")
+                    .class("fa-empty")
                     .text("No alarms yet. Press + to add one.")
                     .into_view();
             }
@@ -241,9 +241,9 @@ fn chip(id: String, text: &str, on: impl Fn() -> bool + 'static, tap: impl Fn() 
         .attr_fn("aria-pressed", move || aria().to_string())
         .attr_fn("class", move || {
             if pressed() {
-                "klaxon-chip klaxon-chip-on".to_string()
+                "fa-chip klaxon-chip fa-chip-on".to_string()
             } else {
-                "klaxon-chip".to_string()
+                "fa-chip klaxon-chip".to_string()
             }
         })
         .text(text.to_string())
@@ -340,7 +340,7 @@ pub fn editor(
                 .child(text_field("Label", &draft.label, "text", None)),
         )
         .child(h3().text("Repeat"))
-        .child(div().class("klaxon-chips").children((0..7_u8).map(days)))
+        .child(div().class("fa-chips").children((0..7_u8).map(days)))
         .child(
             p().attr("id", "repeat-words")
                 .class("klaxon-sub")
@@ -348,7 +348,7 @@ pub fn editor(
         )
         .child(sound_section(draft, pick_sound))
         .child(h3().text("Snooze (minutes)"))
-        .child(div().class("klaxon-chips").children(snoozes))
+        .child(div().class("fa-chips").children(snoozes))
         .child(
             div()
                 .class("klaxon-actions")
@@ -367,7 +367,7 @@ pub fn editor(
                     button()
                         .attr("type", "button")
                         .attr("id", "delete")
-                        .class("klaxon-danger")
+                        .class("fa-danger")
                         .text("Delete")
                         .on_click(move || do_delete(id))
                 }))
@@ -375,7 +375,7 @@ pub fn editor(
                     button()
                         .attr("type", "button")
                         .attr("id", "save")
-                        .class("klaxon-save")
+                        .class("fa-primary-small")
                         .text("Save")
                         .on_click(move || do_save(d.alarm())),
                 ),

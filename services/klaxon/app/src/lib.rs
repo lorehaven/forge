@@ -6,4 +6,8 @@ pub mod live;
 pub mod screens;
 
 /// The app's own style on top of the framework's.
-pub const STYLE: &str = include_str!("style.css");
+pub const STYLE: &str = concat!(
+    include_str!("../../../../libs/forge-appstyle/src/tokens.css"),
+    include_str!("../../../../libs/forge-appstyle/src/rules.css"),
+    include_str!("style.css")
+);

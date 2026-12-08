@@ -315,11 +315,7 @@ fn live(
 #[quench_test::test]
 fn without_a_session_the_app_asks_for_one_and_hands_the_password_over_once() {
     let (r, asked, deliver, _m) = live(false);
-    assert!(
-        r.text().contains("Log in") && r.text().contains("Set up Hoist"),
-        "{}",
-        r.text()
-    );
+    assert!(r.text().contains("Sign in to Hoist"), "{}", r.text());
     assert!(asked.borrow().is_empty());
     // The form checks before it sends.
     r.fire(find(&r, "form", ("id", "login-form")), &Event::Submit);
@@ -351,7 +347,7 @@ fn without_a_session_the_app_asks_for_one_and_hands_the_password_over_once() {
     assert!(r.text().contains("the user name or password is wrong"));
     deliver(Msg::LoggedIn);
     assert_eq!(asked.borrow().last(), Some(&Request::Catalog));
-    assert!(!r.text().contains("Log in"));
+    assert!(!r.text().contains("Sign in to Hoist"));
     let (rows, _) = sample_catalog();
     deliver(Msg::Catalog(rows));
     assert!(
@@ -447,7 +443,7 @@ fn with_a_session_the_catalog_is_asked_for_at_once_and_downloads_follow_the_butt
     r.fire(find(&r, "button", ("id", "confirm-logout")), &Event::Click);
     assert_eq!(asked.borrow().last(), Some(&Request::Logout));
     deliver(Msg::SignedOut);
-    assert!(r.text().contains("Sign in again") && r.text().contains("Log in"));
+    assert!(r.text().contains("Sign in again") && r.text().contains("Sign in to Hoist"));
     let _ = format!("{:?}", hoist(Rc::new(|_| {}), setup(false)));
 }
 

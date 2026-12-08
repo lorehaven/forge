@@ -5,9 +5,8 @@
 
 use std::rc::Rc;
 
-use forklift_core::{Folder, Settings, Snapshot, clean_server};
-use quench_ui::form::{Field, Form, rules};
-use quench_ui::kit::{app_bar, dialog, text_field};
+use forklift_core::{Folder, Settings, Snapshot};
+use quench_ui::kit::{app_bar, dialog};
 use quench_ui::prelude::*;
 
 use crate::screens::{
@@ -322,7 +321,7 @@ pub fn forklift(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Forklift {
             let (signed, screen, chooser) = (signed_in.clone(), screen.clone(), chooser.clone());
             View::dynamic(move || {
                 if !signed.get() {
-                    return app_bar("Set up Forklift", None, Vec::new()).into_view();
+                    return View::Empty;
                 }
                 if chooser.get() != Chooser::Hidden {
                     return app_bar("Storage", None, Vec::new()).into_view();
@@ -361,10 +360,10 @@ pub fn forklift(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Forklift {
                         .attr("id", "loader")
                         .attr("role", "progressbar")
                         .attr("aria-label", "Working")
-                        .class("forklift-loader")
-                        .child(span().class("forklift-dot"))
-                        .child(span().class("forklift-dot forklift-dot-2"))
-                        .child(span().class("forklift-dot forklift-dot-3"))
+                        .class("fa-loader")
+                        .child(span().class("fa-dot"))
+                        .child(span().class("fa-dot fa-dot-2"))
+                        .child(span().class("fa-dot fa-dot-3"))
                         .into_view()
                 },
             ))
@@ -375,7 +374,7 @@ pub fn forklift(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Forklift {
                     &confirm_out,
                     "Sign out?",
                     || {
-                        p().class("forklift-note")
+                        p().class("fa-note")
                             .text("Backing up stops until you sign in again on this device. What is already stored stays.")
                             .into_view()
                     },
@@ -391,7 +390,7 @@ pub fn forklift(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Forklift {
                             button()
                                 .attr("type", "button")
                                 .attr("id", "confirm-logout")
-                                .class("forklift-danger")
+                                .class("fa-danger")
                                 .text("Sign out")
                                 .on_click(move || {
                                     go.set(false);
@@ -417,81 +416,24 @@ pub fn forklift(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Forklift {
     Forklift { view, deliver }
 }
 
-/// A password field with an eye beside it: what is typed stays hidden until the eye is pressed.
-fn password_field(text: &str, field: &Field) -> Element {
-    let shown = create_signal(false);
-    let (kind, flip, icon_when) = (shown.clone(), shown.clone(), shown);
-    let control = field
-        .input()
-        .class("q-textfield-input forklift-password-input")
-        .attr_fn("type", move || {
-            if kind.get() { "text" } else { "password" }.to_string()
-        });
-    let eye = button()
-        .attr("type", "button")
-        .attr("id", "show-password")
-        .attr("aria-label", "Show password")
-        .class("q-iconbtn forklift-eye")
-        .child(View::dynamic(move || {
-            if icon_when.get() {
-                crate::icons::eye_off("q-icon").into_view()
-            } else {
-                crate::icons::eye("q-icon").into_view()
-            }
-        }))
-        .on_click(move || flip.set(!flip.get()));
-    div()
-        .class("q-textfield")
-        .child(
-            label()
-                .attr("for", field.name())
-                .class("q-textfield-label")
-                .text(text),
-        )
-        .child(div().class("forklift-password").child(control).child(eye))
-        .child(field.error_view().class("q-textfield-error"))
-}
-
-/// The sign-in form: the server, a user name and a password; the password goes to the host once and is not kept.
+/// The sign-in form: the one every forge app shows. The password goes to the host once and is not kept.
 fn login_form(server: &str, requests: Rc<dyn Fn(Request)>, busy: Signal<bool>) -> View {
-    let server_field = Field::new("server", server).rule(rules::check(
-        |v| v.starts_with("https://") || v.starts_with("http://"),
-        "The address starts with https://",
-    ));
-    let user = Field::new("username", "").rule(rules::required("Enter your user name"));
-    let password = Field::new("password", "").rule(rules::required("Enter your password"));
-    let form = Form::new()
-        .field(&server_field)
-        .field(&user)
-        .field(&password);
-    let (server_in, user_in, password_in) = (server_field.clone(), user.clone(), password.clone());
-    div()
-        .attr("id", "login")
-        .class("forklift-screen forklift-scrolls")
-        .child(h2().text("Point Forklift at your server"))
-        .child(
-            form.element(move |_| {
-                busy.set(true);
-                requests(Request::Login {
-                    server: clean_server(&server_in.value()),
-                    // A stray space (a keyboard adds one after a suggestion) is not part of a user name.
-                    username: user_in.value().trim().to_string(),
-                    password: password_in.value(),
-                });
-            })
-            .attr("id", "login-form")
-            .child(text_field("Server URL", &server_field, "url", None))
-            .child(text_field("Username", &user, "text", None))
-            .child(password_field("Password", &password))
-            .child(form.error_view())
-            .child(
-                button()
-                    .attr("type", "submit")
-                    .attr("id", "sign-in")
-                    .text("Log in"),
-            ),
-        )
-        .into_view()
+    forge_signin::form(
+        forge_signin::SignIn {
+            app: "Forklift",
+            server,
+            ask_server: true,
+        },
+        busy,
+        create_signal(String::new()),
+        Rc::new(move |c: forge_signin::Credentials| {
+            requests(Request::Login {
+                server: c.server,
+                username: c.username,
+                password: c.password,
+            });
+        }),
+    )
 }
 
 /// The dialog of a restore: what is about to happen and a way to say yes or no, then how it goes, then how it went.
@@ -510,7 +452,7 @@ fn restore_dialog(
         move || {
             let words = words.clone();
             p().attr("id", "restore-words")
-                .class("forklift-note")
+                .class("fa-note")
                 .text_fn(move || restore_words(&words.get()))
                 .into_view()
         },
@@ -523,12 +465,8 @@ fn restore_dialog(
                     close.clone(),
                     close.clone(),
                 );
-                let button_row = |buttons: Vec<View>| {
-                    div()
-                        .class("forklift-actions")
-                        .children(buttons)
-                        .into_view()
-                };
+                let button_row =
+                    |buttons: Vec<View>| div().class("fa-actions").children(buttons).into_view();
                 match view.get() {
                     R::Plan(s) if s.files > 0 => button_row(vec![
                         button()

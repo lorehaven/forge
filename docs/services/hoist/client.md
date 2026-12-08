@@ -15,7 +15,7 @@ Tabs are the bottom bar (`Main`): **Catalog**, **Public** (only when `Setup.publ
 
 | Screen | Content |
 |---|---|
-| Sign-in (`Point Hoist at your server`) | Fields `Server URL` (rule: starts with `https://`, message `The address starts with https://`), `Username` (`Enter your user name`), `Password` (`Enter your password`, show/hide button), button `Log in`. |
+| Sign-in (`Sign in to Hoist`; the shared [forge-signin](../../libs/forge-signin/index.md) form) | Fields `Server URL` (rule: starts with `https://`, message `The address starts with https://`), `Username` (`Enter your user name`), `Password` (`Enter your password`, show/hide button), button `Sign in`. |
 | Catalog | App bar `Catalog` with buttons Updates, Refresh, Sign out. Search field (`Search apps`). Rows from `build_entries`: title, package, status text, and a button `Install`, `Update` or `Open` (by `InstallState`); the row opens the detail screen. Under the registry's rows a list `Installed apps` shows the device's other apps (Android). A button `Update all` when updates exist (this app is updated last). |
 | Updates | The list of programs with an update, opened by the Updates button; `Everything is up to date` when none. |
 | Detail | Facts: Version, Size (`format_bytes`, e.g. `39.8 MiB`), Format, Published by, SHA-256 (spaced), Installed, Android (`from API <min>`), Permissions list; the action button. |

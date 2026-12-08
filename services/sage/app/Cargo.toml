@@ -19,6 +19,7 @@ crate-type = ["rlib"]
 
 [dependencies]
 forge-shell = { workspace = true }
+forge-signin = { workspace = true }
 quench-html = { workspace = true }
 quench-ui = { workspace = true }
 sage-core = { workspace = true }

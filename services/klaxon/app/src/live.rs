@@ -291,7 +291,7 @@ pub fn klaxon(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Klaxon {
                     div()
                         .attr("id", "message")
                         .attr("role", "status")
-                        .class("klaxon-toast")
+                        .class("fa-toast")
                         .text_fn(move || text.get())
                         .into_view()
                 },

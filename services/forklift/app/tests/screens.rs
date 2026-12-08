@@ -120,11 +120,7 @@ fn nav(r: &TestRenderer) -> Vec<NodeId> {
 fn without_a_session_the_form_checks_then_hands_the_password_over_once_and_the_name_without_stray_spaces()
  {
     let (r, asked, _deliver, _m) = live(false);
-    assert!(
-        r.text().contains("Log in") && r.text().contains("Set up Forklift"),
-        "{}",
-        r.text()
-    );
+    assert!(r.text().contains("Sign in to Forklift"), "{}", r.text());
     r.fire(find(&r, "form", ("id", "login-form")), &Event::Submit);
     assert!(asked.borrow().is_empty(), "an empty form is not sent");
     let inputs: Vec<_> = r

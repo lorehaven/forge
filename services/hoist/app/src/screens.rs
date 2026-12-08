@@ -87,23 +87,23 @@ fn row(entry: &Entry, act: &Act) -> View {
     let (act_main, act_button) = (Rc::clone(act), Rc::clone(act));
     let (program, action) = (entry.latest.program.clone(), action_for(entry));
     let title = entry.latest.title().to_string();
-    li().class("hoist-row")
+    li().class("fa-row")
         .child(
             button()
                 .attr("type", "button")
-                .class("hoist-row-main")
+                .class("fa-row-main")
                 .attr("aria-label", format!("Details {title}"))
-                .child(crate::icons::download("hoist-row-icon"))
+                .child(crate::icons::download("fa-row-icon"))
                 .child(
                     div()
-                        .class("hoist-row-text")
-                        .child(span().class("hoist-row-title").text(title.clone()))
+                        .class("fa-row-text")
+                        .child(span().class("fa-row-title").text(title.clone()))
                         .child(
                             span()
                                 .class("hoist-row-package")
                                 .text(entry.latest.program.clone()),
                         )
-                        .child(span().class("hoist-row-meta").text(meta(entry))),
+                        .child(span().class("fa-row-meta").text(meta(entry))),
                 )
                 .on_click(move || act_main(Action::Details(program.clone()))),
         )
@@ -151,23 +151,25 @@ fn device_row(app: &DeviceApp, act: &Act) -> View {
     } else {
         app.label.clone()
     };
-    li().class("hoist-row")
+    li().class("fa-row")
         .child(
             div()
-                .class("hoist-row-main")
-                .child(crate::icons::apps("hoist-row-icon"))
+                .class("fa-row-main")
+                .child(crate::icons::apps("fa-row-icon"))
                 .child(
                     div()
-                        .class("hoist-row-text")
-                        .child(span().class("hoist-row-title").text(label.clone()))
+                        .class("fa-row-text")
+                        .child(span().class("fa-row-title").text(label.clone()))
                         .child(span().class("hoist-row-package").text(app.program.clone()))
-                        .child(span().class("hoist-row-meta").text(
-                            if app.version_name.is_empty() {
-                                String::new()
-                            } else {
-                                format!("v{}", app.version_name)
-                            },
-                        )),
+                        .child(
+                            span()
+                                .class("fa-row-meta")
+                                .text(if app.version_name.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!("v{}", app.version_name)
+                                }),
+                        ),
                 ),
         )
         .child(
@@ -208,22 +210,22 @@ pub fn catalog(
         .class("hoist-screen")
         .child(
             div()
-                .class("hoist-searchbar")
-                .child(crate::icons::search("hoist-search-icon"))
+                .class("fa-search")
+                .child(crate::icons::search("fa-search-icon"))
                 .child(
                     input()
                         .attr("type", "text")
                         .attr("id", "search")
                         .attr("placeholder", "Search apps")
                         .attr("aria-label", "Search apps")
-                        .class("hoist-search")
+                        .class("fa-search-input")
                         .on_input(move |v| typed.set(v.to_string())),
                 ),
         )
         .child(
             div()
                 .class("hoist-scroll")
-                .child(ul().class("hoist-list").child(View::keyed(
+                .child(ul().class("fa-list").child(View::keyed(
                     move || {
                         shown
                             .get()
@@ -255,7 +257,7 @@ pub fn catalog(
                         div()
                             .attr("id", "device-apps")
                             .child(h3().text("Installed apps"))
-                            .child(ul().class("hoist-list").child(View::keyed(
+                            .child(ul().class("fa-list").child(View::keyed(
                                 move || others(&rest.get(), &entries.get(), &query.get()),
                                 |d: &DeviceApp| format!("{}@{}", d.program, d.version_name),
                                 move |app: DeviceApp| device_row(&app, &act),
@@ -286,13 +288,13 @@ pub fn updates(entries: &Signal<Vec<Entry>>, act: &Act) -> View {
                 button()
                     .attr("id", "update-all")
                     .attr("type", "button")
-                    .class("hoist-primary")
+                    .class("fa-primary")
                     .text("Update all")
                     .on_click(move || act(Action::UpdateAll))
                     .into_view()
             },
         ))
-        .child(p().attr("id", "updates-note").class("hoist-note").text_fn({
+        .child(p().attr("id", "updates-note").class("fa-note").text_fn({
             let entries = entries.clone();
             move || {
                 let n = entries
@@ -307,7 +309,7 @@ pub fn updates(entries: &Signal<Vec<Entry>>, act: &Act) -> View {
                 }
             }
         }))
-        .child(ul().class("hoist-list").child(View::keyed(
+        .child(ul().class("fa-list").child(View::keyed(
             move || {
                 due.get()
                     .into_iter()
@@ -336,9 +338,9 @@ pub fn detail(entry: &Entry, act: &Act) -> View {
     let latest = &entry.latest;
     let row = |name: &str, value: String| {
         div()
-            .class("hoist-fact")
-            .child(span().class("hoist-fact-name").text(name.to_string()))
-            .child(span().class("hoist-fact-value").text(value))
+            .class("fa-fact")
+            .child(span().class("fa-fact-name").text(name.to_string()))
+            .child(span().class("fa-fact-value").text(value))
     };
     let action = action_for(entry);
     let act = Rc::clone(act);
@@ -385,11 +387,11 @@ pub fn detail(entry: &Entry, act: &Act) -> View {
     }
     if !latest.permissions.is_empty() {
         page = page.child(h3().text("Permissions")).child(
-            div().class("hoist-chips").children(
+            div().class("fa-chips").children(
                 latest
                     .permissions
                     .iter()
-                    .map(|p| span().class("hoist-chip").text(p.clone()).into_view()),
+                    .map(|p| span().class("fa-chip").text(p.clone()).into_view()),
             ),
         );
     }
@@ -398,13 +400,13 @@ pub fn detail(entry: &Entry, act: &Act) -> View {
         button()
             .attr("type", "button")
             .attr("id", "detail-action")
-            .class("hoist-primary")
+            .class("fa-primary")
             .text(button_label(entry.state()))
             .on_click(move || act(action.clone())),
     )
     .child(
         p().attr("id", "detail-status")
-            .class("hoist-note")
+            .class("fa-note")
             .text(status(entry)),
     )
     .into_view()
@@ -436,14 +438,14 @@ impl Settings {
 fn setting(id: &str, title: &str, note: &str, control: Option<Element>) -> Element {
     div()
         .attr("id", id)
-        .class("hoist-setting")
+        .class("fa-setting")
         .child(
             div()
-                .class("hoist-setting-text")
-                .child(span().class("hoist-setting-title").text(title.to_string()))
+                .class("fa-setting-text")
+                .child(span().class("fa-setting-title").text(title.to_string()))
                 .child(
                     (!note.is_empty())
-                        .then(|| span().class("hoist-setting-note").text(note.to_string())),
+                        .then(|| span().class("fa-setting-note").text(note.to_string())),
                 ),
         )
         .child(control)
@@ -467,12 +469,12 @@ pub fn settings(
         .class("hoist-screen hoist-scrolls")
         .child(
             div()
-                .class("hoist-setting hoist-setting-column")
-                .child(span().class("hoist-setting-title").text("Server"))
+                .class("fa-setting hoist-setting-column")
+                .child(span().class("fa-setting-title").text("Server"))
                 .child(
                     span()
                         .attr("id", "server")
-                        .class("hoist-setting-note")
+                        .class("fa-setting-note")
                         .text_fn(move || shown.value()),
                 ),
         )
@@ -487,13 +489,13 @@ pub fn settings(
             button()
                 .attr("type", "button")
                 .attr("id", "check-now")
-                .class("hoist-setting hoist-setting-button")
+                .class("fa-setting fa-setting-button")
                 .on_click(check_now)
                 .child(
                     div()
-                        .class("hoist-setting-text")
-                        .child(span().class("hoist-setting-title").text("Check now"))
-                        .child(span().class("hoist-setting-note").text("Run the update check once, right now")),
+                        .class("fa-setting-text")
+                        .child(span().class("fa-setting-title").text("Check now"))
+                        .child(span().class("fa-setting-note").text("Run the update check once, right now")),
                 )
                 .child(crate::icons::refresh("hoist-setting-icon")),
         )
@@ -502,13 +504,13 @@ pub fn settings(
             button()
                 .attr("type", "button")
                 .attr("id", "logout")
-                .class("hoist-setting hoist-setting-button")
+                .class("fa-setting fa-setting-button")
                 .on_click(sign_out)
                 .child(
                     div()
-                        .class("hoist-setting-text")
-                        .child(span().class("hoist-setting-title").text("Sign out"))
-                        .child(span().class("hoist-setting-note").text("Forget this session on this device")),
+                        .class("fa-setting-text")
+                        .child(span().class("fa-setting-title").text("Sign out"))
+                        .child(span().class("fa-setting-note").text("Forget this session on this device")),
                 )
                 .child(crate::icons::sign_out("hoist-setting-icon")),
         )

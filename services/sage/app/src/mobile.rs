@@ -6,8 +6,7 @@
 
 use std::rc::Rc;
 
-use quench_ui::form::{Field, Form, rules};
-use quench_ui::kit::{icon_button, text_field};
+use quench_ui::kit::icon_button;
 use quench_ui::prelude::*;
 use quench_ui::router::Router;
 
@@ -23,55 +22,26 @@ pub struct Mobile {
     pub signed_in: bool,
 }
 
-/// The sign-in form: the server, a user name and a password; the password goes to the host once and is not kept.
+/// The sign-in form: the one every forge app shows. The password goes to the host once and is not kept.
 pub(crate) fn sign_in(env: &Env, state: &State, mobile: &Mobile) -> View {
-    let server = Field::new("server", &mobile.server).rule(rules::check(
-        |v| v.starts_with("https://") || v.starts_with("http://"),
-        "The address starts with https://",
-    ));
-    let user = Field::new("username", "").rule(rules::required("Enter your user name"));
-    let password = Field::new("password", "").rule(rules::required("Enter your password"));
-    let form = Form::new().field(&server).field(&user).field(&password);
-    let (server_in, user_in, password_in) = (server.clone(), user.clone(), password.clone());
-    let (busy, shown_busy, error) = (
-        state.signing.clone(),
+    let (ask, origin) = (Rc::clone(&env.ask), state.origin.clone());
+    forge_signin::form(
+        forge_signin::SignIn {
+            app: "Sage",
+            server: &mobile.server,
+            ask_server: true,
+        },
         state.signing.clone(),
         state.sign_in_error.clone(),
-    );
-    let (ask, origin) = (Rc::clone(&env.ask), state.origin.clone());
-    div()
-        .attr("id", "login")
-        .class("sgm-login")
-        .child(h2().text("Sign in to Sage"))
-        .child(
-            form.element(move |_| {
-                busy.set(true);
-                origin.set(server_in.value().trim().trim_end_matches('/').to_string());
-                ask(Request::SignIn {
-                    server: server_in.value().trim().trim_end_matches('/').to_string(),
-                    username: user_in.value().trim().to_string(),
-                    password: password_in.value(),
-                });
-            })
-            .attr("id", "login-form")
-            .child(text_field("Server URL", &server, "url", None))
-            .child(text_field("Username", &user, "text", None))
-            .child(text_field("Password", &password, "password", None))
-            .child(
-                p().attr("id", "login-error")
-                    .class("sgm-error")
-                    .text_fn(move || error.get()),
-            )
-            .child(form.error_view())
-            .child(
-                button()
-                    .attr("type", "submit")
-                    .attr("id", "sign-in")
-                    .attr_fn("aria-busy", move || shown_busy.get().to_string())
-                    .text("Sign in"),
-            ),
-        )
-        .into_view()
+        Rc::new(move |c: forge_signin::Credentials| {
+            origin.set(c.server.clone());
+            ask(Request::SignIn {
+                server: c.server,
+                username: c.username,
+                password: c.password,
+            });
+        }),
+    )
 }
 
 /// A title that fits the bar on one line: the native renderer cannot cut it with an ellipsis itself.

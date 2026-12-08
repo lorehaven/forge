@@ -8,7 +8,10 @@ pub mod pool;
 pub mod signin;
 
 /// The style of what the app adds to the player's screens (the sign-in).
-pub const STYLE: &str = include_str!("style.css");
+pub const STYLE: &str = concat!(
+    include_str!("style.css"),
+    include_str!("../../../../libs/forge-signin/src/signin.css")
+);
 
 /// Gives the renderer every stylesheet of the app: the kit's (light and dark by the system's scheme), the player's, the app's.
 pub fn add_styles(renderer: &quench_ui_native::NativeRenderer) {

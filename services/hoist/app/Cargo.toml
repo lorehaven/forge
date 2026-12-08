@@ -16,6 +16,7 @@ path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+forge-signin = { workspace = true }
 hoist-core = { workspace = true }
 quench-ui = { workspace = true }
 quench-ui-web = { workspace = true }

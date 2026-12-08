@@ -589,7 +589,7 @@ fn the_style_keeps_to_what_a_phone_paints_quickly() {
     let rules = rules();
     assert!(rules.len() > 50, "the rules were read: {}", rules.len());
     for (selector, body) in &rules {
-        if body.contains("box-shadow") {
+        if body.contains("box-shadow") && !body.contains("box-shadow:none") {
             assert!(
                 selector == ".q-fab" || selector == ".q-dialog",
                 "{selector} has a box-shadow: that is drawn on every frame; keep to a border"

@@ -80,7 +80,7 @@ pub fn date_picker(
                     button()
                         .attr("type", "button")
                         .attr("id", "date-ok")
-                        .class("dbk-primary-small")
+                        .class("fa-primary-small")
                         .text("OK")
                         .on_click(move || on_pick(ok.get_untracked())),
                 ),
@@ -221,7 +221,7 @@ pub fn time_picker(
                     button()
                         .attr("type", "button")
                         .attr("id", "time-ok")
-                        .class("dbk-primary-small")
+                        .class("fa-primary-small")
                         .text("OK")
                         .on_click(move || on_pick(ok.get_untracked())),
                 ),

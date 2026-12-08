@@ -112,11 +112,11 @@ fn the_sign_in_hands_over_what_was_typed_and_not_twice_while_it_works() {
     let (view, tried) = view;
     let r = Rc::new(TestRenderer::new());
     let _m = mount(&r, &r.root(), view);
-    assert_eq!(r.text_of(find(&r, "signin-error")), "wrong");
-    r.fire(find(&r, "signin-user"), &Event::Input(" ann ".into()));
-    r.fire(find(&r, "signin-password"), &Event::Input("secret".into()));
-    r.fire(find(&r, "signin-go"), &Event::Click);
-    r.fire(find(&r, "signin-go"), &Event::Click);
+    assert_eq!(r.text_of(find(&r, "login-error")), "wrong");
+    r.fire(find(&r, "username"), &Event::Input(" ann ".into()));
+    r.fire(find(&r, "password"), &Event::Input("secret".into()));
+    r.fire(find(&r, "login-form"), &Event::Submit);
+    r.fire(find(&r, "login-form"), &Event::Submit);
     assert_eq!(
         *tried.borrow(),
         [(
@@ -276,10 +276,10 @@ fn nobody_signed_in_sees_the_sign_in_and_signing_in_shows_the_player_which_asks_
         }
         panic!("no #{id}")
     };
-    assert!(renderer.set_field_value(find_node("signin-server").index(), &base));
-    assert!(renderer.set_field_value(find_node("signin-user").index(), "ann"));
-    assert!(renderer.set_field_value(find_node("signin-password").index(), "secret"));
-    tap(&renderer, find_node("signin-go"));
+    assert!(renderer.set_field_value(find_node("server").index(), &base));
+    assert!(renderer.set_field_value(find_node("username").index(), "ann"));
+    assert!(renderer.set_field_value(find_node("password").index(), "secret"));
+    tap(&renderer, find_node("sign-in"));
     spin(&renderer, || has(&renderer, "player"));
     assert!(!has(&renderer, "signin"));
     // The player asked for the library, with the token.

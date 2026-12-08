@@ -70,7 +70,7 @@ pub fn offline(offline: &Signal<bool>) -> View {
             div()
                 .attr("id", "offline")
                 .attr("role", "status")
-                .attr("class", "dbk-offline")
+                .attr("class", "fa-offline")
                 .text("The server is not reachable. Changes are kept and sent when it is back.")
                 .into_view()
         },

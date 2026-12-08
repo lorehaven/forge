@@ -1,0 +1,18 @@
+/* Hoist's own rules, in the tokens of forge-appstyle (libs/forge-appstyle): what is not common to the apps. */
+#hoist{display:flex;flex-direction:column;height:100vh}
+.hoist-screen{flex:1;min-height:0;display:flex;flex-direction:column}
+.hoist-scrolls,.hoist-scroll{overflow-y:auto}
+.hoist-scroll{flex:1;min-height:0}
+.hoist-section{margin-bottom:.5rem}
+.hoist-section-head{display:flex;align-items:center;justify-content:space-between}
+.hoist-description{margin:1rem 0;color:var(--fa-text-3);white-space:pre-wrap}
+.hoist-hidden{display:none}
+.hoist-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 var(--q-space-4)}
+.hoist-toolbar{display:flex;gap:.5rem;align-items:center;padding:.5rem 0}
+.hoist-package{margin:0 0 1rem;color:var(--fa-text-3)}
+.hoist-row-package{color:var(--fa-text-3);font-size:.8125rem}
+.hoist-setting-column{flex-direction:column;align-items:stretch;gap:.25rem}
+.hoist-setting-icon{width:24px;height:24px}
+.hoist-setting-error{margin:0;color:var(--fa-error-text)}
+.hoist-server{min-height:44px;padding:.625rem .875rem;color:var(--fa-text);font-size:1rem;background:var(--fa-surface);border:1px solid var(--fa-strong);border-radius:8px}
+.hoist-rule{border-top:1px solid var(--fa-border)}

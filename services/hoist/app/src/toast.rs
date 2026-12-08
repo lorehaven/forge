@@ -46,9 +46,9 @@ pub fn toast(message: &Signal<String>) -> View {
                 .attr("role", "status")
                 .attr_fn("class", move || {
                     if is_problem(&class.get()) {
-                        "hoist-toast hoist-toast-problem".to_string()
+                        "fa-toast fa-toast-problem".to_string()
                     } else {
-                        "hoist-toast".to_string()
+                        "fa-toast".to_string()
                     }
                 })
                 .text_fn(move || text.get())

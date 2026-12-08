@@ -33,6 +33,7 @@ name = "shots"
 path = "examples/shots.rs"
 
 [dependencies]
+forge-signin = { workspace = true }
 songbook-core = { workspace = true }
 songbook-native = { workspace = true }
 songbook-player = { workspace = true }

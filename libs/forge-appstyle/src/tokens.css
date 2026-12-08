@@ -1,0 +1,27 @@
+/* forge-appstyle: the one look of forge's phone apps (Daybook, Forklift, Hoist, Klaxon, Songbook, Sage's sign-in).
+
+   It is forge's design (libs/forge-shell: tokens.css and components.css) for the native renderer and the browser alike.
+   Every colour is a forge token with the dark palette as its fallback: in the browser the page's own `--fui-*`, in the
+   native renderer the fallbacks (dark, and the light ones under `prefers-color-scheme: light`). The `--fa-*` names are
+   the short forms of those. An app adds only what is its own, in these tokens: no colour is written twice. */
+:root{
+  --fa-bg:var(--fui-bg,#0d0e10);--fa-surface:var(--fui-surface,#141517);--fa-surface-2:var(--fui-surface-2,#1b1c1f);--fa-hover:var(--fui-surface-hover,#212326);
+  --fa-border:var(--fui-border,#232528);--fa-strong:var(--fui-border-strong,#36383d);
+  --fa-text:var(--fui-text,#f4f4f5);--fa-text-2:var(--fui-text-secondary,#cecfd2);--fa-text-3:var(--fui-text-tertiary,#94969c);--fa-off:var(--fui-text-disabled,#61646c);
+  --fa-brand:var(--fui-brand-solid,#079455);--fa-brand-hover:var(--fui-brand-solid-hover,#17b26a);--fa-brand-400:var(--fui-brand-400,#47cd89);--fa-brand-500:var(--fui-brand-500,#17b26a);
+  --fa-brand-soft:var(--fui-brand-soft-bg,rgba(23,178,106,.16));--fa-brand-text:var(--fui-brand-soft-text,#75e0a7);--fa-focus:var(--fui-focus,rgba(23,178,106,.35));
+  --fa-error:var(--fui-error-600,#d92d20);--fa-error-soft:var(--fui-error-soft-bg,rgba(240,68,56,.14));--fa-error-text:var(--fui-error-soft-text,#fda29b);--fa-error-line:var(--fui-error-soft-border,rgba(240,68,56,.35));
+  --fa-gray-soft:var(--fui-gray-soft-bg,rgba(255,255,255,.06));--fa-gray-line:var(--fui-gray-soft-border,rgba(255,255,255,.12));
+  --fa-scrim:var(--fui-scrim,rgba(3,4,5,.72));--fa-shadow:var(--fui-shadow-xl,0 20px 24px -4px rgba(0,0,0,.55));--fa-shadow-md:var(--fui-shadow-md,0 4px 8px -2px rgba(0,0,0,.5));
+}
+@media (prefers-color-scheme:light){:root{
+  --fa-bg:var(--fui-bg,#f9fafb);--fa-surface:var(--fui-surface,#ffffff);--fa-surface-2:var(--fui-surface-2,#f9fafb);--fa-hover:var(--fui-surface-hover,#f2f4f7);
+  --fa-border:var(--fui-border,#eaecf0);--fa-strong:var(--fui-border-strong,#d0d5dd);
+  --fa-text:var(--fui-text,#101828);--fa-text-2:var(--fui-text-secondary,#344054);--fa-text-3:var(--fui-text-tertiary,#667085);--fa-off:var(--fui-text-disabled,#98a2b3);
+  --fa-brand-text:var(--fui-brand-soft-text,#067647);--fa-brand-soft:var(--fui-brand-soft-bg,#ecfdf3);--fa-focus:var(--fui-focus,rgba(23,178,106,.28));
+  --fa-error-soft:var(--fui-error-soft-bg,#fef3f2);--fa-error-text:var(--fui-error-soft-text,#b42318);--fa-error-line:var(--fui-error-soft-border,#fecdca);
+  --fa-gray-soft:var(--fui-gray-soft-bg,#f9fafb);--fa-gray-line:var(--fui-gray-soft-border,#eaecf0);
+  --fa-scrim:var(--fui-scrim,rgba(12,17,29,.55));--fa-shadow:var(--fui-shadow-xl,0 20px 24px -4px rgba(16,24,40,.08));--fa-shadow-md:var(--fui-shadow-md,0 4px 8px -2px rgba(16,24,40,.1));
+}}
+
+

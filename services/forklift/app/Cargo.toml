@@ -15,6 +15,7 @@ path = "src/lib.rs"
 crate-type = ["rlib"]
 
 [dependencies]
+forge-signin = { workspace = true }
 forklift-core = { workspace = true }
 quench-ui = { workspace = true }
 [[test]]

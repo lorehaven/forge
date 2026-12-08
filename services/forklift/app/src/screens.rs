@@ -77,7 +77,7 @@ pub fn dashboard(shot: &Signal<Snapshot>, offset_minutes: i32, back_up: Rc<dyn F
             button()
                 .attr("type", "button")
                 .attr("id", "back-up-now")
-                .class("forklift-primary")
+                .class("fa-primary")
                 .text_fn(move || {
                     if button_state.get().working {
                         "Working\u{2026}"
@@ -90,20 +90,20 @@ pub fn dashboard(shot: &Signal<Snapshot>, offset_minutes: i32, back_up: Rc<dyn F
         )
         .child(View::dynamic(move || {
             let list = rows.get().rows;
-            ul().class("forklift-list")
+            ul().class("fa-list")
                 .children(list.into_iter().map(|r| {
                     let t = r.totals;
                     li().attr("id", format!("row-{}", r.key.replace(':', "-")))
-                        .class("forklift-row")
+                        .class("fa-row")
                         .child(
                             div()
-                                .class("forklift-row-main")
-                                .child(crate::icons::backup("forklift-row-icon"))
+                                .class("fa-row-main")
+                                .child(crate::icons::backup("fa-row-icon"))
                                 .child(
                                     div()
-                                        .class("forklift-row-text")
-                                        .child(span().class("forklift-row-title").text(r.label))
-                                        .child(span().class("forklift-row-meta").text(format!(
+                                        .class("fa-row-text")
+                                        .child(span().class("fa-row-title").text(r.label))
+                                        .child(span().class("fa-row-meta").text(format!(
                                             "{} backed up \u{b7} {} waiting{}",
                                             t.done,
                                             t.pending + t.uploading,
@@ -119,7 +119,7 @@ pub fn dashboard(shot: &Signal<Snapshot>, offset_minutes: i32, back_up: Rc<dyn F
                 }))
                 .into_view()
         }))
-        .child(p().class("forklift-note").text_fn({
+        .child(p().class("fa-note").text_fn({
             let f = shot.clone();
             move || {
                 let n = f.get().totals.too_large;
@@ -182,18 +182,14 @@ impl std::fmt::Debug for Controls {
 fn setting(id: &str, title: &str, note: &str, control: Option<Element>) -> Element {
     div()
         .attr("id", id)
-        .class("forklift-setting")
+        .class("fa-setting")
         .child(
             div()
-                .class("forklift-setting-text")
-                .child(
-                    span()
-                        .class("forklift-setting-title")
-                        .text(title.to_string()),
-                )
+                .class("fa-setting-text")
+                .child(span().class("fa-setting-title").text(title.to_string()))
                 .child(
                     (!note.is_empty())
-                        .then(|| span().class("forklift-setting-note").text(note.to_string())),
+                        .then(|| span().class("fa-setting-note").text(note.to_string())),
                 ),
         )
         .child(control)
@@ -255,12 +251,12 @@ pub fn settings(about: &About, c: &Controls, actions: Actions) -> View {
         .class("forklift-screen forklift-scrolls")
         .child(
             div()
-                .class("forklift-setting forklift-setting-column")
-                .child(span().class("forklift-setting-title").text("Server"))
+                .class("fa-setting forklift-setting-column")
+                .child(span().class("fa-setting-title").text("Server"))
                 .child(
                     span()
                         .attr("id", "server")
-                        .class("forklift-setting-note")
+                        .class("fa-setting-note")
                         .text(server.to_string()),
                 ),
         )
@@ -268,20 +264,20 @@ pub fn settings(about: &About, c: &Controls, actions: Actions) -> View {
             button()
                 .attr("type", "button")
                 .attr("id", "storage")
-                .class("forklift-setting forklift-setting-button")
+                .class("fa-setting fa-setting-button")
                 .on_click(move || change_storage())
                 .child(
                     div()
-                        .class("forklift-setting-text")
-                        .child(span().class("forklift-setting-title").text("Storage"))
+                        .class("fa-setting-text")
+                        .child(span().class("fa-setting-title").text("Storage"))
                         .child(
                             span()
                                 .attr("id", "storage-name")
-                                .class("forklift-setting-note")
+                                .class("fa-setting-note")
                                 .text(storage.to_string()),
                         ),
                 )
-                .child(span().class("forklift-link").text("Change")),
+                .child(span().class("fa-link").text("Change")),
         )
         .child(div().class("forklift-rule"))
         .child(toggle(
@@ -318,7 +314,7 @@ pub fn settings(about: &About, c: &Controls, actions: Actions) -> View {
                     button()
                         .attr("type", "button")
                         .attr("id", "add-folder")
-                        .class("forklift-link")
+                        .class("fa-link")
                         .text("Add")
                         .on_click(move || add_folder()),
                 ),
@@ -326,14 +322,11 @@ pub fn settings(about: &About, c: &Controls, actions: Actions) -> View {
         .child(View::dynamic(move || {
             let list = folders.get();
             if list.is_empty() {
-                return p()
-                    .class("forklift-note")
-                    .text("No folders yet")
-                    .into_view();
+                return p().class("fa-note").text("No folders yet").into_view();
             }
             let remove = Rc::clone(&remove_folder);
             let wifi = wifi.clone();
-            ul().class("forklift-list")
+            ul().class("fa-list")
                 .children(list.into_iter().map(move |f| {
                     let (slug, remove) = (f.slug.clone(), Rc::clone(&remove));
                     let (toggle_slug, toggle) = (f.slug.clone(), wifi.clone());
@@ -343,18 +336,18 @@ pub fn settings(about: &About, c: &Controls, actions: Actions) -> View {
                         "Any network"
                     };
                     li().attr("id", format!("folder-{}", f.slug))
-                        .class("forklift-row")
+                        .class("fa-row")
                         .child(
                             div()
-                                .class("forklift-row-main")
-                                .child(crate::icons::folder("forklift-row-icon"))
-                                .child(span().class("forklift-row-title").text(f.name)),
+                                .class("fa-row-main")
+                                .child(crate::icons::folder("fa-row-icon"))
+                                .child(span().class("fa-row-title").text(f.name)),
                         )
                         .child(
                             button()
                                 .attr("type", "button")
                                 .attr("id", format!("wifi-{}", f.slug))
-                                .class("forklift-link")
+                                .class("fa-link")
                                 .text(network)
                                 .on_click(move || {
                                     let mut list = toggle.get();
@@ -382,19 +375,15 @@ pub fn settings(about: &About, c: &Controls, actions: Actions) -> View {
             button()
                 .attr("type", "button")
                 .attr("id", "restore")
-                .class("forklift-setting forklift-setting-button")
+                .class("fa-setting fa-setting-button")
                 .on_click(move || restore())
                 .child(
                     div()
-                        .class("forklift-setting-text")
+                        .class("fa-setting-text")
+                        .child(span().class("fa-setting-title").text("Restore from backup"))
                         .child(
                             span()
-                                .class("forklift-setting-title")
-                                .text("Restore from backup"),
-                        )
-                        .child(
-                            span()
-                                .class("forklift-setting-note")
+                                .class("fa-setting-note")
                                 .text("Bring back what this device lacks"),
                         ),
                 )
@@ -405,15 +394,15 @@ pub fn settings(about: &About, c: &Controls, actions: Actions) -> View {
             button()
                 .attr("type", "button")
                 .attr("id", "logout")
-                .class("forklift-setting forklift-setting-button")
+                .class("fa-setting fa-setting-button")
                 .on_click(move || sign_out())
                 .child(
                     div()
-                        .class("forklift-setting-text")
-                        .child(span().class("forklift-setting-title").text("Sign out"))
+                        .class("fa-setting-text")
+                        .child(span().class("fa-setting-title").text("Sign out"))
                         .child(
                             span()
-                                .class("forklift-setting-note")
+                                .class("fa-setting-note")
                                 .text("Forget this session on this device"),
                         ),
                 )
@@ -539,21 +528,17 @@ pub fn storage_screen(
             .child(h2().text("Where should this device's backup go?"));
         match state.get() {
             Chooser::Hidden | Chooser::Loading => {
-                screen = screen.child(p().class("forklift-note").text("Asking the server\u{2026}"));
+                screen = screen.child(p().class("fa-note").text("Asking the server\u{2026}"));
             }
             Chooser::Failed(why) => {
                 let again = Rc::clone(&retry);
                 screen = screen
-                    .child(
-                        p().attr("id", "storage-problem")
-                            .class("forklift-note")
-                            .text(why),
-                    )
+                    .child(p().attr("id", "storage-problem").class("fa-note").text(why))
                     .child(
                         button()
                             .attr("type", "button")
                             .attr("id", "storage-retry")
-                            .class("forklift-link")
+                            .class("fa-link")
                             .text("Try again")
                             .on_click(move || again()),
                     );
@@ -562,7 +547,7 @@ pub fn storage_screen(
                 let again = Rc::clone(&retry);
                 screen = screen
                     .child(
-                        p().attr("id", "storage-problem").class("forklift-note").text(
+                        p().attr("id", "storage-problem").class("fa-note").text(
                             "This account has no storage it can use: ask whoever runs the server to add one, then try again.",
                         ),
                     )
@@ -570,7 +555,7 @@ pub fn storage_screen(
                         button()
                             .attr("type", "button")
                             .attr("id", "storage-retry")
-                            .class("forklift-link")
+                            .class("fa-link")
                             .text("Try again")
                             .on_click(move || again()),
                     );
@@ -597,27 +582,27 @@ pub fn storage_screen(
                         .filter(|m| !m.is_empty())
                         .collect::<Vec<_>>()
                         .join(" \u{b7} ");
-                    li().class("forklift-row")
+                    li().class("fa-row")
                         .child(
                             button()
                                 .attr("type", "button")
                                 .attr("id", format!("storage-{}", s.name))
-                                .class("forklift-row-main")
+                                .class("fa-row-main")
                                 .on_click(move || pick(name.clone()))
-                                .child(crate::icons::backup("forklift-row-icon"))
+                                .child(crate::icons::backup("fa-row-icon"))
                                 .child(
                                     div()
-                                        .class("forklift-row-text")
-                                        .child(span().class("forklift-row-title").text(s.name))
-                                        .child(span().class("forklift-row-meta").text(meta)),
+                                        .class("fa-row-text")
+                                        .child(span().class("fa-row-title").text(s.name))
+                                        .child(span().class("fa-row-meta").text(meta)),
                                 ),
                         )
                         .into_view()
                 });
-                screen = screen.child(ul().class("forklift-list").children(rows));
+                screen = screen.child(ul().class("fa-list").children(rows));
                 if confirmed {
                     screen = screen.child(
-                        p().class("forklift-note")
+                        p().class("fa-note")
                             .text("Choosing another one sends everything to it again; what is already stored stays where it is."),
                     );
                 }
@@ -629,7 +614,7 @@ pub fn storage_screen(
                 button()
                     .attr("type", "button")
                     .attr("id", "storage-cancel")
-                    .class("forklift-link")
+                    .class("fa-link")
                     .text("Cancel")
                     .on_click(move || close()),
             );

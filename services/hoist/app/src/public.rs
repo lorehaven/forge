@@ -300,17 +300,17 @@ fn row(app: &PublicApp, state: &PublicState) -> View {
         app.title().to_string(),
     );
     let (app_for_action, package) = (app.clone(), app.package_name.clone());
-    li().class("hoist-row")
+    li().class("fa-row")
         .child(
             button()
                 .attr("type", "button")
-                .class("hoist-row-main")
+                .class("fa-row-main")
                 .attr("aria-label", format!("Details {title}"))
-                .child(crate::icons::apps("hoist-row-icon"))
+                .child(crate::icons::apps("fa-row-icon"))
                 .child(
                     div()
-                        .class("hoist-row-text")
-                        .child(span().class("hoist-row-title").text(title.clone()))
+                        .class("fa-row-text")
+                        .child(span().class("fa-row-title").text(title.clone()))
                         .child(
                             span().class("hoist-row-package").text(
                                 app.summary
@@ -319,7 +319,7 @@ fn row(app: &PublicApp, state: &PublicState) -> View {
                                     .unwrap_or_else(|| app.package_name.clone()),
                             ),
                         )
-                        .child(span().class("hoist-row-meta").text(meta(app))),
+                        .child(span().class("fa-row-meta").text(meta(app))),
                 )
                 .on_click(move || open_state.open_app(app_for_open.clone())),
         )
@@ -342,7 +342,7 @@ fn row(app: &PublicApp, state: &PublicState) -> View {
 
 fn rows(apps: &[PublicApp], state: &PublicState) -> View {
     let state = state.clone();
-    ul().class("hoist-list")
+    ul().class("fa-list")
         .children(apps.iter().map(|a| row(a, &state)))
         .into_view()
 }
@@ -361,7 +361,7 @@ fn section(name: &str, apps: &[PublicApp], state: &PublicState) -> View {
                         .attr("type", "button")
                         .attr("id", id)
                         .attr("aria-label", format!("See all {name}"))
-                        .class("hoist-link")
+                        .class("fa-link")
                         .text("See all")
                         .on_click(move || go.open_category(&label)),
                 ),
@@ -374,9 +374,9 @@ fn section(name: &str, apps: &[PublicApp], state: &PublicState) -> View {
 fn detail(app: &PublicApp, state: &PublicState) -> View {
     let fact = |name: &str, value: String| {
         div()
-            .class("hoist-fact")
-            .child(span().class("hoist-fact-name").text(name.to_string()))
-            .child(span().class("hoist-fact-value").text(value))
+            .class("fa-fact")
+            .child(span().class("fa-fact-name").text(name.to_string()))
+            .child(span().class("fa-fact-value").text(value))
     };
     let have = (state.installed)(&app.package_name);
     let (install, open, shown) = (
@@ -417,7 +417,7 @@ fn detail(app: &PublicApp, state: &PublicState) -> View {
         button()
             .attr("type", "button")
             .attr("id", "public-action")
-            .class("hoist-primary")
+            .class("fa-primary")
             .text(if have { "Open" } else { "Install" })
             .on_click(move || {
                 if have {
@@ -428,7 +428,7 @@ fn detail(app: &PublicApp, state: &PublicState) -> View {
             }),
     )
     .child(
-        p().attr("id", "public-note").class("hoist-note").text(
+        p().attr("id", "public-note").class("fa-note").text(
             if app.is_verifiable() {
                 "The download is checked against the catalogue's checksum before it is installed."
             } else {
@@ -460,19 +460,19 @@ pub fn public_screen(state: &PublicState) -> View {
             div()
                 .attr_fn("class", move || {
                     if matches!(view.get(), PublicView::App(_)) {
-                        "hoist-searchbar hoist-hidden".to_string()
+                        "fa-search hoist-hidden".to_string()
                     } else {
-                        "hoist-searchbar".to_string()
+                        "fa-search".to_string()
                     }
                 })
-                .child(crate::icons::search("hoist-search-icon"))
+                .child(crate::icons::search("fa-search-icon"))
                 .child(
                     input()
                         .attr("type", "text")
                         .attr("id", "public-search")
                         .attr("placeholder", "Search all apps")
                         .attr("aria-label", "Search all apps")
-                        .class("hoist-search")
+                        .class("fa-search-input")
                         .on_input(move |v| {
                             typed.set(v.to_string());
                             if let Some(t) = schedule.timer.take() {
@@ -507,7 +507,7 @@ fn page(state: &PublicState) -> View {
     if !failure.is_empty() {
         let retry = state.clone();
         return div()
-            .child(p().attr("role", "alert").class("hoist-note").text(failure))
+            .child(p().attr("role", "alert").class("fa-note").text(failure))
             .child(
                 button()
                     .attr("type", "button")
@@ -556,7 +556,7 @@ fn page(state: &PublicState) -> View {
                 .attr("id", "public-list")
                 .child(state.unrated.get().then(|| {
                     p().attr("id", "public-unrated")
-                        .class("hoist-note")
+                        .class("fa-note")
                         .text(unrated_note(&apps))
                 }))
                 .child(rows(&apps, state))
@@ -564,7 +564,7 @@ fn page(state: &PublicState) -> View {
                     button()
                         .attr("type", "button")
                         .attr("id", "public-more")
-                        .class("hoist-primary")
+                        .class("fa-primary")
                         .text(if loading { "Loading..." } else { "Show more" })
                         .on_click(move || next.load_more())
                 }))
@@ -590,7 +590,7 @@ pub fn unrated_note(apps: &[PublicApp]) -> &'static str {
 /// What a page says while it waits, and when there is nothing to show.
 fn empty(state: &PublicState, nothing: &str) -> View {
     p().attr("id", "public-empty")
-        .class("hoist-note")
+        .class("fa-note")
         .text(if state.loading.get() {
             "Loading..."
         } else {

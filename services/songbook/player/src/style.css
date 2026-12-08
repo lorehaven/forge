@@ -1,8 +1,7 @@
-/* Songbook's player. Dark first, like the services it is compared to; a light page when the system asks for one. */
-:root{--pl-bg:#0b0b0c;--pl-panel:#151517;--pl-raise:#1f1f23;--pl-hover:#2a2a30;--pl-text:#f2f2f3;--pl-dim:#a2a2ab;--pl-line:#2c2c33;--pl-accent:#1ed760;--pl-accent-text:#06210f;--pl-danger:#ff6b6b;--pl-bar:84px;--pl-tabs:0px}
-@media (prefers-color-scheme:light){:root{--pl-bg:#f6f6f7;--pl-panel:#ffffff;--pl-raise:#ececef;--pl-hover:#e1e1e6;--pl-text:#141416;--pl-dim:#60606b;--pl-line:#d9d9df;--pl-accent:#12a84a;--pl-accent-text:#ffffff}}
+/* Songbook's player: its layout. The colours are forge's (libs/forge-appstyle), under the player's short names. */
+:root{--pl-bg:var(--fa-bg);--pl-panel:var(--fa-surface);--pl-raise:var(--fa-surface-2);--pl-hover:var(--fa-hover);--pl-text:var(--fa-text);--pl-dim:var(--fa-text-3);--pl-line:var(--fa-border);--pl-accent:var(--fa-brand);--pl-accent-text:#fff;--pl-danger:var(--fa-error-text);--pl-bar:84px;--pl-tabs:0px}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:var(--pl-bg);color:var(--pl-text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+html,body{margin:0;height:100%;background:var(--pl-bg);color:var(--pl-text);font:15px/1.4 var(--fui-font,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}
 a{color:inherit;text-decoration:none}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;padding:0}
@@ -29,7 +28,7 @@ h1{font-size:2rem;margin:.2em 0 .5em}h2{font-size:1.25rem;margin:1.4em 0 .6em}h3
 .pl-page{padding-top:12px}
 .pl-hint{color:var(--pl-dim)}
 .pl-sub{color:var(--pl-dim);margin:.2em 0 .8em}
-.pl-banner{margin:12px 0;padding:10px 14px;border-radius:8px;background:#4a2326;color:#ffd6d6}
+.pl-banner{margin:12px 0;padding:10px 14px;border-radius:8px;background:var(--fa-error-soft);color:var(--fa-error-text)}
 .pl-banner a{text-decoration:underline}
 
 .pl-hero{display:flex;gap:22px;align-items:flex-end;padding:24px 0 8px}

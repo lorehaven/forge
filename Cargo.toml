@@ -100,6 +100,8 @@ gatehouse-auth = { path = "libs/gatehouse-auth", registry = "ennor", version = "
 forge-ui = { path = "libs/forge-ui", version = "0.1.0" }
 forge-tui = { path = "libs/forge-tui", registry = "ennor", version = "0.1.0" }
 forge-shell = { path = "libs/forge-shell" }
+forge-appstyle = { path = "libs/forge-appstyle" }
+forge-signin = { path = "libs/forge-signin" }
 forge-appdir = { path = "libs/forge-appdir" }
 forge-web = { path = "libs/forge-web" }
 mail-html = { path = "libs/mail-html" }

@@ -13,4 +13,8 @@ pub use mobile::Mobile;
 pub const STYLE: &str = include_str!("style.css");
 
 /// The phone's frame (the bar, the list of chats, the sign-in) on top of the app's own.
-pub const MOBILE_STYLE: &str = include_str!("mobile.css");
+pub const MOBILE_STYLE: &str = concat!(
+    include_str!("../../../../libs/forge-appstyle/src/tokens.css"),
+    include_str!("mobile.css"),
+    include_str!("../../../../libs/forge-signin/src/signin.css")
+);

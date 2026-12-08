@@ -45,9 +45,9 @@ pub fn toast(message: &Signal<String>) -> View {
                 .attr("role", "status")
                 .attr_fn("class", move || {
                     if is_problem(&class.get()) {
-                        "forklift-toast forklift-toast-problem".to_string()
+                        "fa-toast fa-toast-problem".to_string()
                     } else {
-                        "forklift-toast".to_string()
+                        "fa-toast".to_string()
                     }
                 })
                 .text_fn(move || text.get())
@@ -67,7 +67,7 @@ pub fn offline(offline: &Signal<bool>) -> View {
             div()
                 .attr("id", "offline")
                 .attr("role", "status")
-                .attr("class", "forklift-offline")
+                .attr("class", "fa-offline")
                 .text("The server is not reachable. Waiting for the connection...")
                 .into_view()
         },

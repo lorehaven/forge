@@ -8,8 +8,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use hoist_core::{Artifact, Entry, Installed, build_entries};
-use quench_ui::form::{Field, Form, rules};
-use quench_ui::kit::{app_bar, dialog, icon_button, text_field};
+use quench_ui::kit::{app_bar, dialog, icon_button};
 use quench_ui::prelude::*;
 
 use crate::screens::{Act, Action, Settings, catalog, detail, settings, updates};
@@ -549,7 +548,7 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
             let bar_look = Rc::clone(&look);
             View::dynamic(move || {
                 if !signed.get() {
-                    return app_bar("Set up Hoist", None, Vec::new()).into_view();
+                    return View::Empty;
                 }
                 if public_tab && screen.get() == 1 {
                     let leading =
@@ -639,10 +638,10 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
                         .attr("id", "loader")
                         .attr("role", "progressbar")
                         .attr("aria-label", "Working")
-                        .class("hoist-loader")
-                        .child(span().class("hoist-dot"))
-                        .child(span().class("hoist-dot hoist-dot-2"))
-                        .child(span().class("hoist-dot hoist-dot-3"))
+                        .class("fa-loader")
+                        .child(span().class("fa-dot"))
+                        .child(span().class("fa-dot fa-dot-2"))
+                        .child(span().class("fa-dot fa-dot-3"))
                         .into_view()
                 },
             ))
@@ -656,7 +655,7 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
                     &confirm_out,
                     "Sign out?",
                     || {
-                        p().class("hoist-note")
+                        p().class("fa-note")
                             .text("You will have to sign in again on this device.")
                             .into_view()
                     },
@@ -672,7 +671,7 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
                             button()
                                 .attr("type", "button")
                                 .attr("id", "confirm-logout")
-                                .class("hoist-danger")
+                                .class("fa-danger")
                                 .text("Sign out")
                                 .on_click(move || {
                                     go.set(false);
@@ -726,79 +725,22 @@ fn schedule_check(
     });
 }
 
-/// A password field with an eye beside it: what is typed stays hidden until the eye is pressed (and hidden again by
-/// pressing it once more), so a mistyped password can be seen.
-fn password_field(text: &str, field: &Field) -> Element {
-    let shown = create_signal(false);
-    let (kind, flip, icon_when) = (shown.clone(), shown.clone(), shown);
-    let control = field
-        .input()
-        .class("q-textfield-input hoist-password-input")
-        .attr_fn("type", move || {
-            if kind.get() { "text" } else { "password" }.to_string()
-        });
-    let eye = button()
-        .attr("type", "button")
-        .attr("id", "show-password")
-        .attr("aria-label", "Show password")
-        .class("q-iconbtn hoist-eye")
-        .child(View::dynamic(move || {
-            if icon_when.get() {
-                crate::icons::eye_off("q-icon").into_view()
-            } else {
-                crate::icons::eye("q-icon").into_view()
-            }
-        }))
-        .on_click(move || flip.set(!flip.get()));
-    div()
-        .class("q-textfield")
-        .child(
-            label()
-                .attr("for", field.name())
-                .class("q-textfield-label")
-                .text(text),
-        )
-        .child(div().class("hoist-password").child(control).child(eye))
-        .child(field.error_view().class("q-textfield-error"))
-}
-
-/// The sign-in form: the server, a user name and a password; the password goes to the host once and is not kept.
+/// The sign-in form: the one every forge app shows. The password goes to the host once and is not kept.
 fn login_form(server: &str, requests: Rc<dyn Fn(Request)>, busy: Signal<bool>) -> View {
-    let server_field = Field::new("server", server).rule(rules::check(
-        |v| v.starts_with("https://") || v.starts_with("http://"),
-        "The address starts with https://",
-    ));
-    let user = Field::new("username", "").rule(rules::required("Enter your user name"));
-    let password = Field::new("password", "").rule(rules::required("Enter your password"));
-    let form = Form::new()
-        .field(&server_field)
-        .field(&user)
-        .field(&password);
-    let (s, u, p) = (server_field.clone(), user.clone(), password.clone());
-    div()
-        .attr("id", "login")
-        .class("hoist-screen hoist-scrolls")
-        .child(h2().text("Point Hoist at your server"))
-        .child(
-            form.element(move |_| {
-                busy.set(true);
-                requests(Request::Login {
-                    server: s.value(),
-                    username: u.value(),
-                    password: p.value(),
-                });
-            })
-            .attr("id", "login-form")
-            .child(text_field("Server URL", &server_field, "url", None))
-            .child(text_field("Username", &user, "text", None))
-            .child(password_field("Password", &password))
-            .child(form.error_view())
-            .child(
-                button()
-                    .attr("type", "submit")
-                    .attr("id", "sign-in")
-                    .text("Log in"),
-            ),
-        )
-        .into_view()
+    forge_signin::form(
+        forge_signin::SignIn {
+            app: "Hoist",
+            server,
+            ask_server: true,
+        },
+        busy,
+        create_signal(String::new()),
+        Rc::new(move |c: forge_signin::Credentials| {
+            requests(Request::Login {
+                server: c.server,
+                username: c.username,
+                password: c.password,
+            });
+        }),
+    )
 }

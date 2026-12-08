@@ -20,7 +20,11 @@ pub use engine::{Command, Event};
 pub use live::{Msg, Player, Request, Setup, player};
 
 /// The player's style.
-pub const STYLE: &str = include_str!("style.css");
+pub const STYLE: &str = concat!(
+    include_str!("../../../../libs/forge-appstyle/src/tokens.css"),
+    include_str!("../../../../libs/forge-appstyle/src/rules.css"),
+    include_str!("style.css")
+);
 
 /// The audio engine, served as a file of the page.
 pub const ENGINE: &str = include_str!("engine.js");
