@@ -969,10 +969,12 @@ fn choice_icon(
                             closing.set(0);
                         }
                     })
-                    .text(format!(
-                        "{}{label}",
-                        if id == chosen { "✓ " } else { "   " }
-                    ))
+                    .child(
+                        span()
+                            .class("sg-tick")
+                            .text(if id == chosen { "✓" } else { "" }),
+                    )
+                    .child(span().class("sg-pick-label").text(label.clone()))
                     .into_view()
             });
             div().class("fui-dropdown-menu").children(rows).into_view()
