@@ -1,7 +1,7 @@
 ---
 title: Folio
 parent: Services
-nav_order: 17
+nav_order: 18
 ---
 
 Folio turns documents into study material. A person adds sources (PDF, Word, PowerPoint, Markdown, text, HTML, a web address, a picture of text) to a *set*; the models Switchboard runs read them and make a summary, notes, flashcards, quizzes, a glossary and a mind map. Flashcards are scheduled with spaced repetition (SM-2), quizzes and timed exams over several sets report the weak topics, and a chat answers questions from the set's sources with the passages cited. A set can be shared as a read-only link, which others can copy into their own library. Each person has one library; every query is scoped to the account name in the token.
