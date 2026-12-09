@@ -69,6 +69,8 @@ client_secret_gauge = { env_file = "services/gauge/service/.env", key = "GATEHOU
 client_secret_songbook = { env_file = "services/songbook/service/.env", key = "GATEHOUSE_CLIENT_SECRET", default = "forge-local-dev-secret-songbook" }
 client_secret_mailroom = { env_file = "services/mailroom/service/.env", key = "GATEHOUSE_CLIENT_SECRET", default = "forge-local-dev-secret-mailroom" }
 client_secret_gatehouse_mailroom = { env_file = "services/gatehouse/service/.env", key = "CLIENT_SECRET_GATEHOUSE_MAILROOM", default = "forge-local-dev-secret-gatehouse-mailroom" }
+client_secret_folio = { env_file = "services/folio/service/.env", key = "GATEHOUSE_CLIENT_SECRET", default = "forge-local-dev-secret-folio" }
+client_secret_folio_switchboard = { env_file = "services/folio/service/.env", key = "CLIENT_SECRET_FOLIO_SWITCHBOARD", default = "forge-local-dev-secret-folio-switchboard" }
 client_secret_genevia = { env_file = "services/genevia/service/.env", key = "GATEHOUSE_CLIENT_SECRET", default = "forge-local-dev-secret-genevia" }
 client_secret_workbench = { env_file = "services/workbench/service/.env", key = "GATEHOUSE_CLIENT_SECRET", default = "forge-local-dev-secret-workbench" }
 client_secret_sage_switchboard = { env_file = "services/sage/service/.env", key = "CLIENT_SECRET_SAGE_SWITCHBOARD", default = "forge-local-dev-secret-sage-switchboard" }
@@ -308,6 +310,8 @@ CLIENT_SECRET_GANTRY = "${client_secret_gantry}"
 CLIENT_SECRET_GAUGE = "${client_secret_gauge}"
 CLIENT_SECRET_SONGBOOK = "${client_secret_songbook}"
 CLIENT_SECRET_GENEVIA = "${client_secret_genevia}"
+CLIENT_SECRET_FOLIO = "${client_secret_folio}"
+CLIENT_SECRET_FOLIO_SWITCHBOARD = "${client_secret_folio_switchboard}"
 CLIENT_SECRET_MAILROOM = "${client_secret_mailroom}"
 CLIENT_SECRET_GATEHOUSE_MAILROOM = "${client_secret_gatehouse_mailroom}"
 CLIENT_SECRET_GANTRY_WAREHOUSE = "${client_secret_gantry_warehouse}"
@@ -318,7 +322,7 @@ CLIENT_SECRET_SAGE_SWITCHBOARD = "${client_secret_sage_switchboard}"
 # so that one file is what adding a service means editing - see the catalog's
 # own comments. Every other service still reads SERVICE_AUDIENCES normally for
 # its own, single-service default.
-AUTH_REDIRECT_HOSTS = "https://localhost:6443,https://localhost:7443,https://localhost:8443,https://localhost:9443,https://localhost:10443,https://localhost:11443,https://localhost:13443,https://localhost:16443,https://localhost:17443"
+AUTH_REDIRECT_HOSTS = "https://localhost:6443,https://localhost:7443,https://localhost:8443,https://localhost:9443,https://localhost:10443,https://localhost:11443,https://localhost:13443,https://localhost:16443,https://localhost:17443,https://localhost:19443"
 SERVER_HTTP_REDIRECT_ADDR = "0.0.0.0:5080"
 CONVEYOR_UI_URL = "https://localhost:9443/conveyor/ui/home"
 SAGE_UI_URL = "https://localhost:8443/sage/ui/home"
@@ -329,6 +333,7 @@ GANTRY_UI_URL = "https://localhost:11443/gantry/ui/home"
 GAUGE_UI_URL = "https://localhost:13443/gauge/ui/home"
 SONGBOOK_UI_URL = "https://localhost:16443/songbook/ui/home"
 GENEVIA_UI_URL = "https://localhost:17443/genevia/ui/home"
+FOLIO_UI_URL = "https://localhost:19443/folio/ui/home"
 MAILROOM_UI_URL = "https://localhost:18443/mailroom/ui/home"
 LECTERN_UI_URL = "https://localhost:15443/lectern/ui/home"
 DAYBOOK_UI_URL = "https://localhost:12443/daybook/ui/home"
@@ -502,6 +507,25 @@ needs = ["gatehouse"]
 [services.env]
 GATEHOUSE_CLIENT_SECRET = "${client_secret_genevia}"
 SERVER_HTTP_REDIRECT_ADDR = "0.0.0.0:17080"
+
+# Folio: study sets. Documents go in, summaries, flashcards, quizzes and exams come out, made by the models Switchboard runs
+# (the chat and embedding model are picked by FOLIO_MODEL / FOLIO_EMBEDDING_MODEL). The sets are the `folio` schema in Postgres
+# (Foundry module `folio`). A grant of `folio:read` studies, `folio:write` adds and has things made.
+[[services]]
+name = "folio"
+package = "folio"
+port = 19443
+base_path = "/folio"
+needs = ["gatehouse", "switchboard"]
+
+[services.env]
+GATEHOUSE_CLIENT_SECRET = "${client_secret_folio}"
+CLIENT_SECRET_FOLIO_SWITCHBOARD = "${client_secret_folio_switchboard}"
+# The models are Switchboard's; its and the vLLM instances' dev certificates are not for localhost.
+SWITCHBOARD_URL = "https://localhost:7443/switchboard"
+SWITCHBOARD_TLS_VERIFY = "false"
+VLLM_TLS_VERIFY = "false"
+SERVER_HTTP_REDIRECT_ADDR = "0.0.0.0:19080"
 
 # Lectern serves the documentation books `anvil docs release` puts in Warehouse's `docs` files storage, to anyone:
 # no login, no redirect to Gatehouse. It signs in to Warehouse as the `lectern-warehouse` client. Start Warehouse with

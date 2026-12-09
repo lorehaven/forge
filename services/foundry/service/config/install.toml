@@ -14,6 +14,9 @@ module = "conveyor"
 module = "daybook"
 
 [[install]]
+module = "folio"
+
+[[install]]
 module = "gantry"
 
 [[install]]

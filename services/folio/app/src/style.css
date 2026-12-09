@@ -1,0 +1,168 @@
+/* folio's own rules, on the forge-shell tokens (--fui-*), so theme and palette follow the shell. */
+:root{--fo-ok:var(--fui-success-soft-text,#1a7f37);--fo-bad:var(--fui-error-soft-text,#c0362c);--fo-wait:var(--fui-text-tertiary)}
+.error{color:var(--fui-error-soft-text)}
+.fui-client{height:100vh;min-height:0}
+.fui-client-col{height:100vh}
+.fo-body{flex:1;min-height:0;overflow:auto}
+.fo-page{padding:1.5rem 2rem 4rem;max-width:var(--fui-content-max);margin:0 auto}
+.fo-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:.75rem 1.5rem;margin-bottom:1rem}
+.fo-head h1{margin-bottom:.15rem}
+.fo-actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.5rem 0}
+.fo-buttons{display:flex;gap:.5rem;justify-content:flex-end}
+.fo-empty{padding:2rem;border:1px dashed var(--fui-border-strong);border-radius:var(--fui-radius-lg);color:var(--fui-text-tertiary);text-align:center}
+.fo-check{display:flex;align-items:center;gap:.5rem;margin:.35rem 0}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* library */
+.fo-set-card{display:flex;flex-direction:column;gap:.35rem}
+.fo-set-desc{color:var(--fui-text-tertiary);font-size:.875rem;margin-top:.25rem}
+.fo-due{align-self:flex-start;font-size:.8125rem;padding:.15rem .6rem;border-radius:999px;background:var(--fui-brand-soft-bg);color:var(--fui-brand-soft-text)}
+
+/* set */
+.fo-banner{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;justify-content:space-between;padding:.75rem 1rem;margin-bottom:1rem;border-radius:var(--fui-radius-lg);background:var(--fui-brand-soft-bg);color:var(--fui-brand-soft-text)}
+.fo-add{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-bottom:1rem}
+.fo-source-list{display:flex;flex-direction:column;gap:.5rem}
+.fo-source{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;padding:.65rem .9rem;border:1px solid var(--fui-border);border-radius:var(--fui-radius-lg);background:var(--fui-surface)}
+.fo-source-main{flex:1;min-width:12rem}
+.fo-source-name{font-weight:600}
+.fo-source-error{flex-basis:100%}
+.fo-badge{display:inline-block;font-size:.75rem;padding:.1rem .55rem;border-radius:999px;border:1px solid var(--fui-border-strong);color:var(--fui-text-tertiary)}
+.fo-ok{color:var(--fo-ok);border-color:currentColor}
+.fo-wait{color:var(--fo-wait)}
+.fo-bad{color:var(--fo-bad);border-color:currentColor}
+
+/* materials */
+.fo-material{margin-bottom:1.5rem}
+.fo-mat-head{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;margin-bottom:.75rem}
+.fo-doc{max-width:48rem;line-height:1.6}
+.fo-lead{font-size:1.0625rem}
+.fo-points{padding-left:1.25rem;margin:.5rem 0 1rem}.fo-points li{margin:.3rem 0}
+.fo-glossary{display:grid;grid-template-columns:minmax(8rem,14rem) 1fr;gap:.5rem 1.25rem;max-width:56rem}
+.fo-glossary dt{font-weight:600}.fo-glossary dd{margin:0}
+.fo-cards{display:flex;flex-direction:column;gap:.5rem;margin-top:.75rem}
+.fo-card-row{display:grid;grid-template-columns:1fr 1fr;gap:.25rem 1rem;padding:.7rem .9rem;border:1px solid var(--fui-border);border-radius:var(--fui-radius-lg);background:var(--fui-surface)}
+.fo-card-front{font-weight:600}
+.fo-card-meta,.fo-card-row .fo-actions{grid-column:1/-1}
+.fo-question{padding:.8rem 1rem;border:1px solid var(--fui-border);border-radius:var(--fui-radius-lg);margin:.5rem 0;background:var(--fui-surface)}
+.fo-q-head{display:flex;flex-wrap:wrap;gap:.5rem;align-items:baseline}
+.fo-q-n{color:var(--fui-text-tertiary)}
+.fo-choices{margin:.5rem 0 .25rem 1.25rem}
+.fo-right{color:var(--fo-ok)}.fo-wrong{color:var(--fo-bad)}
+
+/* mind map */
+.fo-map-scroll{overflow:auto;border:1px solid var(--fui-border);border-radius:var(--fui-radius-lg);padding:.5rem;background:var(--fui-surface)}
+.fo-map{position:relative}
+.fo-node{position:absolute;display:flex;align-items:center;justify-content:center;padding:0 .5rem;text-align:center;font-size:.8125rem;line-height:1.1;border-radius:var(--fui-radius-md,8px);border:1px solid var(--bc);background:color-mix(in srgb,var(--bc) 14%,var(--fui-surface));overflow:hidden}
+.fo-d0{font-weight:700;font-size:.9375rem}
+.fo-edge{position:absolute;height:0;border-top:2px solid var(--bc);transform-origin:0 50%;opacity:.7}
+.fo-b0{--bc:var(--fui-blue-500,#3b82f6)}.fo-b1{--bc:#e0803a}.fo-b2{--bc:#2ea36a}.fo-b3{--bc:#c04fb0}.fo-b4{--bc:#8a63d2}.fo-b5{--bc:#d9a21b}
+
+/* study */
+.fo-flash{max-width:40rem;margin:2rem auto;padding:2rem;border:1px solid var(--fui-border);border-radius:var(--fui-radius-lg);background:var(--fui-surface);text-align:center}
+.fo-flash-count{font-size:.8125rem;margin-bottom:1rem}
+.fo-flash-front{font-size:1.375rem;font-weight:600;margin-bottom:1.25rem}
+.fo-flash-back{font-size:1.125rem;padding-top:1.25rem;margin-bottom:1.25rem;border-top:1px solid var(--fui-border)}
+.fo-grades{display:grid;grid-template-columns:repeat(4,1fr);gap:.5rem;margin-top:1rem}
+.fo-grade{display:flex;flex-direction:column;gap:.1rem;padding:.6rem .25rem;border:1px solid var(--fui-border-strong);background:var(--fui-surface-2)}
+.fo-hint{font-size:.75rem;color:var(--fui-text-tertiary)}
+.fo-grade-0{border-color:var(--fo-bad)}.fo-grade-3{border-color:var(--fo-ok)}
+
+/* quiz and exam */
+.fo-runner{max-width:44rem;margin:1.5rem auto}
+.fo-run-head{display:flex;gap:.75rem;align-items:center;margin-bottom:1rem;color:var(--fui-text-tertiary)}
+.fo-clock{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:600;color:var(--fui-text)}
+.fo-q{font-size:1.25rem;margin-bottom:1rem}
+.fo-options{display:flex;flex-direction:column;gap:.5rem;margin-bottom:1rem}
+.fo-option{text-align:left;padding:.7rem 1rem;border:1px solid var(--fui-border-strong);border-radius:var(--fui-radius-lg);background:var(--fui-surface);color:var(--fui-text)}
+.fo-option:hover:not(:disabled){background:var(--fui-surface-hover)}
+.fo-picked{border-color:var(--fui-brand-soft-text);background:var(--fui-brand-soft-bg)}
+.fo-verdict{padding:.75rem 1rem;border-radius:var(--fui-radius-lg);border:1px solid var(--fui-border);margin-bottom:1rem}
+
+/* report */
+.fo-score{display:flex;align-items:baseline;gap:1rem;margin:.5rem 0 1.25rem}
+.fo-score-n{font-size:2.5rem;font-weight:700}
+.fo-topic{display:grid;grid-template-columns:12rem 1fr 7rem;gap:.75rem;align-items:center;margin:.35rem 0}
+.fo-bar{height:.6rem;border-radius:999px;background:var(--fui-surface-2);overflow:hidden}
+.fo-bar-fill{height:100%;background:var(--fo-ok)}
+.fo-topic-weak .fo-bar-fill{background:var(--fo-bad)}
+.fo-item{padding:.75rem 1rem;border:1px solid var(--fui-border);border-left-width:4px;border-radius:var(--fui-radius-lg);margin:.5rem 0;background:var(--fui-surface)}
+.fo-item.fo-right{border-left-color:var(--fo-ok);color:inherit}.fo-item.fo-wrong{border-left-color:var(--fo-bad);color:inherit}
+.fo-mark{font-weight:700}
+
+/* chat */
+.fo-chat{max-width:48rem}
+.fo-log{display:flex;flex-direction:column;gap:.75rem;margin-bottom:1rem}
+.fo-msg{padding:.75rem 1rem;border-radius:var(--fui-radius-lg);max-width:92%}
+.fo-msg-user{align-self:flex-end;background:var(--fui-brand-soft-bg);color:var(--fui-brand-soft-text)}
+.fo-msg-assistant{align-self:flex-start;border:1px solid var(--fui-border);background:var(--fui-surface)}
+.fo-msg-text{white-space:pre-wrap}
+.fo-cites{margin:.75rem 0 0;padding-left:0;list-style:none;font-size:.8125rem}
+.fo-cite-n{font-weight:600}.fo-cite-src{font-weight:600}
+.fo-cite-text{margin-left:1.5rem}
+.fo-ask{display:flex;gap:.5rem;align-items:flex-end}.fo-ask textarea{flex:1}
+
+/* plan and exams */
+.fo-stats{display:flex;gap:1rem;margin-bottom:1rem}
+.fo-stat{display:flex;flex-direction:column;padding:.8rem 1.25rem;border:1px solid var(--fui-border);border-radius:var(--fui-radius-lg);background:var(--fui-surface)}
+.fo-stat-n{font-size:1.75rem;font-weight:700}
+.fo-day{border:1px solid var(--fui-border);border-radius:var(--fui-radius-lg);padding:.9rem 1rem;margin-bottom:.75rem;background:var(--fui-surface)}
+.fo-day-head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
+.fo-task{display:flex;justify-content:space-between;gap:1rem;padding:.4rem 0;border-top:1px solid var(--fui-border)}
+.fo-task-main{display:flex;flex-direction:column;text-decoration:none;color:inherit}
+.fo-task-kind{font-weight:600}
+.fo-exam-due,.fo-attempt{display:flex;justify-content:space-between;gap:1rem;padding:.4rem 0;border-bottom:1px solid var(--fui-border)}
+.fo-remind{margin-top:1.5rem}
+.fo-exam-form{max-width:32rem;margin-bottom:2rem}
+.fo-link-row{display:flex;gap:.75rem;align-items:center;justify-content:space-between;margin:.35rem 0;word-break:break-all}
+
+/* the library's own places sit under it */
+
+/* room under headings and notes, so a block does not sit on the next one */
+.fo-page h2,.fo-page h3{margin:1.75rem 0 .85rem}
+.fo-page h2:first-child,.fo-page h3:first-child{margin-top:0}
+.fo-page p.fui-muted,.fo-tab-body>p.fui-muted,.fo-chat>p.fui-muted{margin:.35rem 0 1.25rem}
+.fo-empty{margin-bottom:1.25rem}
+.fo-chat>.fo-log{margin-top:.5rem}
+.fo-card-row .fo-actions{margin-bottom:0}
+.fo-questions,.fo-cards,.fo-source-list{margin-top:1rem}
+.fo-doc h3{margin-top:1.5rem}
+
+/* the places of a set in the side panel */
+.fo-nav-label{padding:.9rem .75rem .25rem;font-size:.6875rem;letter-spacing:.06em;text-transform:uppercase;color:var(--fui-text-tertiary)}
+.fo-nav-sub{padding-left:1.25rem}
+
+/* the overview of a set: a card for each place */
+.fo-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:1rem;margin-top:1.5rem}
+.fo-tile{display:flex;gap:.9rem;align-items:flex-start;padding:1rem 1.1rem;border:1px solid var(--fui-border);border-radius:var(--fui-radius-lg);background:var(--fui-surface);color:inherit;text-decoration:none;transition:border-color .12s,box-shadow .12s}
+.fo-tile:hover{border-color:var(--fui-brand-soft-text);box-shadow:0 1px 8px rgba(0,0,0,.08)}
+.fo-tile-icon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:2.5rem;height:2.5rem;border-radius:var(--fui-radius-md,8px);background:var(--fui-brand-soft-bg);color:var(--fui-brand-soft-text);font-size:1.25rem}
+.fo-tile-body{display:flex;flex-direction:column;gap:.2rem;min-width:0;flex:1}
+.fo-tile-title{font-weight:600}
+.fo-tile-blurb{font-size:.8125rem}
+.fo-tile-state{margin-top:.45rem;font-size:.8125rem}
+.fo-start{padding:1.25rem 1.4rem;border:1px solid var(--fui-border);border-radius:var(--fui-radius-lg);background:var(--fui-surface);margin-top:1rem}
+.fo-start h3{margin:0 0 .5rem}
+.fo-overview-actions{margin-top:1rem}
+.fo-generating{max-width:34rem;margin:3rem auto;display:flex;flex-direction:column;gap:1rem}
+
+/* work in progress */
+.fo-progress{display:flex;flex-direction:column;gap:.35rem;min-width:8rem}
+.fo-progress-track{height:.5rem;border-radius:999px;background:var(--fui-surface-2,rgba(128,128,128,.2));overflow:hidden;position:relative}
+.fo-progress-fill{height:100%;border-radius:999px;background:var(--fui-brand-soft-text);transition:width .4s ease}
+.fo-progress-wait .fo-progress-fill{position:absolute;width:35%!important;animation:fo-wait 1.4s ease-in-out infinite}
+.fo-progress-label{font-size:.8125rem}
+@keyframes fo-wait{0%{left:-35%}100%{left:100%}}
+
+/* the dialog to add documents */
+.fo-add-docs{display:flex;flex-direction:column;gap:.9rem}
+.fo-add-row{display:flex;gap:.75rem;align-items:flex-end;flex-wrap:wrap}
+.fo-grow{flex:1;min-width:12rem}
+
+/* an empty place: its words, then the button, with room between */
+.fo-empty p{margin:0 0 1.1rem}
+.fo-empty .fui-btn{margin-top:.25rem}
+
+/* the buttons of a set's header: an icon and words, apart from each other */
+.fo-icon-btn{display:inline-flex;align-items:center;gap:.4rem}
+.fo-icon-btn .fui-ico{font-size:1rem}
+.fo-head>.fo-actions{gap:.6rem;margin:0}

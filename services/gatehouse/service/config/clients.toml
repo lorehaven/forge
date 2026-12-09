@@ -102,6 +102,18 @@ allowed_scopes = ["mailroom"]
 secret_env = "CLIENT_SECRET_GATEHOUSE_MAILROOM"
 
 [[client]]
+client_id = "folio"
+redirect_path = "/ui/auth/callback"
+allowed_scopes = ["folio"]
+secret_env = "CLIENT_SECRET_FOLIO"
+
+# folio's machine identity toward switchboard (its models) - client_credentials only; `allowed_scopes` is the audience.
+[[client]]
+client_id = "folio-switchboard"
+allowed_scopes = ["switchboard"]
+secret_env = "CLIENT_SECRET_FOLIO_SWITCHBOARD"
+
+[[client]]
 client_id = "genevia"
 redirect_path = "/ui/auth/callback"
 allowed_scopes = ["genevia"]

@@ -1,0 +1,9 @@
+name = "folio"
+version = "0.1.0"
+description = "Folio - study sets made from documents: sources, summaries, flashcards, quizzes, exams, plans and shares"
+default_schema = "folio"
+requires = ["pgvector@^0.1"]
+
+[variables]
+# Must match the embedding model folio is set to (FOLIO_EMBEDDING_MODEL); Qwen3-Embedding-0.6B gives 1024.
+embedding_dim = "1024"

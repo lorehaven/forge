@@ -289,6 +289,55 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
+name = "folio"
+version = "0.1.0"
+dependencies = [
+ "folio-core",
+ "folio-web",
+ "forge-docs",
+ "forge-web",
+ "quench-auth",
+ "quench-core",
+ "quench-db",
+ "quench-http",
+ "quench-log",
+ "quench-pg",
+ "quench-serde",
+ "quench-starter",
+ "quench-test",
+ "tokio",
+]
+
+[[package]]
+name = "folio-app"
+version = "0.1.0"
+dependencies = [
+ "folio-core",
+ "forge-shell",
+ "quench-serde",
+ "quench-test",
+ "quench-ui",
+]
+
+[[package]]
+name = "folio-core"
+version = "0.1.0"
+dependencies = [
+ "quench-serde",
+ "quench-test",
+]
+
+[[package]]
+name = "folio-web"
+version = "0.1.0"
+dependencies = [
+ "folio-app",
+ "quench-test",
+ "quench-ui",
+ "quench-ui-web",
+]
+
+[[package]]
 name = "foreman"
 version = "0.2.0"
 dependencies = [
@@ -327,6 +376,22 @@ dependencies = [
  "quench-pg",
  "quench-serde",
  "quench-test-bdd",
+ "tokio",
+]
+
+[[package]]
+name = "forge-docs"
+version = "0.1.0"
+dependencies = [
+ "quench-archive",
+ "quench-client",
+ "quench-convert",
+ "quench-core",
+ "quench-html",
+ "quench-log",
+ "quench-pdf",
+ "quench-serde",
+ "quench-test",
  "tokio",
 ]
 

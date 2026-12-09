@@ -72,6 +72,7 @@ All services run with `workdir = services/<name>/service` (their `.env`, `i18n`,
 | gauge | `gauge-service` | 13443 | 13080 | `/gauge` | gatehouse |
 | songbook | `songbook-service` | 16443 | 16080 | `/songbook` | gatehouse |
 | genevia | `genevia-service` | 17443 | 17080 | `/genevia` | gatehouse |
+| folio | `folio-service` | 19443 | 19080 | `/folio` | gatehouse, switchboard |
 | hoist | `hoist-service` | 14443 | 14080 | `/hoist` | gatehouse |
 | lectern | `lectern-service` | 15443 | 15080 | `/lectern` | gatehouse, warehouse |
 

@@ -23,6 +23,10 @@ members = [
   "services/forklift/net",
   "services/forklift/surface",
   "services/foundry/service",
+  "services/folio/app",
+  "services/folio/core",
+  "services/folio/service",
+  "services/folio/web",
   "services/gantry/app",
   "services/gantry/core",
   "services/gantry/service",
@@ -103,6 +107,7 @@ forge-shell = { path = "libs/forge-shell" }
 forge-appstyle = { path = "libs/forge-appstyle" }
 forge-signin = { path = "libs/forge-signin" }
 forge-appdir = { path = "libs/forge-appdir" }
+forge-docs = { path = "libs/forge-docs" }
 forge-web = { path = "libs/forge-web" }
 mail-html = { path = "libs/mail-html" }
 mailroom-client = { path = "libs/mailroom-client" }
@@ -197,6 +202,9 @@ forklift-host = { path = "services/forklift/host" }
 forklift-net = { path = "services/forklift/net" }
 klaxon-app = { path = "services/klaxon/app" }
 klaxon-core = { path = "services/klaxon/core" }
+folio-app = { path = "services/folio/app" }
+folio-core = { path = "services/folio/core" }
+folio-web = { path = "services/folio/web" }
 genevia-app = { path = "services/genevia/app" }
 genevia-core = { path = "services/genevia/core" }
 genevia-web = { path = "services/genevia/web" }

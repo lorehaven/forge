@@ -115,6 +115,13 @@ home = true
 description = "Mail: your mailboxes at any provider, in one place; (admin) the estate's sending server and queue."
 actions = ["read", "write", "admin", "send"]
 
+# Study sets: `read` looks and studies, `write` adds sets and sources and has things made.
+[services.folio]
+label = "Folio"
+home = true
+description = "Study sets: documents turned into summaries, flashcards, quizzes and exams."
+actions = ["read", "write"]
+
 # Family trees: `read` opens them, `write` imports GEDCOM files and edits people and families, `manage` renames and
 # deletes trees. A grant can name one tree (`genevia:tree:<id>:read|write|manage`, the id being the file name of the
 # import), so someone sees their branch and no other. `write` also lets the holder read, `manage` also write. Trees hold
@@ -152,6 +159,7 @@ actions = ["read-users", "create-user", "edit-user", "delete-user", "manage-perm
 
 [templates.viewer]
 sage = ["read"]
+folio = ["read"]
 warehouse = ["read"]
 switchboard = ["read"]
 conveyor = ["read"]
@@ -163,6 +171,7 @@ hoist = ["read"]
 
 [templates.editor]
 sage = ["read", "write"]
+folio = ["read", "write"]
 warehouse = ["read", "write"]
 switchboard = ["read", "launch", "stop"]
 conveyor = ["read", "write"]

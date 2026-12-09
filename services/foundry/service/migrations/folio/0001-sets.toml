@@ -1,0 +1,212 @@
+[[migrations]]
+id = "0001-sets"
+author = "folio-service"
+since = "0.1.0"
+
+[[migrations.changes]]
+createSchema = { name = "${schema}" }
+
+# A study set belongs to one person (`owner`, the account name in the token). Times are ISO-8601 text, days `YYYY-MM-DD`:
+# both sort as text, and the service does the arithmetic.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.sets (
+    id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    exam_date TEXT,
+    weekly_minutes INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS sets_owner_idx ON ${schema}.sets (owner, updated_at DESC);"
+
+# A document in a set. `status` is queued, reading, ready or failed. The text is kept as chunks, not here.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.sources (
+    id TEXT PRIMARY KEY,
+    set_id TEXT NOT NULL REFERENCES ${schema}.sets(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    mime TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    size INTEGER NOT NULL DEFAULT 0,
+    chars INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL,
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+"""
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS sources_set_idx ON ${schema}.sources (set_id, created_at);"
+
+# The raw bytes of an upload wait here until the worker has read them, then are dropped.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.uploads (
+    source_id TEXT PRIMARY KEY REFERENCES ${schema}.sources(id) ON DELETE CASCADE,
+    data BYTEA NOT NULL
+);
+"""
+
+# The pieces of a source's text: what the model reads, what retrieval searches, what a card or question points back to.
+# `embedding` is filled when the embedding model is up.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.chunks (
+    id BIGSERIAL PRIMARY KEY,
+    source_id TEXT NOT NULL REFERENCES ${schema}.sources(id) ON DELETE CASCADE,
+    set_id TEXT NOT NULL REFERENCES ${schema}.sets(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    locator TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    embedding vector(${embedding_dim}),
+    UNIQUE (source_id, seq)
+);
+"""
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS chunks_set_idx ON ${schema}.chunks (set_id);"
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS chunks_embedding_idx ON ${schema}.chunks USING hnsw (embedding vector_cosine_ops);"
+
+# A thing the model made: summary, notes, flashcards, quiz, glossary or mind map. `body` is JSON for the kinds that keep
+# their content here (summary, notes, glossary, mind map); cards and questions have tables of their own.
+# status: queued, running, ready, failed.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.materials (
+    id TEXT PRIMARY KEY,
+    set_id TEXT NOT NULL REFERENCES ${schema}.sets(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    items INTEGER NOT NULL DEFAULT 0,
+    dropped INTEGER NOT NULL DEFAULT 0,
+    asked INTEGER NOT NULL DEFAULT 0,
+    source_ids TEXT NOT NULL DEFAULT '[]',
+    model TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS materials_set_idx ON ${schema}.materials (set_id, created_at);"
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS materials_queue_idx ON ${schema}.materials (status) WHERE status IN ('queued', 'running');"
+
+# A flashcard and where it stands in the review schedule. `due` is NULL until the first review.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.cards (
+    id BIGSERIAL PRIMARY KEY,
+    set_id TEXT NOT NULL REFERENCES ${schema}.sets(id) ON DELETE CASCADE,
+    material_id TEXT REFERENCES ${schema}.materials(id) ON DELETE CASCADE,
+    chunk_id BIGINT REFERENCES ${schema}.chunks(id) ON DELETE SET NULL,
+    front TEXT NOT NULL,
+    back TEXT NOT NULL,
+    locator TEXT NOT NULL DEFAULT '',
+    ease REAL NOT NULL DEFAULT 2.5,
+    interval_days INTEGER NOT NULL DEFAULT 0,
+    reps INTEGER NOT NULL DEFAULT 0,
+    lapses INTEGER NOT NULL DEFAULT 0,
+    due TEXT,
+    last_reviewed TEXT,
+    created_at TEXT NOT NULL
+);
+"""
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS cards_set_due_idx ON ${schema}.cards (set_id, due);"
+
+# Every review, for the streak and for how much was studied.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.reviews (
+    id BIGSERIAL PRIMARY KEY,
+    owner TEXT NOT NULL,
+    set_id TEXT NOT NULL REFERENCES ${schema}.sets(id) ON DELETE CASCADE,
+    card_id BIGINT NOT NULL REFERENCES ${schema}.cards(id) ON DELETE CASCADE,
+    grade SMALLINT NOT NULL,
+    day TEXT NOT NULL,
+    at TEXT NOT NULL
+);
+"""
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS reviews_owner_day_idx ON ${schema}.reviews (owner, day);"
+
+# A quiz question; `data` is the JSON of a `Question`. Exams draw from this table across sets.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.questions (
+    id BIGSERIAL PRIMARY KEY,
+    set_id TEXT NOT NULL REFERENCES ${schema}.sets(id) ON DELETE CASCADE,
+    material_id TEXT NOT NULL REFERENCES ${schema}.materials(id) ON DELETE CASCADE,
+    chunk_id BIGINT REFERENCES ${schema}.chunks(id) ON DELETE SET NULL,
+    position INTEGER NOT NULL,
+    topic TEXT NOT NULL DEFAULT '',
+    data TEXT NOT NULL
+);
+"""
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS questions_set_idx ON ${schema}.questions (set_id, material_id, position);"
+
+# A quiz or an exam taken. `questions` is a snapshot (JSON), so a report survives the questions being regenerated;
+# `answers` is JSON too. `set_id` is empty for an exam over several sets.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.attempts (
+    id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    title TEXT NOT NULL,
+    set_id TEXT NOT NULL DEFAULT '',
+    questions TEXT NOT NULL,
+    answers TEXT NOT NULL DEFAULT '[]',
+    limit_seconds INTEGER NOT NULL DEFAULT 0,
+    used_seconds INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+);
+"""
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS attempts_owner_idx ON ${schema}.attempts (owner, started_at DESC);"
+
+# A link to a set. Revoked links stay, so a token is never reused.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.shares (
+    token TEXT PRIMARY KEY,
+    set_id TEXT NOT NULL REFERENCES ${schema}.sets(id) ON DELETE CASCADE,
+    owner TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    revoked BOOLEAN NOT NULL DEFAULT FALSE
+);
+"""
+
+[[migrations.changes]]
+sql = "CREATE INDEX IF NOT EXISTS shares_set_idx ON ${schema}.shares (set_id);"
+
+# What a person has chosen: the reminder mail for the plan.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.settings (
+    owner TEXT PRIMARY KEY,
+    remind BOOLEAN NOT NULL DEFAULT FALSE,
+    last_reminded TEXT
+);
+"""

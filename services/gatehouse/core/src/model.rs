@@ -28,9 +28,10 @@ impl ServiceCard {
 }
 
 /// The services whose icons the page serves (`/ui/assets/icons/<name>.png`).
-pub const ICONS: [&str; 14] = [
+pub const ICONS: [&str; 15] = [
     "conveyor",
     "daybook",
+    "folio",
     "gantry",
     "gauge",
     "genevia",

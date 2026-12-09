@@ -53,6 +53,7 @@ pub(super) async fn service_icon(Path(name): Path<String>) -> Response {
         "gantry" => include_bytes!("../../../../../gantry/icon.png"),
         // The realm's own card, the user list.
         "id-card" => include_bytes!("../../../../id-card.png"),
+        "folio" => include_bytes!("../../../../../folio/icon.png"),
         "gauge" => include_bytes!("../../../../../gauge/icon.png"),
         "genevia" => include_bytes!("../../../../../genevia/icon.png"),
         "hoist" => include_bytes!("../../../../../hoist/icon.png"),
