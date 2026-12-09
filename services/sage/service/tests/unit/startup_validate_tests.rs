@@ -36,8 +36,7 @@ fn config_with_providers(providers: &[&str]) -> SageConfig {
             "enabled_tools": [],
             "default_timeout_secs": 60,
             "tool_configs": {}
-        },
-        "stop_models_on_shutdown": false
+        }
     });
     quench_serde::from_value(&base).expect("valid SageConfig shape")
 }

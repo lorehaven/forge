@@ -360,6 +360,13 @@ needs = ["gatehouse"]
 
 [services.env]
 GATEHOUSE_CLIENT_SECRET = "${client_secret_switchboard}"
+# The models it keeps running (sage's default, so its initializing screen has something to wait for).
+SWITCHBOARD_DEFAULT_MODELS = "[{\"name\": \"qwen2.5-coder:7b\"}]"
+
+[[services.env_when]]
+env_set = "FORGE_SKIP_MODELS"
+note = "FORGE_SKIP_MODELS set - not launching default models"
+env = { SWITCHBOARD_DEFAULT_MODELS = "[]" }
 
 # vLLM instances are switchboard's children, not foreman's: killing switchboard
 # orphans them, and they keep the GPU and their ports. Ask switchboard to stop
@@ -401,13 +408,14 @@ GATEHOUSE_CLIENT_SECRET = "${client_secret_sage}"
 # browser-login client.
 CLIENT_SECRET_SAGE_SWITCHBOARD = "${client_secret_sage_switchboard}"
 
-# sage asks switchboard to launch its SAGE_DEFAULT_MODELS at startup, which is
-# what puts the initializing screen in front of the home page. That is the
-# normal flow, so it stays on; FORGE_SKIP_MODELS=1 turns it off when you want
-# the estate up without spending the GPU.
+# switchboard launches its SWITCHBOARD_DEFAULT_MODELS at startup, and sage shows
+# the initializing screen in front of the home page until its SAGE_DEFAULT_MODELS
+# are up (the same list: sage's own default, below, is what switchboard is given).
+# That is the normal flow, so it stays on; FORGE_SKIP_MODELS=1 turns it off when
+# you want the estate up without spending the GPU.
 [[services.env_when]]
 env_set = "FORGE_SKIP_MODELS"
-note = "FORGE_SKIP_MODELS set - not launching default models"
+note = "FORGE_SKIP_MODELS set - not waiting for default models"
 env = { SAGE_DEFAULT_MODELS = "[]" }
 
 [[services]]

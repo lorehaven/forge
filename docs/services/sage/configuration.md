@@ -26,9 +26,8 @@ SAGE_ or plain: see [Models](models.md) for the semantics.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `SAGE_DEFAULT_MODELS` | `[{"name": "qwen2.5-coder:7b"}]` | Models to keep running. |
+| `SAGE_DEFAULT_MODELS` | `[{"name": "qwen2.5-coder:7b"}]` | Models Sage waits for and shows; Switchboard keeps them running (`SWITCHBOARD_DEFAULT_MODELS`). |
 | `SAGE_SUPPORTED_MODELS` | `qwen*, *-instruct, llama*` | Glob patterns of models that are launched, waited for and offered. |
-| `SAGE_STOP_MODELS_ON_SHUTDOWN` | `false` | Stop the default models this process launched on shutdown. |
 | `SAGE_CAPABILITY_PROFILE` | `web_assistant` | `web_assistant`, `code_assistant`, `cli_agent`. |
 | `SAGE_SYSTEM_PROMPT_PATH` | `config/system_prompt.txt` | System prompt file; a tool section is appended. |
 | `SAGE_SEARCH_PROVIDER` / `SEARCH_PROVIDER` | `duckduckgo` | Default provider (see the note in Models). |
@@ -67,7 +66,7 @@ SAGE_ or plain: see [Models](models.md) for the semantics.
 | `SAGE_MAX_IMAGES_PER_REQUEST` | 2 | Images per model request. |
 | `SAGE_IMAGE_TOKEN_ESTIMATE` | 1024 | Prompt-budget cost per image. |
 
-Numbers that fail to parse fall back to the default. Under foreman, `FORGE_SKIP_MODELS` in foreman's environment sets `SAGE_DEFAULT_MODELS=[]`.
+Numbers that fail to parse fall back to the default. Under foreman, `FORGE_SKIP_MODELS` in foreman's environment sets `SAGE_DEFAULT_MODELS=[]` and `SWITCHBOARD_DEFAULT_MODELS=[]`.
 
 ## Secrets
 

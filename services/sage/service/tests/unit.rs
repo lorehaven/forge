@@ -63,8 +63,6 @@ mod routers_wiring_tests;
 mod runtime_rate_limiter_tests;
 #[path = "unit/runtime_retry_policy_tests.rs"]
 mod runtime_retry_policy_tests;
-#[path = "unit/startup_default_models_tests.rs"]
-mod startup_default_models_tests;
 #[path = "unit/startup_mod_tests.rs"]
 mod startup_mod_tests;
 #[path = "unit/startup_validate_tests.rs"]

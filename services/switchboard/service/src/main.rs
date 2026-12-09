@@ -32,6 +32,7 @@ async fn main() -> std::io::Result<()> {
     let backend = routers::instances::init_backend();
     routers::instances::spawn_reaper(backend.clone());
     routers::instances::spawn_restorer(backend.clone());
+    routers::instances::spawn_defaults(backend.clone());
 
     let health_state = HealthState::live();
     let gatehouse_health_url = gatehouse_health_url();

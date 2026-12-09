@@ -18,16 +18,8 @@ async fn main() -> std::io::Result<()> {
     let switchboard_health_url = startup::health_check_url();
     let (state, db_wrapper) = startup::AppState::init().await;
 
-    // Kept for graceful shutdown - the container below takes ownership of state's pieces.
-    let shutdown_switchboard = state.switchboard.clone();
-    let shutdown_config = state.config.clone();
-
     let init_switchboard = state.switchboard.clone();
     let init_config = state.config.clone();
-
-    let launched = startup::default_models::LaunchedInstances::default();
-    let init_launched = launched.clone();
-    let shutdown_launched = launched;
 
     let health_state = HealthState::live();
     let gatehouse_health_url = gatehouse_health_url();
@@ -40,12 +32,6 @@ async fn main() -> std::io::Result<()> {
             ],
         )
         .await;
-
-        startup::default_models::spawn_monitor(
-            init_switchboard.clone(),
-            init_config.clone(),
-            init_launched,
-        );
 
         if let Err(e) = startup::validate_startup(&init_switchboard, &init_config).await {
             quench_log::error!("Startup validation failed: {}", e);
@@ -85,11 +71,5 @@ async fn main() -> std::io::Result<()> {
     let app = routers::wrap_auth(app, &jwt_config, &base_path);
     let app = wrap(app, SecurityHeaders);
 
-    let result = serve_app("sage-service", app, container).await;
-
-    // Runs after graceful shutdown, to tear down default models launched at startup.
-    startup::default_models::shutdown(&shutdown_switchboard, &shutdown_config, &shutdown_launched)
-        .await;
-
-    result
+    serve_app("sage-service", app, container).await
 }

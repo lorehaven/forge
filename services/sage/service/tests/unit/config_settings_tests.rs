@@ -126,8 +126,7 @@ fn sample_config(supported_models: &[&str]) -> SageConfig {
             "enabled_tools": [],
             "default_timeout_secs": 60,
             "tool_configs": {}
-        },
-        "stop_models_on_shutdown": false
+        }
     });
     quench_serde::from_value(&value).expect("valid SageConfig shape")
 }
@@ -154,7 +153,6 @@ fn load_uses_defaults_when_nothing_is_configured() {
 
     assert_eq!(config.capability_profile.name, "web_assistant");
     assert_eq!(config.default_search_provider, "duckduckgo");
-    assert!(!config.stop_models_on_shutdown);
     assert_eq!(config.default_models.len(), 1);
     assert_eq!(config.default_models[0].name, "qwen2.5-coder:7b");
     assert_eq!(
@@ -200,20 +198,26 @@ fn load_picks_up_search_provider_api_keys() {
 }
 
 #[quench_test::test]
-fn load_stop_models_on_shutdown_and_supported_models_read_their_env_vars() {
+fn load_supported_models_reads_its_env_var() {
     let _guard = env_lock()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    quench_core::env::set("SAGE_STOP_MODELS_ON_SHUTDOWN", "true");
     quench_core::env::set("SAGE_SUPPORTED_MODELS", "foo, bar , ,baz");
 
     let config = SageConfig::load();
-    assert!(config.stop_models_on_shutdown);
     assert_eq!(
         config.supported_models,
         vec!["foo".to_string(), "bar".to_string(), "baz".to_string()]
     );
 
-    quench_core::env::remove("SAGE_STOP_MODELS_ON_SHUTDOWN");
     quench_core::env::remove("SAGE_SUPPORTED_MODELS");
+}
+
+#[quench_test::test]
+fn default_models_json_accepts_max_num_seqs() {
+    let models =
+        DefaultModel::parse_list(r#"[{"name":"m","gpu_utilization":0.7,"max_num_seqs":64}]"#);
+    assert_eq!(models[0].max_num_seqs, Some(64));
+    let plain = DefaultModel::parse_list(r#"[{"name":"m"}]"#);
+    assert_eq!(plain[0].max_num_seqs, None);
 }

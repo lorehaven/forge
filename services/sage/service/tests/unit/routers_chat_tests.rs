@@ -26,7 +26,6 @@ fn config() -> SageConfig {
         default_search_provider: "duckduckgo".to_string(),
         available_search_providers: vec!["duckduckgo".to_string()],
         capability_profile: get_profile("web_assistant").expect("web_assistant profile exists"),
-        stop_models_on_shutdown: false,
     }
 }
 

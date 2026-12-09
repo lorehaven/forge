@@ -19,6 +19,7 @@ The `INFERENCE_*` and `FEATURE_INFERENCE_MANAGEMENT_ENABLED` variables had `VLLM
 | `VLLM_ARCHITECTURES_FILE` | `/opt/vllm_architectures.json` | `models/store.rs` | Supported architectures. |
 | `INFERENCE_LOG_DIR` | `dist/inference_logs` | `native.rs` | Directory of native launch logs; created on demand. |
 | `SWITCHBOARD_DEFAULT_ENGINE` | `bellows` | `types.rs`, `capabilities.rs` | Engine of a launch that names none, and the launch form's first choice: `bellows` or `vllm` (any other value is `bellows`). |
+| `SWITCHBOARD_DEFAULT_MODELS` | empty (none) | `defaults.rs` | The models to keep running: a JSON array, see [Default models](default-models.md). |
 | `BELLOWS_IMAGE` | none | `kubernetes.rs` | Image of bellows pods, e.g. `ossiriand.arda:8080/bellows/bellows/bellows:0.1.0`. Without it a bellows launch on Kubernetes fails (`BELLOWS_IMAGE is not set ...`) and creates nothing. |
 | `BELLOWS_BINARY` | `bellows` | `native.rs` | Program for native bellows launches; a process whose program before `serve` has this file name is listed as bellows. |
 | `VLLM_BINARY` | `vllm` | `native.rs` | Program for native vLLM launches (`<binary> serve <model> ...`). Processes of this program, of `vllm` and of `$BELLOWS_BINARY` are all listed. |

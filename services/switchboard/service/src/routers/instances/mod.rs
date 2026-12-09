@@ -1,5 +1,6 @@
 pub mod backend;
 pub mod capabilities;
+pub mod defaults;
 pub mod kubernetes;
 pub mod launch;
 pub mod list;
@@ -18,6 +19,7 @@ use quench_auth::http::middleware::auth::Auth;
 use quench_http::prelude::{Endpoint, OnPathPrefix, wrap};
 use std::sync::Arc;
 
+pub use defaults::spawn_defaults;
 pub use reaper::{spawn_reaper, spawn_restorer};
 pub use types::*;
 

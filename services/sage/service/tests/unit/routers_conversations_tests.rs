@@ -48,7 +48,6 @@ fn sage_config() -> sage_service::config::SageConfig {
         available_search_providers: vec!["duckduckgo".to_string(), "brave".to_string()],
         capability_profile: sage_service::tools::capabilities::get_profile("web_assistant")
             .expect("web_assistant profile exists"),
-        stop_models_on_shutdown: false,
     }
 }
 

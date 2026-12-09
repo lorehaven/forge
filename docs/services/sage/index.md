@@ -35,7 +35,7 @@ The foundry module `sage` 0.2.2 (schema `sage`) owns the tables.
 | [API](api.md), [openapi.yaml](openapi.yaml) | 45 API operations and 19 browser routes (one is the leftover `/ui/chat/stats/{conversation_id}`). |
 | [Features](features.md) | Custom instructions, artifacts and canvas, diagrams, export, sharing by link, memory, bulk removal. |
 | [Events](events.md) | The turn stream: event names, JSON, ordering, failures. |
-| [Models](models.md) | `SAGE_DEFAULT_MODELS`, `SAGE_SUPPORTED_MODELS`, the monitor, the picker, readiness. |
+| [Models](models.md) | `SAGE_DEFAULT_MODELS`, `SAGE_SUPPORTED_MODELS`, the picker, readiness. |
 | [Grounding](grounding.md) | The web-grounding pipeline and its answer checks. |
 | [Files and retrieval](files.md) | Upload, extraction, chunks, embeddings, RAG, images. |
 | [Tools and profiles](tools.md) | Tools, capability profiles, confirmations, search providers. |

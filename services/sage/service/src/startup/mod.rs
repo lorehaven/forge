@@ -1,4 +1,3 @@
-pub mod default_models;
 pub mod state;
 pub mod validate;
 

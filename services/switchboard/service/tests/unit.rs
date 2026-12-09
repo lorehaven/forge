@@ -62,3 +62,6 @@ mod routers_instances_capabilities_tests;
 mod client_tests;
 
 quench_test::main!();
+
+#[path = "unit/routers_instances_defaults_tests.rs"]
+mod routers_instances_defaults_tests;

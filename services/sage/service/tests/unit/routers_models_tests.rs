@@ -88,7 +88,6 @@ fn config_supporting(patterns: &[&str], defaults: &[&str]) -> sage_service::conf
         available_search_providers: vec![],
         capability_profile: sage_service::tools::capabilities::get_profile("web_assistant")
             .unwrap(),
-        stop_models_on_shutdown: false,
     }
 }
 

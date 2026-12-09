@@ -33,6 +33,7 @@ The foundry module `switchboard` 0.2.0 (schema `switchboard`) owns two tables.
 | [Permissions](permissions.md) | Which route checks what. |
 | [Launching](launching.md) | Backends and engines, the launch request to engine arguments, ports, logs, stopping, restorer and reaper. |
 | [Instances](instances.md) | Instance ids and the status values per engine. |
+| [Default models](default-models.md) | `SWITCHBOARD_DEFAULT_MODELS`: the models it keeps running, one at a time. |
 | [Models and GPU sizing](gpu-sizing.md) | Discovery, estimates, fit checks, GPU memory. |
 | [Configuration](configuration.md) | Environment variables. |
 | [Data](data.md) | Tables. |
