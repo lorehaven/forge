@@ -88,3 +88,23 @@ fn an_instance_knows_its_device_and_state() {
     i.quantization = Some("awq".into());
     assert_eq!(i.quant_text(), "awq");
 }
+
+#[quench_test::test]
+fn an_instance_shows_its_model_as_a_name_not_a_path() {
+    let mut i: Instance = json::from_str(INSTANCE).unwrap();
+    for (model, want) in [
+        ("llama", "llama"),
+        ("Qwen/Qwen3-Embedding-0.6B", "Qwen/Qwen3-Embedding-0.6B"),
+        (
+            "/mnt/tools/inference/huggingface/hub/models--bartowski--Qwen_Qwen3.5-35B-A3B-GGUF/snapshots/3d2a/Qwen_Qwen3.5-35B-A3B-Q4_K_M.gguf",
+            "Qwen_Qwen3.5-35B-A3B-Q4_K_M",
+        ),
+        (
+            "/mnt/tools/inference/huggingface/hub/models--BAAI--bge-reranker-v2-m3/snapshots/953d/",
+            "BAAI/bge-reranker-v2-m3",
+        ),
+    ] {
+        i.model = model.into();
+        assert_eq!(i.model_name(), want, "{model}");
+    }
+}

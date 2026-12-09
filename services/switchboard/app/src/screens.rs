@@ -883,7 +883,12 @@ fn instance_card(env: &Env, state: &State, i: &Instance, can_stop: bool) -> View
     };
     let mut head = div()
         .class("card-header")
-        .child(div().class("card-title").text(i.model.clone()))
+        .child(
+            div()
+                .class("card-title")
+                .attr("title", i.model.clone())
+                .text(i.model_name()),
+        )
         .child(
             span()
                 .class(device_class)

@@ -182,6 +182,23 @@ pub enum Tone {
 }
 
 impl Instance {
+    /// The model as a name rather than a path: a file in a path (`.gguf`) is its name without
+    /// the extension; a Hugging Face cache directory (`models--org--name/snapshots/...`) is
+    /// `org/name`; anything else (a Hub id) is as given.
+    #[must_use]
+    pub fn model_name(&self) -> String {
+        let path = self.model.trim_end_matches('/');
+        let file = path.rsplit('/').next().unwrap_or(path);
+        if let Some((stem, ext)) = file.rsplit_once('.')
+            && ext.eq_ignore_ascii_case("gguf")
+        {
+            return stem.to_string();
+        }
+        path.split('/')
+            .find_map(|part| part.strip_prefix("models--"))
+            .map_or_else(|| path.to_string(), |repo| repo.replacen("--", "/", 1))
+    }
+
     /// Only `cpu` (any case) runs on the CPU: anything else, including nothing, is a GPU launch.
     #[must_use]
     pub fn is_cpu(&self) -> bool {
