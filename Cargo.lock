@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "daybook"
-version = "0.3.22"
+version = "0.3.23"
 dependencies = [
  "daybook-web",
  "forge-web",
@@ -541,7 +541,7 @@ dependencies = [
 
 [[package]]
 name = "foundry"
-version = "0.2.51"
+version = "0.2.52"
 dependencies = [
  "quench-args",
  "quench-cli",
@@ -614,7 +614,7 @@ dependencies = [
 
 [[package]]
 name = "gatehouse"
-version = "0.4.33"
+version = "0.4.34"
 dependencies = [
  "forge-web",
  "gatehouse-core",
@@ -1889,7 +1889,7 @@ dependencies = [
 
 [[package]]
 name = "sage"
-version = "0.7.29"
+version = "0.7.30"
 dependencies = [
  "forge-web",
  "quench-auth",
@@ -2027,7 +2027,7 @@ dependencies = [
 
 [[package]]
 name = "songbook"
-version = "0.2.11"
+version = "0.2.12"
 dependencies = [
  "forge-web",
  "quench-auth",
