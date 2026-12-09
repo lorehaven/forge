@@ -135,7 +135,11 @@ impl Live {
             .tls_verify(tls)
             .build()
             .map_err(|e| format!("Switchboard client: {e}"))?;
+        // A completion is not streamed: an engine that sends nothing until the answer is written (llama.cpp does) leaves the
+        // head of the response waiting as long as the answer takes. The client's own limit for that is 30 s; the one per
+        // request (`post`) is the one that counts.
         let http = quench_client::transport::Client::builder()
+            .response_head_timeout(REQUEST_SECONDS)
             .danger_accept_invalid_certs(
                 !quench_core::env::get_or("VLLM_TLS_VERIFY", "true")
                     .parse::<bool>()
@@ -239,6 +243,9 @@ impl Live {
     }
 }
 
+/// The longest a completion may take, whole: the limit of every request, and of the wait for its first byte.
+const REQUEST_SECONDS: Duration = Duration::from_secs(600);
+
 /// How many completions are asked of the engines at once, across everything the process does (`LLM_INFLIGHT`, default 8).
 /// More than the engine batches only makes every answer slower, until they time out and are asked again.
 fn gate() -> &'static tokio::sync::Semaphore {
@@ -293,11 +300,15 @@ impl Model for Live {
             "max_tokens": max_tokens,
             "response_format": { "type": "json_schema", "json_schema": { "name": schema_name, "schema": schema, "strict": true } },
         });
-        match self.complete(&instance, guided, 600).await {
+        match self
+            .complete(&instance, guided, REQUEST_SECONDS.as_secs())
+            .await
+        {
             Err(e) if e.contains("(400") || e.contains("(422") => {
                 // An engine that does not know guided decoding: the prompt already says what JSON to write.
                 let plain = json!({ "messages": messages(system, &turns), "temperature": 0.2, "max_tokens": max_tokens });
-                self.complete(&instance, plain, 600).await
+                self.complete(&instance, plain, REQUEST_SECONDS.as_secs())
+                    .await
             }
             other => other,
         }
@@ -311,7 +322,8 @@ impl Model for Live {
     ) -> Result<String, String> {
         let instance = self.chat_instance(&self.config.model).await?;
         let request = json!({ "messages": messages(system, turns), "temperature": 0.3, "max_tokens": max_tokens });
-        self.complete(&instance, request, 600).await
+        self.complete(&instance, request, REQUEST_SECONDS.as_secs())
+            .await
     }
 
     async fn embed(&self, texts: Vec<String>) -> Result<Vec<Vec<f32>>, String> {
