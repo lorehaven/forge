@@ -186,7 +186,7 @@ dependencies = [
 
 [[package]]
 name = "daybook-desktop"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "daybook-app",
  "daybook-core",
@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "forklift-desktop"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "forklift-app",
  "forklift-core",
@@ -865,7 +865,7 @@ dependencies = [
 
 [[package]]
 name = "hoist-desktop"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "hoist-app",
  "hoist-core",
@@ -921,7 +921,7 @@ dependencies = [
 
 [[package]]
 name = "klaxon-surface"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "klaxon-app",
  "klaxon-core",
@@ -1154,9 +1154,9 @@ dependencies = [
 
 [[package]]
 name = "quench-android-surface"
-version = "0.1.14"
+version = "0.1.15"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "dbb77831294574ef63bed4abc7ad37b9e9b934d0519572fb9b127d1a5ba4afa1"
+checksum = "b22b2870bf27e1ed98dfbcb5443b1c6ec9c75d15f967c1cfd8b898d0a5948882"
 dependencies = [
  "quench-raster",
  "quench-serde",
@@ -1192,9 +1192,9 @@ dependencies = [
 
 [[package]]
 name = "quench-auth"
-version = "0.4.23"
+version = "0.4.24"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "50e4a2eed3048f276c87bfebe4d950998b02ca9667e8e7c80be4aaa1435c7848"
+checksum = "e0cb86a58a35aebaa2286bc6d5759b489a52233ac1ebdf5ece19a0b0a0ad6cad"
 dependencies = [
  "quench-cache",
  "quench-client",
@@ -1230,9 +1230,9 @@ dependencies = [
 
 [[package]]
 name = "quench-client"
-version = "0.2.22"
+version = "0.2.23"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "c276bba35ddccbf5e02b4a8365a3f43e4274faa14dd74eb7283e3a7a54cc5d5f"
+checksum = "95a4e566be67868f746d4e837efece01e866cbb9b79089722448ee33c93678d7"
 dependencies = [
  "quench-core",
  "quench-log",
@@ -1313,18 +1313,18 @@ dependencies = [
 
 [[package]]
 name = "quench-desktop-atspi"
-version = "0.1.14"
+version = "0.1.15"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "858a7b7fd998f608cafaa88b7e168537676e0719771592d20c9a2c830086a2cf"
+checksum = "85813baf4553c9370ca0468189416e0858bedf5f9da3eddf6070aa8d4cbfab27"
 dependencies = [
  "quench-ui-native",
 ]
 
 [[package]]
 name = "quench-desktop-native"
-version = "0.1.16"
+version = "0.1.17"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "d027beb01893753819f7e186f200911bf8ecc28119c521ed01640f7b4ecc40a6"
+checksum = "878c3c1768373b3c37be27b44740308d6297a82f3c941d158d752c5a9540bff5"
 dependencies = [
  "quench-desktop-atspi",
  "quench-desktop-wayland",
@@ -1344,9 +1344,9 @@ dependencies = [
 
 [[package]]
 name = "quench-fullstack"
-version = "0.1.17"
+version = "0.1.18"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "a92c0ac393b18f408cdc4662ec7926fa8506edc5e16a488c7cc05111307ee178"
+checksum = "624c86cbddb75faed58a73bc16d9053045f9a5ce461c74209dc83a8f2a8ab64a"
 dependencies = [
  "quench-archive",
  "quench-auth",
@@ -1380,9 +1380,9 @@ checksum = "4a6c418aaa088a2faa2bc8a6e1b511c0af456ee4f1c965f0751fee8be99abca9"
 
 [[package]]
 name = "quench-http"
-version = "0.1.19"
+version = "0.1.20"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "3e9c3f4d5f58e0a06bb6092aaf7b8d5c2040079576b70c8287b142d08506c66f"
+checksum = "bfbeba67e8e3fd7d20b935d9da5321d63a3e2e7de522e26be415607dff135ff5"
 dependencies = [
  "quench-core",
  "quench-http-macros",
@@ -1415,9 +1415,9 @@ dependencies = [
 
 [[package]]
 name = "quench-k8s"
-version = "0.1.10"
+version = "0.1.11"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "1c035819fedfed64502c8a2a4cc00f9af0a82ca2bf69c9f288a28f06acd15c4a"
+checksum = "6da9c5e9c3af3bf67ae87a3a62d7ede1c984f14b04b5f14d6aad1046acd39c8b"
 dependencies = [
  "quench-client",
  "quench-core",
@@ -1513,9 +1513,9 @@ dependencies = [
 
 [[package]]
 name = "quench-proto"
-version = "0.1.14"
+version = "0.1.15"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "f91dfef54802fbafcb5f5d31f7a912bc65ffefd1a83ebd12576c2d2dbdb4f35f"
+checksum = "f87ae9b20b3edea0136a9749db9215b459e257df2d7543eed38ad76745f1aae3"
 dependencies = [
  "quench-core",
  "quench-crypto",
@@ -1591,9 +1591,9 @@ checksum = "de62e24ddc73a7099e29abb21dac915b306730716baac29b6bd0c921249ec376"
 
 [[package]]
 name = "quench-starter"
-version = "0.4.26"
+version = "0.4.27"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "61a623d21e17b577fdb6c0e8b827891bb591c2a94d2b22bc44dcbf2d326c9443"
+checksum = "a29754b81f710727af052344c6c83d925393b2e012c293fa21459646df1a55c2"
 dependencies = [
  "quench-auth",
  "quench-cli",
@@ -1735,9 +1735,9 @@ checksum = "1cdadc84d4bda68d19c7298fa17115211e0eadd04b4e6c7fe227f2e5df32fd4b"
 
 [[package]]
 name = "quench-ui-native"
-version = "0.1.14"
+version = "0.1.15"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "00809174e6c34057fe545ecf1c672e5292b9e7f8e3a885e72301d48ffdb047cc"
+checksum = "f2494194cda9043cfbdcf561eb68d498b79eae80cadbc854749d8b525f266ed8"
 dependencies = [
  "quench-core",
  "quench-css",
@@ -1961,7 +1961,7 @@ dependencies = [
 
 [[package]]
 name = "sage-surface"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "forge-shell",
  "quench-android-surface",
@@ -2079,7 +2079,7 @@ dependencies = [
 
 [[package]]
 name = "songbook-player"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "quench-serde",
  "quench-test",

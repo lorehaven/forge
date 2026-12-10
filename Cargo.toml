@@ -112,18 +112,18 @@ forge-web = { path = "libs/forge-web" }
 mail-html = { path = "libs/mail-html" }
 mailroom-client = { path = "libs/mailroom-client" }
 libc = { version = "0.2" }
-quench-android-surface = { registry = "ennor", version = "0.1.14" }
-quench-desktop-native = { registry = "ennor", version = "0.1.16" }
+quench-android-surface = { registry = "ennor", version = "0.1.15" }
+quench-desktop-native = { registry = "ennor", version = "0.1.17" }
 quench-style = { registry = "ennor", version = "0.1.5" }
 quench-ui = { registry = "ennor", version = "0.1.9" }
-quench-ui-native = { registry = "ennor", version = "0.1.14" }
+quench-ui-native = { registry = "ennor", version = "0.1.15" }
 quench-ui-web = { registry = "ennor", version = "0.1.13" }
 quench-archive = { registry = "ennor", version = "0.1.5" }
 quench-args = { registry = "ennor", version = "0.1.5" }
-quench-auth = { registry = "ennor", version = "0.4.23" }
+quench-auth = { registry = "ennor", version = "0.4.24" }
 quench-cache = { registry = "ennor", version = "0.1.24" }
 quench-cli = { registry = "ennor", version = "0.1.17" }
-quench-client = { registry = "ennor", version = "0.2.22" }
+quench-client = { registry = "ennor", version = "0.2.23" }
 quench-config = { registry = "ennor", version = "0.1.16" }
 quench-convert = { registry = "ennor", version = "0.1.6" }
 quench-core = { registry = "ennor", version = "0.1.10" }
@@ -132,22 +132,22 @@ quench-db = { registry = "ennor", version = "0.2.19" }
 quench-image = { registry = "ennor", version = "0.1.4" }
 quench-html = { registry = "ennor", version = "0.1.5" }
 quench-markdown-term = { registry = "ennor", version = "0.1.0" }
-quench-fullstack = { registry = "ennor", version = "0.1.17" }
-quench-http = { registry = "ennor", version = "0.1.19" }
-quench-k8s = { registry = "ennor", version = "0.1.10" }
+quench-fullstack = { registry = "ennor", version = "0.1.18" }
+quench-http = { registry = "ennor", version = "0.1.20" }
+quench-k8s = { registry = "ennor", version = "0.1.11" }
 quench-layout = { registry = "ennor", version = "0.1.11" }
 quench-sqlite = { registry = "ennor", version = "0.1.2" }
 quench-log = { registry = "ennor", version = "0.1.12" }
 quench-mail = { registry = "ennor", version = "0.1.16" }
 quench-pg = { registry = "ennor", version = "0.1.13" }
-quench-proto = { registry = "ennor", version = "0.1.14" }
+quench-proto = { registry = "ennor", version = "0.1.15" }
 quench-pdf = { registry = "ennor", version = "0.1.7" }
 quench-qr = { registry = "ennor", version = "0.1.5" }
 quench-raster = { registry = "ennor", version = "0.1.6" }
 quench-regex = { registry = "ennor", version = "0.1.5" }
 quench-schema = { registry = "ennor", version = "0.1.6" }
 quench-serde = { registry = "ennor", version = "0.1.10" }
-quench-starter = { registry = "ennor", version = "0.4.26" }
+quench-starter = { registry = "ennor", version = "0.4.27" }
 quench-test = { registry = "ennor", version = "0.1.6" }
 quench-test-bdd = { registry = "ennor", version = "0.1.7" }
 quench-tls = { registry = "ennor", version = "0.1.12" }

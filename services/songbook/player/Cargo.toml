@@ -1,6 +1,6 @@
 [package]
 name = "songbook-player"
-version = "0.2.3"
+version = "0.2.4"
 edition.workspace = true
 publish = false
 authors.workspace = true
