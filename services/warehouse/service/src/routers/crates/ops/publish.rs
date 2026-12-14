@@ -1,5 +1,8 @@
+use crate::routers::crates::access::Caller;
+use crate::routers::crates::owners::{Owner, load_owners, save_owners};
+use crate::routers::crates::store::{existing_name, lock_crate, write_atomic};
 use crate::routers::crates::{
-    crate_file_path, index_file_path, validate_crate_name, validate_version,
+    crate_file_path, index_file_path, package, validate_crate_name, validate_version,
 };
 use crate::routers::docker::RawBody;
 use crate::routers::docker::token::AuthorizationHeader;
@@ -8,7 +11,19 @@ use quench_http::prelude::{Response, http::StatusCode, put};
 use quench_serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt::Write;
-use tokio::io::AsyncWriteExt;
+
+/// The default size limit of a `.crate`, overridden by `CRATES_MAX_BYTES`.
+pub const DEFAULT_MAX_CRATE_BYTES: usize = 20 * 1024 * 1024;
+/// The publish metadata carries the readme, so it is allowed some room.
+const MAX_METADATA_BYTES: usize = 4 * 1024 * 1024;
+const MAX_DEPS: usize = 500;
+const MAX_FEATURES: usize = 300;
+
+fn max_crate_bytes() -> usize {
+    quench_core::env::get_or("CRATES_MAX_BYTES", "")
+        .parse()
+        .unwrap_or(DEFAULT_MAX_CRATE_BYTES)
+}
 
 #[derive(Debug, Deserialize)]
 struct PublishMetadata {
@@ -141,142 +156,132 @@ impl IndexRecord {
     }
 }
 
-/// Appends one line to the crate's index file, creating it (and its directory) if need be.
-async fn append_index(index_path: &std::path::Path, line: &str) -> Result<(), Response> {
-    if let Some(parent) = index_path.parent()
-        && tokio::fs::create_dir_all(parent).await.is_err()
+/// Why the dependencies and features are too much to put in the index, if they are.
+fn oversized(meta: &PublishMetadata) -> Option<&'static str> {
+    let mut features = meta.features.iter().chain(meta.features2.iter().flatten());
+    if meta.deps.len() > MAX_DEPS {
+        Some("too many dependencies")
+    } else if meta.features.len() + meta.features2.as_ref().map_or(0, HashMap::len) > MAX_FEATURES
+        || features.any(|(_, enables)| enables.len() > MAX_FEATURES)
     {
-        return Err(error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "failed to create index directory",
-        ));
+        Some("too many features")
+    } else if meta
+        .deps
+        .iter()
+        .any(|dep| dep.features.len() > MAX_FEATURES)
+    {
+        Some("too many features on a dependency")
+    } else {
+        None
     }
-
-    let mut index_file = tokio::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(index_path)
-        .await
-        .map_err(|e| {
-            quench_log::error!("Failed to open index file {:?}: {}", index_path, e);
-            error_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "failed to open index file",
-            )
-        })?;
-
-    index_file.write_all(line.as_bytes()).await.map_err(|e| {
-        quench_log::error!("Failed to write to index file {:?}: {}", index_path, e);
-        error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "failed to write index entry",
-        )
-    })
 }
 
-/// Writes the tarball (the bytes already buffered, then the rest of `body`) up to `crate_len`; returns
-/// its SHA-256 as hex.
-async fn write_crate<B, E>(
-    crate_path: &std::path::Path,
-    initial_crate_data: &[u8],
-    body: &mut (impl quench_core::stream::Stream<Item = Result<B, E>> + Unpin),
-    crate_len: usize,
-) -> Result<String, Response>
-where
-    B: AsRef<[u8]>,
-    E: std::fmt::Display,
-{
-    if let Some(parent) = crate_path.parent()
-        && tokio::fs::create_dir_all(parent).await.is_err()
-    {
-        return Err(error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "failed to create storage directory",
-        ));
-    }
-
-    let mut file = match tokio::fs::File::create(crate_path).await {
-        Ok(f) => f,
-        Err(e) => {
-            quench_log::error!("Failed to create crate file {:?}: {}", crate_path, e);
-            return Err(error_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "failed to create crate file",
-            ));
-        }
-    };
-
+fn sha256_of(data: &[u8]) -> String {
     let mut hasher = quench_crypto::hash::Hasher::new(quench_crypto::hash::Algorithm::Sha256);
-    let mut written_len = 0;
-
-    if !initial_crate_data.is_empty() {
-        hasher.update(initial_crate_data);
-        if let Err(e) = file.write_all(initial_crate_data).await {
-            quench_log::error!("Failed to write initial crate data: {}", e);
-            return Err(error_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "failed to write crate data",
-            ));
-        }
-        written_len += initial_crate_data.len();
-    }
-
-    while let Some(chunk) = body.next().await {
-        let chunk = match chunk {
-            Ok(c) => c,
-            Err(e) => {
-                return Err(error_response(StatusCode::BAD_REQUEST, &e.to_string()));
-            }
-        };
-
-        let chunk = chunk.as_ref();
-        let to_write = if written_len + chunk.len() > crate_len {
-            &chunk[..crate_len - written_len]
-        } else {
-            chunk
-        };
-
-        if !to_write.is_empty() {
-            hasher.update(to_write);
-            if let Err(e) = file.write_all(to_write).await {
-                quench_log::error!("Failed to write crate chunk: {}", e);
-                return Err(error_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "failed to write crate chunk",
-                ));
-            }
-            written_len += to_write.len();
-        }
-
-        if written_len >= crate_len {
-            break;
-        }
-    }
-
-    if written_len < crate_len {
-        return Err(error_response(
-            StatusCode::BAD_REQUEST,
-            "payload truncated (crate tarball)",
-        ));
-    }
-
-    if let Err(e) = file.flush().await {
-        quench_log::error!("Failed to flush crate file: {}", e);
-    }
-
+    hasher.update(data);
     let digest = hasher.finish();
     let mut cksum = String::with_capacity(digest.len() * 2);
     for byte in digest {
         write!(&mut cksum, "{byte:02x}").unwrap();
     }
+    cksum
+}
 
-    Ok(cksum)
+/// The index file with one more line.
+async fn appended(index_path: &std::path::Path, line: &str) -> std::io::Result<Vec<u8>> {
+    let mut content = match tokio::fs::read(index_path).await {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e),
+    };
+    if content.last().is_some_and(|&b| b != b'\n') {
+        content.push(b'\n');
+    }
+    content.extend_from_slice(line.as_bytes());
+    Ok(content)
+}
+
+fn storage_error(what: &str, e: &std::io::Error) -> Response {
+    quench_log::error!("Crate publish: {what}: {e}");
+    error_response(StatusCode::INTERNAL_SERVER_ERROR, what)
+}
+
+/// Puts a checked upload into the registry. The crate's lock is held throughout, so the name, version and ownership
+/// checks still hold when the files are written.
+async fn store(meta: PublishMetadata, data: &[u8], caller: Caller) -> Result<(), Response> {
+    let name = meta.name.clone();
+    let (Some(crate_path), Some(index_path)) =
+        (crate_file_path(&name, &meta.vers), index_file_path(&name))
+    else {
+        return Err(error_response(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid crate name or version",
+        ));
+    };
+
+    let _guard = lock_crate(&name).await;
+
+    let existing = existing_name(&name);
+    if let Some(other) = existing.as_deref().filter(|other| *other != name) {
+        return Err(error_response(
+            StatusCode::CONFLICT,
+            &format!("the name is taken: a crate called {other} already exists"),
+        ));
+    }
+    let owners = load_owners(&name)
+        .await
+        .map_err(|e| storage_error("failed to read the crate's owners", &e))?;
+    if existing.is_some() && !caller.may_change_versions(&owners) {
+        return Err(error_response(
+            StatusCode::FORBIDDEN,
+            "only an owner of this crate or an admin may publish it",
+        ));
+    }
+    if tokio::fs::metadata(&crate_path).await.is_ok() {
+        return Err(error_response(
+            StatusCode::CONFLICT,
+            "this version has already been published",
+        ));
+    }
+
+    // The publisher of a new crate is its first owner.
+    if existing.is_none()
+        && let Caller::Known(claims) = &caller
+    {
+        let owner = Owner {
+            id: 1,
+            login: claims.sub.clone(),
+            name: None,
+        };
+        save_owners(&name, &[owner])
+            .await
+            .map_err(|e| storage_error("failed to record the crate's owner", &e))?;
+    }
+
+    let record = IndexRecord::new(meta, sha256_of(data));
+    let line = format!("{}\n", quench_serde::json::to_string(&record));
+
+    write_atomic(&crate_path, data)
+        .await
+        .map_err(|e| storage_error("failed to write the crate file", &e))?;
+
+    let indexed = match appended(&index_path, &line).await {
+        Ok(content) => write_atomic(&index_path, &content).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = indexed {
+        // Without its index line the version does not exist: take the file back so it can be published again.
+        let _ = tokio::fs::remove_file(&crate_path).await;
+        return Err(storage_error("failed to write the index entry", &e));
+    }
+    Ok(())
 }
 
 #[put("/api/v1/crates/new")]
 #[quench_log::instrument(skip(body))]
 pub async fn handle(
     AuthorizationHeader(authorization): AuthorizationHeader,
+    caller: Caller,
     RawBody(body): RawBody,
 ) -> Response {
     let mut body = body.into_body();
@@ -292,6 +297,9 @@ pub async fn handle(
     }
 
     let json_len = u32::from_le_bytes(buffer[..4].try_into().unwrap()) as usize;
+    if json_len > MAX_METADATA_BYTES {
+        return error_response(StatusCode::PAYLOAD_TOO_LARGE, "the metadata is too large");
+    }
     if let Err(response) = fill(
         &mut body,
         &mut buffer,
@@ -321,46 +329,40 @@ pub async fn handle(
             .unwrap(),
     ) as usize;
 
-    if !validate_crate_name(&meta.name) {
+    // `index` is the registry's own directory beside the crates.
+    if !validate_crate_name(&meta.name) || meta.name.eq_ignore_ascii_case("index") {
         return error_response(StatusCode::UNPROCESSABLE_ENTITY, "invalid crate name");
     }
     if !validate_version(&meta.vers) {
         return error_response(StatusCode::UNPROCESSABLE_ENTITY, "invalid version string");
     }
-
-    let Some(crate_path) = crate_file_path(&meta.name, &meta.vers) else {
+    if let Some(problem) = oversized(&meta) {
+        return error_response(StatusCode::UNPROCESSABLE_ENTITY, problem);
+    }
+    if crate_len > max_crate_bytes() {
         return error_response(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "invalid crate name or version",
-        );
-    };
-
-    if tokio::fs::metadata(&crate_path).await.is_ok() {
-        return error_response(
-            StatusCode::CONFLICT,
-            "this version has already been published",
+            StatusCode::PAYLOAD_TOO_LARGE,
+            &format!("the crate file is larger than {} bytes", max_crate_bytes()),
         );
     }
 
-    let initial_crate_data = &buffer[crate_len_offset + 4..];
-    let cksum = match write_crate(&crate_path, initial_crate_data, &mut body, crate_len).await {
-        Ok(cksum) => cksum,
-        Err(response) => return response,
-    };
+    let start = crate_len_offset + 4;
+    if let Err(response) = fill(
+        &mut body,
+        &mut buffer,
+        start + crate_len,
+        "payload truncated (crate tarball)",
+    )
+    .await
+    {
+        return response;
+    }
+    let data = &buffer[start..start + crate_len];
+    if let Err(problem) = package::verify(data, &meta.name, &meta.vers) {
+        return error_response(StatusCode::UNPROCESSABLE_ENTITY, &problem);
+    }
 
-    let index_name = meta.name.clone();
-    let record = IndexRecord::new(meta, cksum);
-
-    let record_line = format!("{}\n", quench_serde::json::to_string(&record));
-
-    let Some(index_path) = index_file_path(&index_name) else {
-        return error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "failed to resolve index path",
-        );
-    };
-
-    if let Err(response) = append_index(&index_path, &record_line).await {
+    if let Err(response) = store(meta, data, caller).await {
         return response;
     }
 
@@ -387,5 +389,5 @@ fn error_response(status: StatusCode, detail: &str) -> Response {
 }
 
 pub fn register_routes() {
-    let _ = handle as fn(_, _) -> _;
+    let _ = handle as fn(_, _, _) -> _;
 }

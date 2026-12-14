@@ -358,3 +358,48 @@ async fn repeated_failures_from_the_same_client_eventually_get_throttled() {
     let resp = app.call(req).await;
     assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
 }
+
+#[quench_test::test]
+async fn a_pull_only_token_can_neither_push_nor_delete() {
+    let config = config(true);
+    let app = test_app(config.clone());
+    let auth = bearer(&config, "repository:app/web:pull");
+
+    for (method, path, expected) in [
+        (Method::GET, "/v2/app/web/manifests/latest", StatusCode::OK),
+        (Method::HEAD, "/v2/app/web/blobs/sha256:0", StatusCode::OK),
+        (
+            Method::PUT,
+            "/v2/app/web/manifests/latest",
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::POST,
+            "/v2/app/web/blobs/uploads/",
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::PATCH,
+            "/v2/app/web/blobs/uploads/1",
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::DELETE,
+            "/v2/app/web/manifests/sha256:0",
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::DELETE,
+            "/v2/app/web/blobs/uploads/1",
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        let req = req_with_headers(
+            method.clone(),
+            path,
+            "10.0.0.77",
+            &[("authorization", &auth)],
+        );
+        assert_eq!(app.call(req).await.status(), expected, "{method} {path}");
+    }
+}

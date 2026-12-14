@@ -8,10 +8,13 @@ use quench_http::prelude::{Endpoint, Middleware, Request, Response, wrap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+pub mod access;
 pub mod index;
 pub mod ops;
 pub mod owners;
+pub mod package;
 pub mod search;
+pub mod store;
 
 /// On-disk path for a `.crate` tarball: `<root>/<n>/<version>/<n>-<version>.crate`.
 #[must_use]

@@ -74,3 +74,31 @@ async fn handle_resumes_after_the_last_seen_repository() {
         vec!["beta".to_string(), "gamma".to_string()]
     );
 }
+
+/// The catalog as the holder of a token with `scope` sees it.
+async fn listed_for(scope: &str) -> Vec<String> {
+    let (app, container) = app().await;
+    let mut req = support::req(Method::GET, "/v2/_catalog", &container);
+    req.extensions_mut()
+        .insert(warehouse_service::docker_token::DockerClaims {
+            sub: "someone".to_string(),
+            service: "warehouse".to_string(),
+            scope: scope.to_string(),
+            iat: 0,
+            exp: usize::MAX,
+        });
+    let body = support::json_body(app.call(req).await).await;
+    quench_serde::from_value::<CatalogResponseForTest>(&body)
+        .unwrap()
+        .repositories
+}
+
+#[quench_test::test]
+async fn handle_lists_only_what_the_token_may_pull() {
+    let _storage = with_repos(&["alpha", "beta"]);
+    assert_eq!(listed_for("registry:catalog:*").await, ["alpha", "beta"]);
+    assert_eq!(listed_for("repository:beta:pull").await, ["beta"]);
+    assert!(listed_for("repository:beta:push").await.is_empty());
+    assert!(listed_for("docker").await.is_empty());
+    assert!(listed_for("").await.is_empty());
+}

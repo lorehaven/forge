@@ -55,9 +55,12 @@ pub fn docker(env: &Env, state: &State) -> View {
             let tag = env.query("tag");
             let tags = tags_of(&state, &selected);
             let meta_of = tags.iter().find(|t| t.tag == tag);
+            let can_manage = state
+                .overview
+                .with(|o| o.as_ref().is_some_and(|o| o.can_manage));
             let body = meta_of.map_or_else(
                 || empty(env.t.t("ui_empty_select_tag")).into_view(),
-                |meta_of| details(&env, &state, &selected, meta_of).into_view(),
+                |meta_of| details(&env, &state, &selected, meta_of, can_manage).into_view(),
             );
             div()
                 .class("wh-detail")
@@ -169,7 +172,7 @@ fn node_view(
     li().child(details)
 }
 
-fn details(env: &Env, state: &State, repo: &str, tag: &DockerTag) -> Element {
+fn details(env: &Env, state: &State, repo: &str, tag: &DockerTag, can_manage: bool) -> Element {
     let unknown = || span().text(env.t.t("ui_meta_unknown"));
     let media = tag.media_type.as_deref().map_or_else(
         || meta(env.t.t("ui_meta_media_type"), unknown()),
@@ -187,6 +190,15 @@ fn details(env: &Env, state: &State, repo: &str, tag: &DockerTag) -> Element {
             )
         },
     );
+    let list = div()
+        .class("wh-meta-list")
+        .child(meta_text(env.t.t("ui_meta_tag"), &tag.tag))
+        .child(meta_text(env.t.t("ui_meta_digest"), &tag.digest))
+        .child(media)
+        .child(size);
+    if !can_manage {
+        return list;
+    }
     let delete = {
         let (state, repo, tag) = (state.clone(), repo.to_string(), tag.clone());
         move || {
@@ -202,20 +214,14 @@ fn details(env: &Env, state: &State, repo: &str, tag: &DockerTag) -> Element {
             );
         }
     };
-    div()
-        .class("wh-meta-list")
-        .child(meta_text(env.t.t("ui_meta_tag"), &tag.tag))
-        .child(meta_text(env.t.t("ui_meta_digest"), &tag.digest))
-        .child(media)
-        .child(size)
-        .child(
-            div().class("wh-actions-row").child(
-                button()
-                    .attr("type", "button")
-                    .attr("id", "delete-image")
-                    .class("wh-btn wh-danger")
-                    .on_click(delete)
-                    .text(env.t.t("ui_delete_image")),
-            ),
-        )
+    list.child(
+        div().class("wh-actions-row").child(
+            button()
+                .attr("type", "button")
+                .attr("id", "delete-image")
+                .class("wh-btn wh-danger")
+                .on_click(delete)
+                .text(env.t.t("ui_delete_image")),
+        ),
+    )
 }

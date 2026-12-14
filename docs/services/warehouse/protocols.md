@@ -24,9 +24,9 @@ cargo publish --registry ennor
 
 * `GET /index/config.json` returns `{"dl": "<REGISTRY_BASE_URL><base>/api/v1/crates/{crate}/{version}/download", "api": "<REGISTRY_BASE_URL><base>"}` and `"auth-required": true` when `CRATES_REQUIRE_AUTH_FOR_READS` is on. `REGISTRY_BASE_URL` defaults to `https://localhost`.
 * Index files are at the crates.io layout: `1/a`, `2/ab`, `3/a/abc`, `ab/cd/abcd...` (names lower-cased). One JSON line per version: `name`, `vers`, `deps` (`name`, `req`, `features`, `optional`, `default_features`, `target`, `kind`, `registry`?, `package`?), `cksum` (SHA-256 of the tarball), `features`, `features2`?, `yanked`, `links`?, `rust_version`?, `v: 1`.
-* Publish (`PUT /api/v1/crates/new`) carries Cargo's framing: `u32 LE` length of the metadata JSON, the JSON, `u32 LE` length of the `.crate`, the tarball. A version can be published once (`409`); there is no overwrite.
+* Publish (`PUT /api/v1/crates/new`) carries Cargo's framing: `u32 LE` length of the metadata JSON, the JSON, `u32 LE` length of the `.crate`, the tarball. A version can be published once (`409`); there is no overwrite. The tarball must match its metadata, and names that differ only in case or `-`/`_` are one name.
 * Yank: `DELETE /api/v1/crates/{name}/{version}/yank`, unyank `PUT .../unyank`; both rewrite the index line's `yanked`.
-* Owners (`GET|PUT|DELETE /api/v1/crates/{name}/owners`) are stored in `<name>/owners.json` and are informational.
+* Owners (`GET|PUT|DELETE /api/v1/crates/{name}/owners`) are stored in `<name>/owners.json`; who may do what with an owned crate is in [permissions](permissions.md#crate-ownership).
 * Search (`GET /api/v1/crates?q=`) scans the storage directory.
 
 On disk (`CRATES_STORAGE_PATH`): `<name>/<version>/<name>-<version>.crate`, `<name>/owners.json`, `index/<prefix>/<name>`.

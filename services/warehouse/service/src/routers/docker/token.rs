@@ -78,26 +78,34 @@ pub async fn handle(
     .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR))
 }
 
+/// The scope that lists every repository.
+pub const CATALOG_SCOPE: &str = "registry:catalog:*";
+
 /// Narrows the requested registry scope to what the caller's realm grants allow.
 ///
 /// `pull` needs `warehouse:read` or `warehouse:write`, every other action (`push`, `delete`, `*`)
-/// needs `warehouse:write`. Without a user (auth disabled) the request is granted as asked.
+/// needs `warehouse:write`; the whole catalog (`registry:catalog:*`) goes with `pull`. A reader who asks for no scope gets
+/// the catalog, which is how `warehouse docker catalog` asks. Without a user (auth disabled) the request is granted as
+/// asked.
 #[must_use]
 pub fn granted_scope(requested: Option<&str>, user: Option<&User>) -> String {
-    let Some(requested) = requested else {
-        return "docker".to_string();
-    };
     let Some(user) = user else {
-        return requested.to_string();
+        return requested.unwrap_or("docker").to_string();
     };
     let write = user.can("warehouse", "write");
     let read = write || user.can("warehouse", "read");
+    let Some(requested) = requested else {
+        return if read { CATALOG_SCOPE } else { "docker" }.to_string();
+    };
 
     requested
         .split_whitespace()
         .filter_map(|entry| {
             let mut parts = entry.splitn(3, ':');
             let (kind, name, actions) = (parts.next()?, parts.next()?, parts.next()?);
+            if entry == CATALOG_SCOPE {
+                return read.then(|| entry.to_string());
+            }
             if kind != "repository" {
                 return None;
             }

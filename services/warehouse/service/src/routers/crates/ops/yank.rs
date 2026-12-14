@@ -1,3 +1,6 @@
+use crate::routers::crates::access::Caller;
+use crate::routers::crates::owners::load_owners;
+use crate::routers::crates::store::{lock_crate, write_atomic};
 use crate::routers::crates::{
     crate_file_path, index_file_path, validate_crate_name, validate_version,
 };
@@ -11,28 +14,54 @@ pub struct OkResponse {
 
 #[delete("/api/v1/crates/{name}/{version}/yank")]
 #[quench_log::instrument]
-pub async fn handle(Path((name, version)): Path<(String, String)>) -> Response {
-    if !validate_crate_name(&name) || !validate_version(&version) {
+pub async fn handle(Path((name, version)): Path<(String, String)>, caller: Caller) -> Response {
+    change(&name, &version, &caller, true).await
+}
+
+/// The cargo API's answer to a yank or an unyank.
+pub async fn change(name: &str, version: &str, caller: &Caller, yanked: bool) -> Response {
+    if !validate_crate_name(name) || !validate_version(version) {
         return not_found();
     }
 
-    let Some(crate_path) = crate_file_path(&name, &version) else {
+    let Some(crate_path) = crate_file_path(name, version) else {
         return not_found();
     };
     if tokio::fs::metadata(&crate_path).await.is_err() {
         return not_found();
     }
 
-    match set_yanked(&name, &version, true).await {
+    match load_owners(name).await {
+        Ok(owners) if caller.may_change_versions(&owners) => {}
+        Ok(_) => {
+            return failure(
+                StatusCode::FORBIDDEN,
+                "only an owner of this crate or an admin may yank or unyank it",
+            );
+        }
+        Err(e) => {
+            quench_log::error!("Failed to read the owners of {name}: {e}");
+            return failure(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "failed to read the crate's owners",
+            );
+        }
+    }
+
+    match set_yanked(name, version, yanked).await {
         Ok(true) => Response::json(StatusCode::OK, &OkResponse { ok: true })
             .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR)),
         Ok(false) => not_found(),
-        Err(msg) => Response::json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &quench_serde::json!({ "errors": [{ "detail": msg }] }),
-        )
-        .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR)),
+        Err(msg) => failure(StatusCode::INTERNAL_SERVER_ERROR, &msg),
     }
+}
+
+fn failure(status: StatusCode, detail: &str) -> Response {
+    Response::json(
+        status,
+        &quench_serde::json!({ "errors": [{ "detail": detail }] }),
+    )
+    .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR))
 }
 
 /// Sets `yanked` for `version`'s index entry; also used by unyank.
@@ -41,6 +70,8 @@ pub async fn set_yanked(name: &str, version: &str, yanked_value: bool) -> Result
     let Some(index_path) = index_file_path(name) else {
         return Err("failed to resolve index path".into());
     };
+
+    let _guard = lock_crate(name).await;
 
     let Ok(content) = tokio::fs::read_to_string(&index_path).await else {
         return Ok(false); // no index file - version not found
@@ -73,7 +104,7 @@ pub async fn set_yanked(name: &str, version: &str, yanked_value: bool) -> Result
     }
 
     let new_content = new_lines.join("\n") + "\n";
-    tokio::fs::write(&index_path, new_content.as_bytes())
+    write_atomic(&index_path, new_content.as_bytes())
         .await
         .map_err(|e| format!("failed to write index file: {e}"))?;
 
@@ -89,5 +120,5 @@ fn not_found() -> Response {
 }
 
 pub fn register_routes() {
-    let _ = handle as fn(_) -> _;
+    let _ = handle as fn(_, _) -> _;
 }

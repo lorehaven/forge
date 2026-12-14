@@ -37,7 +37,7 @@ impl WarehouseAuth {
 
 #[async_trait]
 impl Middleware for WarehouseAuth {
-    async fn handle(&self, req: Request, next: &dyn Endpoint) -> Response {
+    async fn handle(&self, mut req: Request, next: &dyn Endpoint) -> Response {
         // Only protect /v2/*
         if !req.uri().path().starts_with("/v2/") {
             return next.call(req).await;
@@ -80,6 +80,8 @@ impl Middleware for WarehouseAuth {
             return denied();
         }
 
+        // For handlers that answer with less than everything, as the catalog does.
+        req.extensions_mut().insert(claims);
         next.call(req).await
     }
 }

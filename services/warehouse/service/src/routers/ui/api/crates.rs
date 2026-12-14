@@ -2,7 +2,10 @@
 
 use super::{Session, error, internal, no_content, ok};
 use crate::domain::crate_index::{IndexRecord, list_crates, list_versions};
+use crate::routers::crates::access::Caller;
 use crate::routers::crates::ops::yank::set_yanked;
+use crate::routers::crates::owners::load_owners;
+use crate::routers::crates::validate_crate_name;
 use quench_http::prelude::{Json, Path, Response, get, http::StatusCode, post};
 use warehouse_core::{CrateDep, CrateRef, CrateVersion};
 
@@ -61,8 +64,20 @@ pub async fn versions(session: Session, Path(name): Path<String>) -> Response {
 }
 
 async fn yank_state(session: Session, body: CrateRef, yanked: bool) -> Response {
-    if let Err(response) = session.require() {
-        return response;
+    let claims = match session.manager() {
+        Ok(claims) => claims,
+        Err(response) => return response,
+    };
+    if !validate_crate_name(&body.name) {
+        return error(StatusCode::NOT_FOUND, "api_error_crate_version_not_found");
+    }
+    match load_owners(&body.name).await {
+        Ok(owners) if Caller::Known(claims).may_change_versions(&owners) => {}
+        Ok(_) => return error(StatusCode::FORBIDDEN, "api_error_forbidden"),
+        Err(problem) => {
+            quench_log::error!("UI owners lookup failed: {problem}");
+            return internal();
+        }
     }
     match set_yanked(&body.name, &body.version, yanked).await {
         Ok(true) => no_content(),

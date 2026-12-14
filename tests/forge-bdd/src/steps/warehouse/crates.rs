@@ -2,6 +2,16 @@ use crate::world::ForgeWorld;
 use quench_core::time::Time;
 use quench_test_bdd::{given, when};
 
+/// A `.crate` the registry accepts: a gzipped tar holding the manifest of that name and version.
+#[must_use]
+pub fn crate_file(name: &str, version: &str) -> Vec<u8> {
+    let manifest = format!("[package]\nname = \"{name}\"\nversion = \"{version}\"\n");
+    let mut tar = quench_archive::tar::Builder::default();
+    tar.append_file(&format!("{name}-{version}/Cargo.toml"), manifest.as_bytes())
+        .expect("a short path fits a tar header");
+    quench_archive::gzip::compress(&tar.finish())
+}
+
 #[given(expr = "a crate {string} version {string} is published")]
 #[when(expr = "a crate {string} version {string} is published")]
 async fn publish_crate(world: &mut ForgeWorld, name: String, version: String) {
@@ -42,14 +52,14 @@ async fn publish_crate(world: &mut ForgeWorld, name: String, version: String) {
     let metadata_str = quench_serde::json::to_string(&metadata);
     let metadata_len = u32::try_from(metadata_str.len()).expect("payload length fits in u32");
 
-    let crate_data = b"mock crate content";
+    let crate_data = crate_file(&unique_name, &version);
     let crate_len = u32::try_from(crate_data.len()).expect("payload length fits in u32");
 
     let mut body = Vec::new();
     body.extend_from_slice(&metadata_len.to_le_bytes());
     body.extend_from_slice(metadata_str.as_bytes());
     body.extend_from_slice(&crate_len.to_le_bytes());
-    body.extend_from_slice(crate_data);
+    body.extend_from_slice(&crate_data);
 
     let res = rb
         .body(body)

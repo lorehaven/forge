@@ -343,7 +343,7 @@ fn the_tags_of_another_repository_are_not_shown() {
 
 #[quench_test::test]
 fn deleting_an_image_is_confirmed_first_and_then_asked_for() {
-    let l = started("/warehouse/ui/docker/catalog?repo=app&tag=1", false);
+    let l = started("/warehouse/ui/docker/catalog?repo=app&tag=1", true);
     l.send(Msg::DockerRepos(repos()));
     l.send(Msg::DockerTags {
         repo: "app".into(),
@@ -458,8 +458,30 @@ fn dependencies_are_grouped() {
 }
 
 #[quench_test::test]
-fn a_crate_version_is_yanked_and_then_unyanked_by_one_click() {
+fn without_the_write_grant_there_is_nothing_to_delete_or_yank() {
+    let l = started("/warehouse/ui/docker/catalog?repo=app&tag=1", false);
+    l.send(Msg::DockerRepos(repos()));
+    l.send(Msg::DockerTags {
+        repo: "app".into(),
+        tags: vec![tag("1", "sha256:aa")],
+    });
+    assert!(l.text().contains("sha256:aa"), "{}", l.text());
+    assert!(!present(&l.r, "delete-image"));
+
     let l = started("/warehouse/ui/crates/catalog?repo=alpha&tag=1.0.0", false);
+    l.send(Msg::Crates(crate_names()));
+    l.send(Msg::CrateVersions {
+        name: "alpha".into(),
+        versions: vec![version("1.0.0", false), version("1.1.0", true)],
+    });
+    assert!(!present(&l.r, "yank"));
+    l.follow(("data-version", "1.1.0"));
+    assert!(!present(&l.r, "unyank"));
+}
+
+#[quench_test::test]
+fn a_crate_version_is_yanked_and_then_unyanked_by_one_click() {
+    let l = started("/warehouse/ui/crates/catalog?repo=alpha&tag=1.0.0", true);
     l.send(Msg::Crates(crate_names()));
     l.send(Msg::CrateVersions {
         name: "alpha".into(),
@@ -1413,7 +1435,7 @@ fn yanking_the_version_that_is_open_by_default_keeps_it_open() {
     l.click("button", "yank");
     assert_eq!(l.url(), "/warehouse/ui/rivets/catalog?repo=base&tag=1.0.0");
 
-    let l = started("/warehouse/ui/crates/catalog?repo=alpha", false);
+    let l = started("/warehouse/ui/crates/catalog?repo=alpha", true);
     l.send(Msg::Crates(crate_names()));
     l.send(Msg::CrateVersions {
         name: "alpha".into(),

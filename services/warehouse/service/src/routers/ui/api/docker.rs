@@ -45,10 +45,10 @@ pub async fn tags(session: Session, Query(query): Query<RepoQuery>) -> Response 
     }
 }
 
-/// Deletes the manifest the digest names and every tag of the repository that points at it. As before, any session may.
+/// Deletes the manifest the digest names and every tag of the repository that points at it. Needs `warehouse:write`.
 #[post("/ui/api/docker/delete-image")]
 pub async fn delete_image(session: Session, Json(body): Json<ImageRef>) -> Response {
-    if let Err(response) = session.require() {
+    if let Err(response) = session.manager() {
         return response;
     }
     if !validate_digest(&body.digest) {

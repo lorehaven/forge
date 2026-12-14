@@ -13,14 +13,14 @@ The code checks **only the `write` action** (and a wildcard role) for the blanke
 
 | Area | Read | Write |
 |---|---|---|
-| Crates | nothing; or, with `CRATES_REQUIRE_AUTH_FOR_READS=true`, any valid realm identity (audience `warehouse`) | `warehouse:write` (publish, yank, unyank, owner changes) |
+| Crates | nothing; or, with `CRATES_REQUIRE_AUTH_FOR_READS=true`, any valid realm identity (audience `warehouse`) | `warehouse:write` (publish, yank, unyank, owner changes); a crate with owners also needs an owner or an admin |
 | Docker | a registry token whose scope allows `pull` for the repository | a registry token whose scope allows `push` |
 | Files, static storage | any valid realm identity | `warehouse:write` |
 | Files, dynamic storage | owner, wildcard role, or `warehouse:storage:<name>:read` | owner, wildcard role, or `warehouse:storage:<name>:write` |
 | Files, administration (`POST/PATCH/DELETE /api/v1/files...`) | | `warehouse:write` |
 | Artifacts, rivets | any valid realm identity | `warehouse:write` |
 | `/admin/*` | | `warehouse:write` |
-| Management API (`/ui/api`) | any session | `warehouse:write` for artifact/rivet yank, storage create/edit/delete, file delete; **no check** for crate yank/unyank and Docker image delete |
+| Management API (`/ui/api`) | any session | `warehouse:write` for crate, artifact and rivet yank, Docker image delete, storage create/edit/delete, file delete; a crate with owners also needs an owner or an admin |
 
 `Claims::can("warehouse", "write")` is true for a token whose `scope` lists `warehouse:write` or a wildcard role (`admin`, `service`). `RequireWrite` checks the action against the service name of this process (`SERVICE_NAME`, `warehouse` in all deployments).
 
@@ -60,11 +60,19 @@ Applies to the `path` query of `GET|HEAD|PUT|DELETE /api/v1/files/{storage}/file
 ## Docker authorisation in detail
 
 1. Client calls `/v2/...` without a token: `401` with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`.
-2. Client calls `GET /token?service=<SERVICE_NAME>&scope=repository:<repo>:pull,push` with Basic credentials; the realm user must exist and the password match (`UserDb::validate`). The issued token's `scope` is the request narrowed to the user's grants: `pull` needs `warehouse:read` or `warehouse:write`, every other action (`push`, `delete`, `*`) needs `warehouse:write`; entries left with no action are dropped (a user with no warehouse grant gets an empty scope and can reach nothing). With auth off the scope is as requested. No scope at all gives `docker`.
-3. `WarehouseAuth` checks, for `/v2/<repo>/(blobs|manifests|tags/list)...`, that some scope entry has type `repository`, repository equal to the path's (or `*`) and an action list containing the needed action (`pull` for GET/HEAD, `push` for POST/PATCH/PUT/DELETE) or `*`. `/v2/`, `/v2/_catalog` and paths with no repository are not scope-checked.
+2. Client calls `GET /token?service=<SERVICE_NAME>&scope=repository:<repo>:pull,push` with Basic credentials; the realm user must exist and the password match (`UserDb::validate`). The issued token's `scope` is the request narrowed to the user's grants: `pull` needs `warehouse:read` or `warehouse:write`, every other action (`push`, `delete`, `*`) needs `warehouse:write`; entries left with no action are dropped (a user with no warehouse grant gets an empty scope and can reach nothing). `registry:catalog:*` is granted to whoever may pull. With auth off the scope is as requested. No scope at all gives `registry:catalog:*` to whoever may pull and `docker` to anyone else.
+3. `WarehouseAuth` checks, for `/v2/<repo>/(blobs|manifests|tags/list)...`, that some scope entry has type `repository`, repository equal to the path's (or `*`) and an action list containing the needed action (`pull` for GET/HEAD, `push` for POST/PATCH/PUT/DELETE) or `*`. `/v2/` and paths with no repository are not scope-checked. `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
 4. Failed authentications are counted per client (first `X-Forwarded-For` entry, else `unknown`): after `MAX_AUTH_FAILURES_PER_MINUTE` (default 30) within `AUTH_FAILURE_WINDOW_SECONDS` (default 60), answer `429` (`DENIED`, `too many authentication attempts`); a success clears the count. In-process only.
 
-Consequence: a realm user can pull or push only if their warehouse grants allow it. `GET /v2/_catalog` is still not scope-checked.
+Consequence: a realm user can pull or push only if their warehouse grants allow it.
+
+## Crate ownership
+
+Every change to a crate needs `warehouse:write`. On top of that:
+
+* The publisher of a new crate is recorded as its first owner.
+* A crate with owners is published, yanked, unyanked and given owners by an owner or an admin (a wildcard role) only. Only an admin may remove the last owner.
+* A crate without owners (published before they were recorded) is open to every writer; only an admin may give it owners.
 
 ## Cargo clients
 

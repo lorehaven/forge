@@ -22,3 +22,10 @@ Feature: Docker Registry API
   Scenario: Delete manifest with invalid token
     When DELETE request is sent to "/v2/test-delete-repo/manifests/sha256:0000000000000000000000000000000000000000000000000000000000000000" with token
     Then response status should be 401
+
+  Scenario: A pull-only token can neither push nor delete
+    Given a registry token that allows only "repository:bdd/pull-only:pull"
+    When PUT request is sent to "/v2/bdd/pull-only/manifests/latest" with token and valid manifest
+    Then response status should be 403
+    When DELETE request is sent to "/v2/bdd/pull-only/manifests/sha256:0000000000000000000000000000000000000000000000000000000000000000" with token
+    Then response status should be 403

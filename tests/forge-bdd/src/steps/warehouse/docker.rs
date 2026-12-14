@@ -1,5 +1,7 @@
 use crate::world::ForgeWorld;
 use quench_core::base64::STANDARD;
+use quench_core::time::Time;
+use quench_crypto::jwt::{Algorithm, EncodingKey, Header, encode};
 use quench_serde::Value;
 
 #[quench_test_bdd::when(expr = "GET request is sent to {string} with token")]
@@ -242,4 +244,34 @@ fn check_tags(world: &mut ForgeWorld) {
         .as_ref()
         .expect("No JSON response available");
     assert!(json["tags"].is_array());
+}
+
+/// A registry token allowing exactly `scope`, signed with the secret the harness starts warehouse with. `/token` narrows
+/// a real account to the same thing, but needs a realm that warehouse and gatehouse share, which this suite has not.
+#[quench_test_bdd::given(expr = "a registry token that allows only {string}")]
+#[allow(
+    clippy::needless_pass_by_ref_mut,
+    reason = "the step macro requires `&mut World` as the first parameter"
+)]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "the step macro passes captures by value"
+)]
+fn registry_token(world: &mut ForgeWorld, scope: String) {
+    let now = usize::try_from(Time::now().timestamp()).expect("a time after 1970");
+    let claims = quench_serde::json!({
+        "sub": "bdd-puller",
+        "service": "warehouse",
+        "scope": scope,
+        "iat": now,
+        "exp": now + 300,
+    });
+    world.token = Some(
+        encode(
+            &Header::new(Algorithm::HS256),
+            &claims,
+            &EncodingKey::from_secret(b"bdd-docker-token-secret"),
+        )
+        .expect("an HS256 token"),
+    );
 }

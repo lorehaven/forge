@@ -368,6 +368,7 @@ name = "forge-bdd"
 version = "0.2.0"
 dependencies = [
  "forge-sectest",
+ "quench-archive",
  "quench-args",
  "quench-client",
  "quench-core",

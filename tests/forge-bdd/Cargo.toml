@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 tokio = { workspace = true }
+quench-archive = { workspace = true }
 quench-args = { workspace = true }
 quench-client = { workspace = true }
 quench-core = { workspace = true }

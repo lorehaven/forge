@@ -1,4 +1,6 @@
-use crate::routers::crates::{crates_storage_root, validate_crate_name};
+use crate::routers::crates::access::Caller;
+use crate::routers::crates::crates_storage_root;
+use crate::routers::crates::store::{existing_name, lock_crate, write_atomic};
 use quench_http::prelude::{Json, Path, Response, delete, get, http::StatusCode, put};
 use quench_serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -10,25 +12,24 @@ fn owners_path(name: &str) -> PathBuf {
         .join("owners.json")
 }
 
-async fn load_owners(name: &str) -> Option<Vec<Owner>> {
-    let path = owners_path(name);
-    let data = tokio::fs::read(&path).await.ok()?;
-    quench_serde::json::from_slice(&data).ok()
-}
-
-async fn save_owners(name: &str, owners: &[Owner]) -> std::io::Result<()> {
-    let path = owners_path(name);
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
+/// The crate's owners; none when none were ever recorded.
+///
+/// # Errors
+/// When the file is there but cannot be read: that must not pass for "no owners".
+pub async fn load_owners(name: &str) -> std::io::Result<Vec<Owner>> {
+    match tokio::fs::read(owners_path(name)).await {
+        Ok(data) => quench_serde::json::from_slice(&data)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
     }
-    let data = quench_serde::json::to_string_pretty(owners).into_bytes();
-    tokio::fs::write(&path, data).await
 }
 
-/// Whether the crate has been published.
-async fn crate_exists(name: &str) -> bool {
-    let path = PathBuf::from(crates_storage_root()).join(name);
-    tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_dir())
+/// # Errors
+/// When the file cannot be written.
+pub async fn save_owners(name: &str, owners: &[Owner]) -> std::io::Result<()> {
+    let data = quench_serde::json::to_string_pretty(owners).into_bytes();
+    write_atomic(&owners_path(name), &data).await
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,120 +58,123 @@ pub struct OkResponse {
 
 #[get("/api/v1/crates/{name}/owners")]
 pub async fn list(Path(name): Path<String>) -> Response {
-    let name = name.to_ascii_lowercase();
-
-    if !validate_crate_name(&name) {
+    let Some(name) = existing_name(&name) else {
         return not_found();
+    };
+    match load_owners(&name).await {
+        Ok(owners) => Response::json(StatusCode::OK, &OwnersResponse { users: owners })
+            .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR)),
+        Err(e) => failure(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("failed to read owners: {e}"),
+        ),
     }
-    if !crate_exists(&name).await {
-        return not_found();
-    }
-
-    let owners = load_owners(&name).await.unwrap_or_default();
-    Response::json(StatusCode::OK, &OwnersResponse { users: owners })
-        .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR))
 }
 
 #[put("/api/v1/crates/{name}/owners")]
-pub async fn add(Path(name): Path<String>, Json(body): Json<OwnersRequest>) -> Response {
-    let name = name.to_ascii_lowercase();
-
-    if !validate_crate_name(&name) {
-        return not_found();
-    }
-    if !crate_exists(&name).await {
-        return not_found();
-    }
-    if body.users.is_empty() {
-        return Response::json(
-            StatusCode::BAD_REQUEST,
-            &quench_serde::json!({ "errors": [{ "detail": "users list must not be empty" }] }),
-        )
-        .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR));
-    }
-
-    let mut owners = load_owners(&name).await.unwrap_or_default();
-
-    let mut next_id = owners.iter().map(|o| o.id).max().unwrap_or(0) + 1;
-
-    for login in &body.users {
-        let login = login.trim().to_string();
-        if login.is_empty() {
-            continue;
+pub async fn add(
+    Path(name): Path<String>,
+    caller: Caller,
+    Json(body): Json<OwnersRequest>,
+) -> Response {
+    change(&name, &caller, &body, |owners| {
+        let mut next_id = owners.iter().map(|o| o.id).max().unwrap_or(0) + 1;
+        for login in &body.users {
+            let login = login.trim().to_string();
+            if login.is_empty() || owners.iter().any(|o| o.login.eq_ignore_ascii_case(&login)) {
+                continue;
+            }
+            owners.push(Owner {
+                id: next_id,
+                login,
+                name: None,
+            });
+            next_id += 1;
         }
-        if owners.iter().any(|o| o.login.eq_ignore_ascii_case(&login)) {
-            continue;
-        }
-        owners.push(Owner {
-            id: next_id,
-            login,
-            name: None,
-        });
-        next_id += 1;
-    }
-
-    if let Err(e) = save_owners(&name, &owners).await {
-        return Response::json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &quench_serde::json!({ "errors": [{ "detail": format!("failed to save owners: {e}") }] }),
-        )
-        .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR));
-    }
-
-    Response::json(StatusCode::OK, &OkResponse { ok: true })
-        .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR))
+    })
+    .await
 }
 
 #[delete("/api/v1/crates/{name}/owners")]
-pub async fn remove(Path(name): Path<String>, Json(body): Json<OwnersRequest>) -> Response {
-    let name = name.to_ascii_lowercase();
+pub async fn remove(
+    Path(name): Path<String>,
+    caller: Caller,
+    Json(body): Json<OwnersRequest>,
+) -> Response {
+    change(&name, &caller, &body, |owners| {
+        let remove_set: std::collections::HashSet<String> = body
+            .users
+            .iter()
+            .map(|u| u.trim().to_ascii_lowercase())
+            .collect();
+        owners.retain(|o| !remove_set.contains(&o.login.to_ascii_lowercase()));
+    })
+    .await
+}
 
-    if !validate_crate_name(&name) {
+/// Edits the owners of a published crate for a caller who may.
+async fn change(
+    name: &str,
+    caller: &Caller,
+    body: &OwnersRequest,
+    edit: impl FnOnce(&mut Vec<Owner>) + Send,
+) -> Response {
+    let Some(name) = existing_name(name) else {
         return not_found();
-    }
-    if !crate_exists(&name).await {
-        return not_found();
-    }
+    };
     if body.users.is_empty() {
-        return Response::json(
-            StatusCode::BAD_REQUEST,
-            &quench_serde::json!({ "errors": [{ "detail": "users list must not be empty" }] }),
-        )
-        .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR));
+        return failure(StatusCode::BAD_REQUEST, "users list must not be empty");
     }
 
-    let mut owners = load_owners(&name).await.unwrap_or_default();
+    let _guard = lock_crate(&name).await;
+    let mut owners = match load_owners(&name).await {
+        Ok(owners) => owners,
+        Err(e) => {
+            return failure(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("failed to read owners: {e}"),
+            );
+        }
+    };
+    if !caller.may_change_owners(&owners) {
+        return failure(
+            StatusCode::FORBIDDEN,
+            "only an owner of this crate or an admin may change its owners",
+        );
+    }
 
-    let remove_set: std::collections::HashSet<String> = body
-        .users
-        .iter()
-        .map(|u| u.trim().to_ascii_lowercase())
-        .collect();
-
-    owners.retain(|o| !remove_set.contains(&o.login.to_ascii_lowercase()));
+    let had_owners = !owners.is_empty();
+    edit(&mut owners);
+    // A crate without owners is open to every writer, so only an admin may leave it like that.
+    if had_owners && owners.is_empty() && !caller.is_admin() {
+        return failure(StatusCode::FORBIDDEN, "a crate keeps at least one owner");
+    }
 
     if let Err(e) = save_owners(&name, &owners).await {
-        return Response::json(
+        return failure(
             StatusCode::INTERNAL_SERVER_ERROR,
-            &quench_serde::json!({ "errors": [{ "detail": format!("failed to save owners: {e}") }] }),
-        )
-        .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR));
+            &format!("failed to save owners: {e}"),
+        );
     }
 
     Response::json(StatusCode::OK, &OkResponse { ok: true })
         .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR))
 }
 
-fn not_found() -> Response {
+fn failure(status: StatusCode, detail: &str) -> Response {
     Response::json(
-        StatusCode::NOT_FOUND,
-        &quench_serde::json!({ "errors": [{ "detail": "crate not found" }] }),
+        status,
+        &quench_serde::json!({ "errors": [{ "detail": detail }] }),
     )
     .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR))
 }
 
+fn not_found() -> Response {
+    failure(StatusCode::NOT_FOUND, "crate not found")
+}
+
 pub fn register_routes() {
     let _ = list as fn(_) -> _;
-    let _ = add as fn(_, _) -> _;
-    let _ = remove as fn(_, _) -> _;
+    let _ = add as fn(_, _, _) -> _;
+    let _ = remove as fn(_, _, _) -> _;
 }

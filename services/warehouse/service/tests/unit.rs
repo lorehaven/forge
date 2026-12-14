@@ -60,6 +60,8 @@ mod routers_crates_admin_auth_tests;
 mod routers_crates_mod_tests;
 #[path = "unit/routers_crates_owners_tests.rs"]
 mod routers_crates_owners_tests;
+#[path = "unit/routers_crates_publish_tests.rs"]
+mod routers_crates_publish_tests;
 #[path = "unit/routers_crates_search_tests.rs"]
 mod routers_crates_search_tests;
 #[path = "unit/routers_docker_blob_cancel_upload_tests.rs"]

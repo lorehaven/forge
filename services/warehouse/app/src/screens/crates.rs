@@ -117,9 +117,12 @@ pub fn crates(env: &Env, state: &State) -> View {
             let record =
                 active_crate_version(&versions, Some(wanted.as_str()).filter(|w| !w.is_empty()))
                     .map(|i| versions[i].clone());
+            let can_manage = state
+                .overview
+                .with(|o| o.as_ref().is_some_and(|o| o.can_manage));
             let body = record.as_ref().map_or_else(
                 || empty(env.t.t("ui_empty_select_version")).into_view(),
-                |record| details(&env, &selected, record).into_view(),
+                |record| details(&env, &selected, record, can_manage).into_view(),
             );
             div()
                 .class("wh-detail")
@@ -153,7 +156,7 @@ fn versions_of(state: &State, name: &str) -> Vec<CrateVersion> {
         .unwrap_or_default()
 }
 
-fn details(env: &Env, name: &str, record: &CrateVersion) -> Element {
+fn details(env: &Env, name: &str, record: &CrateVersion, can_manage: bool) -> Element {
     let mut list = div()
         .class("wh-meta-list")
         .child(meta_text(env.t.t("ui_meta_version"), &record.vers))
@@ -175,6 +178,9 @@ fn details(env: &Env, name: &str, record: &CrateVersion) -> Element {
         list = list.child(dependencies(env, &record.deps));
     }
 
+    if !can_manage {
+        return list;
+    }
     let (label, id) = if record.yanked {
         (env.t.t("ui_unyank_version"), "unyank")
     } else {

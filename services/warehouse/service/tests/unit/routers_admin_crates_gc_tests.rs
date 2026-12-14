@@ -109,6 +109,22 @@ async fn garbage_collect_deletes_an_orphaned_owners_json_with_no_index_file() {
 }
 
 #[quench_test::test]
+async fn garbage_collect_leaves_a_crate_with_capitals_in_its_name_alone() {
+    let storage = WithStorageRoot::new();
+    write_crate_file(&storage, "MyCrate", "1.0.0");
+    let index = warehouse_service::routers::crates::index_file_path("MyCrate").unwrap();
+    std::fs::create_dir_all(index.parent().unwrap()).unwrap();
+    std::fs::write(index, r#"{"name":"MyCrate","vers":"1.0.0","yanked":false}"#).unwrap();
+    let owners = storage.dir.path().join("MyCrate/owners.json");
+    std::fs::write(&owners, b"[]").unwrap();
+
+    let report = garbage_collect().await.expect("gc succeeds");
+    assert_eq!((report.kept_crates, report.deleted_owner_files), (1, 0));
+    assert!(owners.exists());
+    drop(storage);
+}
+
+#[quench_test::test]
 async fn garbage_collect_on_an_empty_storage_root_reports_nothing() {
     let storage = WithStorageRoot::new();
     std::fs::create_dir_all(storage.dir.path()).unwrap();

@@ -215,12 +215,12 @@ async fn warehouse_seeds(world: &ForgeWorld, token: &str) -> Vec<Bind> {
         "name": "fuzz-seed-crate", "vers": "0.1.0", "deps": [], "features": {},
         "authors": ["sectest"], "description": "seed for the fuzzer",
     }));
-    let archive = b"seed archive";
+    let archive = crate::steps::warehouse::crates::crate_file("fuzz-seed-crate", "0.1.0");
     let mut body = Vec::new();
     body.extend_from_slice(&u32::try_from(metadata.len()).unwrap_or(0).to_le_bytes());
     body.extend_from_slice(metadata.as_bytes());
     body.extend_from_slice(&u32::try_from(archive.len()).unwrap_or(0).to_le_bytes());
-    body.extend_from_slice(archive);
+    body.extend_from_slice(&archive);
     let _ = world
         .client
         .put(format!("{}/api/v1/crates/new", world.warehouse_url))

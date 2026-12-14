@@ -97,11 +97,7 @@ paths:
       tags:
       - crates
       summary: Publish a crate
-      description: 'Cargo''s publish wire format: `u32 LE json length`, the metadata JSON (`name`, `vers`,
-        `deps[]`, `features`, optional `features2`, `links`, `rust_version`), `u32 LE tarball length`,
-        the `.crate` tarball. Streams the tarball to `<CRATES_STORAGE_PATH>/<name>/<version>/<name>-<version>.crate`,
-        computes SHA-256 and appends one JSON line to the sparse index file. The handler itself requires
-        an `Authorization` header (401 without one) besides the middleware.'
+      description: 'Cargo''s publish wire format: `u32 LE json length`, the metadata JSON (`name`, `vers`, `deps[]`, `features`, optional `features2`, `links`, `rust_version`), `u32 LE tarball length`, the `.crate` tarball. The `.crate` must be a gzipped tar of `<name>-<version>/` whose `Cargo.toml` declares that name and version, and at most `CRATES_MAX_BYTES`. A name that differs from an existing crate only in case or `-`/`_` is refused. A crate with owners is published by an owner or an admin (wildcard role) only, and the publisher of a new crate becomes its first owner. The tarball and the index line are written under a per-crate lock, each by rename. The handler itself requires an `Authorization` header (401 without one) besides the middleware.'
       security:
       - bearerAuth: []
       - sessionCookie: []
@@ -144,9 +140,9 @@ paths:
                 errors:
                 - detail: missing authorization token
         '403':
-          description: '`RequireWrite`: the token lacks the blanket `warehouse:write` action (empty body).'
+          description: 'The token lacks `warehouse:write` (empty body), or the crate has owners and the caller is neither one of them nor an admin.'
         '409':
-          description: Version already published.
+          description: Version already published, or the name is taken by another spelling.
           content:
             application/json:
               schema:
@@ -154,8 +150,17 @@ paths:
               example:
                 errors:
                 - detail: this version has already been published
+        '413':
+          description: Metadata over 4 MiB or `.crate` over `CRATES_MAX_BYTES`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CargoErrors'
+              example:
+                errors:
+                - detail: the crate file is larger than 20971520 bytes
         '422':
-          description: Invalid crate name or version.
+          description: Invalid crate name or version, too many dependencies or features, or a `.crate` that does not match its metadata.
           content:
             application/json:
               schema:
@@ -171,7 +176,7 @@ paths:
                 $ref: '#/components/schemas/CargoErrors'
               example:
                 errors:
-                - detail: failed to write crate chunk
+                - detail: failed to write the crate file
   /api/v1/crates/{name}/{version}/download:
     get:
       tags:
@@ -249,7 +254,7 @@ paths:
         '401':
           description: Missing/invalid token or no session (empty body or the framework's text).
         '403':
-          description: '`RequireWrite`: the token lacks the blanket `warehouse:write` action (empty body).'
+          description: 'The token lacks `warehouse:write` (empty body), or the crate has owners and the caller is neither one of them nor an admin.'
         '404':
           description: No such crate/version.
           content:
@@ -304,7 +309,7 @@ paths:
         '401':
           description: Missing/invalid token or no session (empty body or the framework's text).
         '403':
-          description: '`RequireWrite`: the token lacks the blanket `warehouse:write` action (empty body).'
+          description: 'The token lacks `warehouse:write` (empty body), or the crate has owners and the caller is neither one of them nor an admin.'
         '404':
           description: No such crate/version.
           content:
@@ -364,7 +369,7 @@ paths:
       - crates
       summary: Add owners
       description: 'Adds logins (blank and case-insensitive duplicates skipped); ids are assigned in sequence.
-        Owners are informational: no route checks them.'
+        Only an owner or an admin may: a crate without owners (published before they were recorded) takes them from an admin.'
       security:
       - bearerAuth: []
       - sessionCookie: []
@@ -407,7 +412,7 @@ paths:
         '401':
           description: Missing/invalid token or no session (empty body or the framework's text).
         '403':
-          description: '`RequireWrite`: the token lacks the blanket `warehouse:write` action (empty body).'
+          description: 'The token lacks `warehouse:write` (empty body), or the caller is neither an owner of the crate nor an admin, or would leave it without owners.'
         '404':
           description: Crate not published.
           content:
@@ -472,7 +477,7 @@ paths:
         '401':
           description: Missing/invalid token or no session (empty body or the framework's text).
         '403':
-          description: '`RequireWrite`: the token lacks the blanket `warehouse:write` action (empty body).'
+          description: 'The token lacks `warehouse:write` (empty body), or the caller is neither an owner of the crate nor an admin, or would leave it without owners.'
         '404':
           description: Crate not published.
           content:
@@ -594,7 +599,7 @@ paths:
       description: 'Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with
         `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token''s `scope`
         must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository
-        in the path (`*` as repository or action matches all). `/v2/` and `/v2/_catalog` are not scope-checked.'
+        in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.'
       security:
       - dockerBearer: []
       responses:
@@ -651,7 +656,7 @@ paths:
       description: 'Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with
         `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token''s `scope`
         must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository
-        in the path (`*` as repository or action matches all). `/v2/` and `/v2/_catalog` are not scope-checked.'
+        in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.'
       security:
       - dockerBearer: []
       parameters:
@@ -696,7 +701,7 @@ paths:
       description: 'Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with
         `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token''s `scope`
         must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository
-        in the path (`*` as repository or action matches all). `/v2/` and `/v2/_catalog` are not scope-checked.'
+        in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.'
       security:
       - dockerBearer: []
       parameters:
@@ -772,7 +777,7 @@ paths:
       description: 'Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with
         `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token''s `scope`
         must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository
-        in the path (`*` as repository or action matches all). `/v2/` and `/v2/_catalog` are not scope-checked.
+        in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
         With `mount` (a digest) and `from` both present and the blob already stored, answers 201 without
         an upload (blobs are global, not per repository).'
       security:
@@ -856,7 +861,7 @@ paths:
       description: 'Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with
         `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token''s `scope`
         must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository
-        in the path (`*` as repository or action matches all). `/v2/` and `/v2/_catalog` are not scope-checked.'
+        in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.'
       security:
       - dockerBearer: []
       parameters:
@@ -908,7 +913,7 @@ paths:
       description: 'Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with
         `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token''s `scope`
         must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository
-        in the path (`*` as repository or action matches all). `/v2/` and `/v2/_catalog` are not scope-checked.
+        in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
         Appends the body (streamed) to the upload; the total is capped by `MAX_DOCKER_BLOB_BYTES`.'
       security:
       - dockerBearer: []
@@ -1000,7 +1005,7 @@ paths:
       description: 'Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with
         `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token''s `scope`
         must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository
-        in the path (`*` as repository or action matches all). `/v2/` and `/v2/_catalog` are not scope-checked.
+        in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
         Appends the body (may be empty), hashes the whole upload from disk and, if it equals `digest`,
         moves it to `blobs/sha256/<hex>`. If that blob already exists the upload is discarded and 201
         is returned.'
@@ -1101,7 +1106,7 @@ paths:
       description: 'Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with
         `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token''s `scope`
         must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository
-        in the path (`*` as repository or action matches all). `/v2/` and `/v2/_catalog` are not scope-checked.'
+        in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.'
       security:
       - dockerBearer: []
       parameters:
@@ -1164,7 +1169,7 @@ paths:
       description: 'Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with
         `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token''s `scope`
         must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository
-        in the path (`*` as repository or action matches all). `/v2/` and `/v2/_catalog` are not scope-checked.
+        in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
         The repository name is ignored (blobs are global). Supports `Range: bytes=a-b` (206) and, when
         `ENABLE_REDIRECT=true`, answers 307 to `<BLOB_REDIRECT_BASE>/blobs/sha256/<hex>`.'
       security:
@@ -1243,7 +1248,7 @@ paths:
       description: 'Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with
         `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token''s `scope`
         must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository
-        in the path (`*` as repository or action matches all). `/v2/` and `/v2/_catalog` are not scope-checked.'
+        in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.'
       security:
       - dockerBearer: []
       parameters:
@@ -1295,7 +1300,7 @@ paths:
       description: 'Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with
         `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token''s `scope`
         must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository
-        in the path (`*` as repository or action matches all). `/v2/` and `/v2/_catalog` are not scope-checked.
+        in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
         Accepts `application/vnd.docker.distribution.manifest.v2+json`, `...manifest.list.v2+json`, `application/vnd.oci.image.manifest.v1+json`,
         `...image.index.v1+json` (415 otherwise; a missing Content-Type is accepted). `schemaVersion`
         must be 2. Descriptors with a zero or missing `size` get it filled from the stored blob/manifest
@@ -1371,7 +1376,7 @@ paths:
       description: 'Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with
         `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token''s `scope`
         must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository
-        in the path (`*` as repository or action matches all). `/v2/` and `/v2/_catalog` are not scope-checked.'
+        in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.'
       security:
       - dockerBearer: []
       parameters:
@@ -1431,7 +1436,7 @@ paths:
       description: 'Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with
         `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token''s `scope`
         must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository
-        in the path (`*` as repository or action matches all). `/v2/` and `/v2/_catalog` are not scope-checked.'
+        in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.'
       security:
       - dockerBearer: []
       parameters:
@@ -1471,7 +1476,7 @@ paths:
       description: 'Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with
         `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token''s `scope`
         must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository
-        in the path (`*` as repository or action matches all). `/v2/` and `/v2/_catalog` are not scope-checked.
+        in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
         Only by digest; also removes every tag file of the repository that points at it. Blobs stay until
         GC.'
       security:
@@ -3775,7 +3780,7 @@ paths:
       summary: Delete an image
       description: Behind the realm session cookie (`401 {"error":"sign in"}` without one). Viewing needs
         any session; a change needs `warehouse:write` or a wildcard role (`403 {"error":"api_error_forbidden"}`)
-        unless noted. **Any session may delete** (no `warehouse:write` check).
+        unless noted.
       security:
       - sessionCookie: []
       requestBody:
@@ -3899,7 +3904,7 @@ paths:
       summary: Yank a crate version
       description: Behind the realm session cookie (`401 {"error":"sign in"}` without one). Viewing needs
         any session; a change needs `warehouse:write` or a wildcard role (`403 {"error":"api_error_forbidden"}`)
-        unless noted. **Any session may** (no `warehouse:write` check).
+        unless noted. A crate with owners also needs the caller to be one of them or an admin.
       security:
       - sessionCookie: []
       requestBody:
@@ -3945,7 +3950,7 @@ paths:
       summary: Unyank a crate version
       description: Behind the realm session cookie (`401 {"error":"sign in"}` without one). Viewing needs
         any session; a change needs `warehouse:write` or a wildcard role (`403 {"error":"api_error_forbidden"}`)
-        unless noted. **Any session may** (no `warehouse:write` check).
+        unless noted. A crate with owners also needs the caller to be one of them or an admin.
       security:
       - sessionCookie: []
       requestBody:

@@ -199,8 +199,19 @@ fn granted_scope_drops_entries_that_are_not_repositories_or_are_malformed() {
             Some("registry:catalog:* repository:x repository:a:pull"),
             Some(&writer)
         ),
-        "repository:a:pull"
+        "registry:catalog:* repository:a:pull"
     );
+}
+
+#[quench_test::test]
+fn granted_scope_lists_the_catalog_for_whoever_may_pull() {
+    let catalog = Some("registry:catalog:*");
+    for actions in [&["read"][..], &["write"]] {
+        let user = user_with(actions);
+        assert_eq!(granted_scope(catalog, Some(&user)), "registry:catalog:*");
+        assert_eq!(granted_scope(None, Some(&user)), "registry:catalog:*");
+    }
+    assert_eq!(granted_scope(catalog, Some(&user_with(&[]))), "");
 }
 
 #[quench_test::test]

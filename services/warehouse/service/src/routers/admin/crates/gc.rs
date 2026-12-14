@@ -1,6 +1,7 @@
 //! Garbage collection for the crates registry storage: deletes yanked/orphaned tarballs and
 //! their empty dirs, repairs index entries pointing at missing tarballs, drops orphan owners.json.
 
+use crate::routers::crates::store::{lock_crate, write_atomic};
 use crate::routers::crates::{crate_file_path, validate_crate_name, validate_version};
 use crate::routers::crates_storage_root;
 use quench_http::prelude::{Response, http::StatusCode, post};
@@ -48,7 +49,7 @@ pub async fn garbage_collect() -> std::io::Result<CratesGcReport> {
             continue;
         }
 
-        let crate_name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        let crate_name = entry.file_name().to_string_lossy().into_owned();
 
         if crate_name == "index" {
             continue;
@@ -57,6 +58,9 @@ pub async fn garbage_collect() -> std::io::Result<CratesGcReport> {
         if !validate_crate_name(&crate_name) {
             continue;
         }
+
+        // Against a publish or a yank of the same crate while its files and index are compared and rewritten.
+        let _guard = lock_crate(&crate_name).await;
 
         let (indexed_versions, yanked_versions, index_path, index_lines) =
             read_index_state(&crate_name).await;
@@ -189,7 +193,7 @@ async fn repair_index(index_path: &Path, lines: &[String], crate_name: &str) -> 
 
     if removed > 0 {
         let new_content = kept_lines.join("\n") + if kept_lines.is_empty() { "" } else { "\n" };
-        if let Err(e) = tokio::fs::write(index_path, new_content.as_bytes()).await {
+        if let Err(e) = write_atomic(index_path, new_content.as_bytes()).await {
             quench_log::error!("GC: failed to rewrite index {index_path:?}: {e}");
         }
     }

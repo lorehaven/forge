@@ -79,6 +79,7 @@ Truthy values: `1`, `true`, `yes`, `on`; falsy: `0`, `false`, `no`, `off` (case-
 | `MAX_FILE_BYTES` (`WAREHOUSE_` prefix works) | `MAX_REQUEST_BODY_BYTES` | largest file in the files API and artifact publish |
 | `MAX_REQUEST_BODY_BYTES` (`WAREHOUSE_` prefix works) | `1073741824` | default for the above |
 | `MAX_DOCKER_BLOB_BYTES` (`WAREHOUSE_` prefix works) | `34359738368` (32 GiB) | assembled Docker blob |
+| `CRATES_MAX_BYTES` | `20971520` (20 MiB) | one `.crate` upload |
 | `MAX_CONCURRENT_UPLOADS` (`WAREHOUSE_` prefix works) | `32` | concurrent Docker upload requests (POST/PATCH/PUT on `/blobs/uploads`) |
 | `RIVET_MAX_BYTES` | `67108864` | one compressed `.rivet` |
 | Framework body limit | 2 MiB | buffered JSON/form/text bodies (not the streamed uploads) |
