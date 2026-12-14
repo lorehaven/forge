@@ -7,6 +7,15 @@ nav_order: 1
 
 The interface (not run for the book; documented from `main.rs` and `lib.rs`, whose behaviour is covered by `tests/unit`).
 
+## Scripts and cron
+
+```text
+forge-toolbox --check [--json]
+forge-toolbox --json
+```
+
+`--check` prints the installed tools that are behind the registry, without opening the screen, and exits `0` when there are none, `1` when an update is available and `2` when a tool could not be checked. A tool that is not installed does not count. `--json` prints every row (`package`, `binary`, `installed`, `latest`, `status`, `updatable`, `error`) and, on its own, exits `0`.
+
 ## The screen
 
 The screen follows the forge web and mobile apps (Untitled UI, through [forge-tui](../../libs/forge-tui/index.md)): a page background, a header with a version tag, the self-update note as an alert, the tools in a card with status badges and action buttons, the keys as chips, and the last message as an alert.

@@ -359,6 +359,21 @@ pub async fn run() -> quench_core::Result<()> {
         return Ok(());
     }
 
+    // Before the backend starts: checking a workflow needs none.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "validate") {
+        let (path, backend) = match &args[1..] {
+            [path] => (path, config::CONFIG.backend.kind.clone()),
+            [path, flag, backend] if flag == "--backend" => (path, backend.clone()),
+            _ => {
+                return Err(quench_core::err!(
+                    "Usage: welder validate <workflow.toml> [--backend ollama|vllm|switchboard]"
+                ));
+            }
+        };
+        return crate::validate::run(path, &backend);
+    }
+
     init_runtime().await?;
 
     let workflow_path = get_workflow_path()?;

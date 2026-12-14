@@ -24,14 +24,15 @@ No external tools are needed. The commands are async (tokio) and use `quench-cli
 ```text
 warehouse docker   registry <add|list|use|remove>   login   catalog   tags
 warehouse crates   registry <add|list|use|remove>   login   search   versions   yank   unyank
-warehouse files    registry <add|list|use|remove>   storages  ls  upload  preview  download  delete
+warehouse files    registry <add|list|use|remove>   storages  ls  upload  preview  download  delete  sync  storage <create|update|delete>
+warehouse artifact list  latest  publish  yank  unyank
 warehouse login    (Gatehouse sign-in for the files commands)
 warehouse admin    gc
 ```
 
-There are no global options besides `-h/--help` and `-V/--version`. The tool has no `rivet`/`artifact` commands: rivets are handled by `riveter publish|pull|remote` and app artifacts by `anvil artifact release`.
+There are no global options besides `-h/--help` and `-V/--version`. The tool has no `rivet` commands: rivets are handled by `riveter publish|pull|remote`. `anvil artifact release` builds and publishes app artifacts; `warehouse artifact` handles files that are already built.
 
-Every run prints a boxed banner (`Warehouse CLI` / `docker crates files admin`) first, then status lines of the form `warehouse <message>` (colour: green ok, yellow warn, red error).
+Every run prints a boxed banner (`Warehouse CLI` / `docker crates files artifact admin`) first, then status lines of the form `warehouse <message>` (colour: green ok, yellow warn, red error).
 
 ## Registries and configuration (summary)
 
@@ -53,5 +54,5 @@ Run against the Warehouse service built from this repository and started locally
 
 * [Registry commands](commands-registry.md): `registry add|list|use|remove` for docker, crates and files.
 * [Docker, crates and admin commands](commands-docker-crates.md).
-* [Files commands](commands-files.md).
+* [Files commands](commands-files.md), with storage provisioning, `files sync` and the `artifact` commands.
 * [Configuration](configuration.md) and [Recipes](recipes.md).

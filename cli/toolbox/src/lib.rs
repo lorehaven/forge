@@ -237,6 +237,37 @@ pub const fn status_kind(status: &CrateStatus) -> (Tone, &'static str) {
     }
 }
 
+/// What `--check` exits with: 2 when a tool could not be checked, else 1 when an installed one is behind, else 0.
+/// A tool that is not installed is not behind.
+#[must_use]
+pub fn check_exit_code(statuses: &[CrateStatus]) -> u8 {
+    if statuses.iter().any(|status| status.error.is_some()) {
+        2
+    } else {
+        u8::from(statuses.iter().any(|status| status.updatable))
+    }
+}
+
+/// The table the screen shows, as JSON for scripts.
+#[must_use]
+pub fn statuses_json(statuses: &[CrateStatus]) -> quench_serde::Value {
+    statuses
+        .iter()
+        .map(|status| {
+            quench_serde::json!({
+                "package": status.package,
+                "binary": status.binary,
+                "installed": status.installed_version.as_ref().map(ToString::to_string),
+                "latest": status.latest_version.as_ref().map(ToString::to_string),
+                "status": status_kind(status).1,
+                "updatable": status.updatable,
+                "error": status.error,
+            })
+        })
+        .collect::<Vec<_>>()
+        .into()
+}
+
 /// The text of the action button, `—` when Enter would do nothing.
 #[must_use]
 pub const fn action_text(status: &CrateStatus) -> &'static str {

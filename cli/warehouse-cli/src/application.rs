@@ -1,16 +1,20 @@
 use crate::api::admin_api::AdminApi;
 use crate::api::crates_api::CratesApi;
 use crate::api::docker_api::DockerApi;
-use crate::api::files_api::{FilesApi, remote_path_for_upload};
+use crate::api::files_api::{
+    Artifact, FilesApi, NewStorage, StorageChanges, artifact_target, parse_size,
+    remote_path_for_upload,
+};
 use crate::auth;
 use crate::cli::{
-    AdminCommands, AdminGcArgs, CatalogArgs, Cli, Commands, CratesCommands, CratesLoginArgs,
-    CratesRegistryAddArgs, CratesRegistryCommands, CratesRegistryRemoveArgs, CratesRegistryUseArgs,
-    CratesSearchArgs, CratesUnyankArgs, CratesVersionsArgs, CratesYankArgs, DockerCommands,
-    FilesCommands, FilesDeleteArgs, FilesDownloadArgs, FilesLsArgs, FilesPreviewArgs,
-    FilesRegistryAddArgs, FilesRegistryCommands, FilesRegistryRemoveArgs, FilesRegistryUseArgs,
-    FilesStoragesArgs, FilesUploadArgs, GatehouseLoginArgs, LoginArgs, RegistryAddArgs,
-    RegistryCommands, RegistryRemoveArgs, RegistryUseArgs, TagsArgs,
+    AdminCommands, AdminGcArgs, ArtifactCommands, CatalogArgs, Cli, Commands, CratesCommands,
+    CratesLoginArgs, CratesRegistryAddArgs, CratesRegistryCommands, CratesRegistryRemoveArgs,
+    CratesRegistryUseArgs, CratesSearchArgs, CratesUnyankArgs, CratesVersionsArgs, CratesYankArgs,
+    DockerCommands, FilesCommands, FilesDeleteArgs, FilesDownloadArgs, FilesLsArgs,
+    FilesPreviewArgs, FilesRegistryAddArgs, FilesRegistryCommands, FilesRegistryRemoveArgs,
+    FilesRegistryUseArgs, FilesStorageCommands, FilesStoragesArgs, FilesSyncArgs, FilesUploadArgs,
+    GatehouseLoginArgs, LoginArgs, RegistryAddArgs, RegistryCommands, RegistryRemoveArgs,
+    RegistryUseArgs, TagsArgs,
 };
 use crate::config::{ConfigScope, ConfigStore, RegistrySource};
 use crate::domain::{RegistryConfig, normalize_base_path, validate_registry_name};
@@ -34,6 +38,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Commands::Docker { command } => run_docker(&store, command).await,
         Commands::Crates { command } => run_crates(&store, command).await,
         Commands::Files { command } => run_files(&store, command).await,
+        Commands::Artifact { command } => run_artifact(&store, command).await,
         Commands::Login(args) => cmd_gatehouse_login(args).await,
         Commands::Admin { command } => run_admin(&store, command).await,
     }
@@ -93,6 +98,8 @@ async fn run_files(store: &ConfigStore, command: FilesCommands) -> Result<()> {
         FilesCommands::Preview(args) => cmd_files_preview(store, args).await?,
         FilesCommands::Download(args) => cmd_files_download(store, args).await?,
         FilesCommands::Delete(args) => cmd_files_delete(store, args).await?,
+        FilesCommands::Storage { command } => run_storage(store, command).await?,
+        FilesCommands::Sync(args) => cmd_files_sync(store, args).await?,
     }
     Ok(())
 }
@@ -768,6 +775,170 @@ async fn cmd_files_delete(store: &ConfigStore, args: FilesDeleteArgs) -> Result<
     api.delete_file(&registry, &args.storage, &args.path)
         .await?;
     ui::ok(format!("file deleted: {}", args.path));
+    Ok(())
+}
+
+/// The files registry named, or the active one, and a client signed in to it.
+async fn files_registry(
+    store: &ConfigStore,
+    name: Option<String>,
+) -> Result<(RegistryConfig, FilesApi)> {
+    let name = store.resolve_files_registry_name(name)?;
+    let registry = store.load_effective_registry(&name)?.config;
+    let api = files_api(&registry).await?;
+    Ok((registry, api))
+}
+
+fn optional_size(size: Option<&str>) -> Result<Option<i64>> {
+    size.map(parse_size).transpose()
+}
+
+async fn run_storage(store: &ConfigStore, command: FilesStorageCommands) -> Result<()> {
+    match command {
+        FilesStorageCommands::Create(args) => {
+            let new = NewStorage {
+                quota_bytes: optional_size(args.quota.as_deref())?,
+                max_file_bytes: optional_size(args.max_file_size.as_deref())?,
+                name: args.storage,
+                owner: args.owner,
+                sync_enabled: args.sync,
+            };
+            let (registry, api) = files_registry(store, args.registry).await?;
+            api.create_storage(&registry, &new).await?;
+            ui::ok(format!("created storage {}", new.name));
+        }
+        FilesStorageCommands::Update(args) => {
+            let changes = StorageChanges {
+                quota_bytes: optional_size(args.quota.as_deref())?,
+                max_file_bytes: optional_size(args.max_file_size.as_deref())?,
+                clear_max_file_bytes: args.default_max_file_size,
+                sync_enabled: args.sync,
+            };
+            if changes.quota_bytes.is_none()
+                && changes.max_file_bytes.is_none()
+                && !changes.clear_max_file_bytes
+                && changes.sync_enabled.is_none()
+            {
+                bail!(
+                    "nothing to change: give --quota, --max-file-size, --default-max-file-size or --sync"
+                );
+            }
+            let (registry, api) = files_registry(store, args.registry).await?;
+            api.update_storage(&registry, &args.storage, &changes)
+                .await?;
+            ui::ok(format!("updated storage {}", args.storage));
+        }
+        FilesStorageCommands::Delete(args) => {
+            if !args.yes {
+                bail!(
+                    "this deletes `{}` and every file in it: repeat with --yes",
+                    args.storage
+                );
+            }
+            let (registry, api) = files_registry(store, args.registry).await?;
+            api.delete_storage(&registry, &args.storage).await?;
+            ui::ok(format!("deleted storage {}", args.storage));
+        }
+    }
+    Ok(())
+}
+
+async fn cmd_files_sync(store: &ConfigStore, args: FilesSyncArgs) -> Result<()> {
+    let (registry, api) = files_registry(store, args.registry).await?;
+    let entries = api.sync_log(&registry, &args.storage, args.since).await?;
+    if entries.is_empty() {
+        ui::info(format!("no changes after {}", args.since));
+    }
+    for entry in entries {
+        let size = entry
+            .size
+            .map_or_else(|| "-".to_string(), |s| s.to_string());
+        qprintln!(
+            "{:>8} {:<8} {:>10} {}",
+            entry.id,
+            entry.op,
+            size,
+            entry.path
+        );
+    }
+    Ok(())
+}
+
+fn print_artifact(artifact: &Artifact) {
+    qprintln!(
+        "{}/{}/{}  {}  {}  {} bytes  {}{}",
+        artifact.program,
+        artifact.platform,
+        artifact.version_code,
+        artifact.version_name,
+        artifact.format,
+        artifact.size_bytes,
+        artifact.filename,
+        if artifact.yanked { "  (yanked)" } else { "" }
+    );
+}
+
+async fn run_artifact(store: &ConfigStore, command: ArtifactCommands) -> Result<()> {
+    match command {
+        ArtifactCommands::List(args) => {
+            let target = match &args.target {
+                Some(target) => artifact_target(target, 1)?,
+                None => Vec::new(),
+            };
+            if target.len() > 2 {
+                bail!("list takes <program> or <program>/<platform>");
+            }
+            let (registry, api) = files_registry(store, args.registry).await?;
+            let artifacts = api.artifacts(&registry, &target).await?;
+            if artifacts.is_empty() {
+                ui::info("no builds");
+            }
+            artifacts.iter().for_each(print_artifact);
+        }
+        ArtifactCommands::Latest(args) => {
+            let [program, platform] = artifact_target(&args.target, 2)?[..] else {
+                bail!("latest takes <program>/<platform>");
+            };
+            let (registry, api) = files_registry(store, args.registry).await?;
+            let artifact = api
+                .latest_artifact(&registry, program, platform, args.format.as_deref())
+                .await?;
+            print_artifact(&artifact);
+            qprintln!("sha256 {}", artifact.sha256);
+        }
+        ArtifactCommands::Publish(args) => {
+            let target = artifact_target(&args.target, 3)?;
+            let bytes = std::fs::read(&args.file)
+                .map_err(|err| quench_core::err!("failed to read {}: {}", args.file, err))?;
+            let (registry, api) = files_registry(store, args.registry).await?;
+            let query = [
+                ("format", args.format.as_deref()),
+                ("arch", args.arch.as_deref()),
+                ("version_name", args.version_name.as_deref()),
+                ("label", args.label.as_deref()),
+                ("filename", args.filename.as_deref()),
+            ];
+            api.publish_artifact(&registry, &target, &query, bytes)
+                .await?;
+            ui::ok(format!("published {}", args.target));
+        }
+        ArtifactCommands::Yank(args) => set_yanked(store, args, true).await?,
+        ArtifactCommands::Unyank(args) => set_yanked(store, args, false).await?,
+    }
+    Ok(())
+}
+
+async fn set_yanked(
+    store: &ConfigStore,
+    args: crate::cli::ArtifactVersionArgs,
+    yanked: bool,
+) -> Result<()> {
+    let target = artifact_target(&args.target, 3)?;
+    let (registry, api) = files_registry(store, args.registry).await?;
+    api.set_yanked(&registry, &target, args.format.as_deref(), yanked)
+        .await?;
+    let done = if yanked { "yanked" } else { "unyanked" };
+    ui::ok(format!("{done} {}", args.target));
     Ok(())
 }
 

@@ -7,3 +7,4 @@ pub mod llm;
 pub mod model;
 pub mod run;
 pub mod ui;
+pub mod validate;

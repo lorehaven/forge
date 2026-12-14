@@ -26,6 +26,8 @@ mod model_mod_tests;
 mod run_tests;
 #[path = "unit/switchboard_client_tests.rs"]
 mod switchboard_client_tests;
+#[path = "unit/validate_tests.rs"]
+mod validate_tests;
 #[path = "unit/vllm_client_tests.rs"]
 mod vllm_client_tests;
 

@@ -16,4 +16,5 @@ pub mod repl;
 pub mod services;
 pub mod tasks;
 pub mod ui;
+pub mod validate;
 pub mod vars;

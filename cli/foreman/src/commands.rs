@@ -308,6 +308,31 @@ pub fn env(estate: &Estate, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Reports everything wrong with the config; exit code 1 when there is something.
+pub fn validate() -> Result<u8> {
+    let cwd = std::env::current_dir().context("reading the working directory")?;
+    let (estate, problems) = crate::validate::check_project(&cwd)?;
+    let path = estate.config_path.display();
+
+    if problems.is_empty() {
+        ui::ok(
+            "validate",
+            format!(
+                "{path}: {} services, {} containers, {} tasks, no problems",
+                estate.config.services.len(),
+                estate.config.containers.len(),
+                estate.config.tasks.len()
+            ),
+        );
+        return Ok(0);
+    }
+    for problem in &problems {
+        ui::error("validate", problem);
+    }
+    ui::error("validate", format!("{path}: {} to fix", problems.len()));
+    Ok(1)
+}
+
 pub fn init(force: bool) -> Result<()> {
     let path = std::env::current_dir()?.join("foreman.toml");
     if path.exists() && !force {

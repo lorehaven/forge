@@ -5,7 +5,7 @@ grand_parent: Command-line tools
 nav_order: 1
 ---
 
-Welder has one invocation form. Verified locally: `welder --version`, and the start-up errors without a backend (this machine has no `ollama`). Not run (start a model backend or contact switchboard/gatehouse): everything past backend start-up.
+Welder runs a workflow, or checks one. Verified locally: `welder --version`, and the start-up errors without a backend (this machine has no `ollama`). Not run (start a model backend or contact switchboard/gatehouse): everything past backend start-up.
 
 ## welder --version
 
@@ -15,6 +15,10 @@ welder 0.2.16
 ```
 
 `-V` is the same. It must be the first argument, and it is checked before anything else, so it works without a backend.
+
+## welder validate \<workflow.toml\> [--backend \<kind\>]
+
+Checks the workflow for the backend named in `.welder/config.toml` (or by `--backend`), without starting it or calling a model. Errors (exit code 1): `[root]` or a `children` entry naming no agent, an agent defined twice, agents delegating to each other in a cycle, an unknown tool, a `vllm_model` with no `[models]` entry, and, for `vllm` and `switchboard`, a model with no configuration (`vllm` also needs its `url`). A warning, which does not fail: an agent never reached from the root.
 
 ## welder \<workflow.toml\>
 

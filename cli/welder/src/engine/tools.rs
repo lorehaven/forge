@@ -12,6 +12,17 @@ pub struct ToolResult {
     pub output: String,
 }
 
+/// What [`run_tool`] can run, for checking a workflow before it does.
+pub const TOOL_NAMES: &[&str] = &[
+    "list_dir",
+    "read_file",
+    "write_file",
+    "replace_in_file",
+    "search",
+    "index_project",
+    "run_cmd",
+];
+
 pub fn run_tool(tool: &str, args: &Value, run_cmd_allowlist: &[String]) -> Result<ToolResult> {
     let output = match tool {
         "list_dir" => list_dir(args)?,

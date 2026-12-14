@@ -24,6 +24,11 @@ pub enum Commands {
         #[command(subcommand)]
         command: FilesCommands,
     },
+    /// Publish and manage application builds (APKs, desktop packages)
+    Artifact {
+        #[command(subcommand)]
+        command: ArtifactCommands,
+    },
     /// Sign in to Gatehouse: mint an application token, kept in `.warehouse/secret.toml`, that the files commands send
     Login(GatehouseLoginArgs),
     /// Admin operations
@@ -117,6 +122,156 @@ pub enum FilesCommands {
     Download(FilesDownloadArgs),
     /// Delete one file
     Delete(FilesDeleteArgs),
+    /// Create, change and delete storages (needs warehouse:write)
+    Storage {
+        #[command(subcommand)]
+        command: FilesStorageCommands,
+    },
+    /// List what changed in a sync-enabled storage
+    Sync(FilesSyncArgs),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum FilesStorageCommands {
+    /// Create a storage
+    Create(StorageCreateArgs),
+    /// Change a storage's limits or sync
+    Update(StorageUpdateArgs),
+    /// Delete a storage and every file in it
+    Delete(StorageDeleteArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct StorageCreateArgs {
+    /// Letters, digits, `-` and `_`
+    pub storage: String,
+    /// The Gatehouse user name it belongs to
+    #[arg(long)]
+    pub owner: String,
+    /// Total size allowed, e.g. 500M or 10G (default: the service's)
+    #[arg(long)]
+    pub quota: Option<String>,
+    /// Largest single file, e.g. 2G (default: the service's)
+    #[arg(long)]
+    pub max_file_size: Option<String>,
+    /// Keep a change log for `files sync`
+    #[arg(long)]
+    pub sync: bool,
+    /// Registry name; defaults to active files registry from config
+    #[arg(long)]
+    pub registry: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct StorageUpdateArgs {
+    pub storage: String,
+    /// New total size, e.g. 10G
+    #[arg(long)]
+    pub quota: Option<String>,
+    /// New largest single file, e.g. 2G
+    #[arg(long, conflicts_with = "default_max_file_size")]
+    pub max_file_size: Option<String>,
+    /// Go back to the service's largest single file
+    #[arg(long, conflicts_with = "max_file_size")]
+    pub default_max_file_size: bool,
+    /// Turn the change log on or off: `true` or `false`
+    #[arg(long)]
+    pub sync: Option<bool>,
+    /// Registry name; defaults to active files registry from config
+    #[arg(long)]
+    pub registry: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct StorageDeleteArgs {
+    pub storage: String,
+    /// Confirms that the storage and all its files are to be deleted
+    #[arg(long)]
+    pub yes: bool,
+    /// Registry name; defaults to active files registry from config
+    #[arg(long)]
+    pub registry: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct FilesSyncArgs {
+    pub storage: String,
+    /// Only changes after this id (the last one printed by an earlier run)
+    #[arg(long, default_value_t = 0)]
+    pub since: i64,
+    /// Registry name; defaults to active files registry from config
+    #[arg(long)]
+    pub registry: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ArtifactCommands {
+    /// List builds: the newest of each program, or every version of one `<program>[/<platform>]`
+    List(ArtifactListArgs),
+    /// Show the newest offered version of `<program>/<platform>`
+    Latest(ArtifactLatestArgs),
+    /// Upload a build as `<program>/<platform>/<version_code>`
+    Publish(ArtifactPublishArgs),
+    /// Stop offering a version, keeping it downloadable
+    Yank(ArtifactVersionArgs),
+    /// Offer a yanked version again
+    Unyank(ArtifactVersionArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct ArtifactListArgs {
+    pub target: Option<String>,
+    /// Registry name; defaults to active files registry from config
+    #[arg(long)]
+    pub registry: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct ArtifactLatestArgs {
+    /// `<program>/<platform>`
+    pub target: String,
+    /// Only this package format, e.g. deb
+    #[arg(long)]
+    pub format: Option<String>,
+    /// Registry name; defaults to active files registry from config
+    #[arg(long)]
+    pub registry: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct ArtifactPublishArgs {
+    /// `<program>/<platform>/<version_code>`; platform is android, linux, windows or macos
+    pub target: String,
+    /// The file to upload
+    pub file: String,
+    /// Package format, e.g. deb or exe: required for everything but android
+    #[arg(long)]
+    pub format: Option<String>,
+    #[arg(long)]
+    pub arch: Option<String>,
+    /// Shown to people (default: the version code; android reads it from the APK)
+    #[arg(long)]
+    pub version_name: Option<String>,
+    #[arg(long)]
+    pub label: Option<String>,
+    /// Name the download gets (default: made from the program and version)
+    #[arg(long)]
+    pub filename: Option<String>,
+    /// Registry name; defaults to active files registry from config
+    #[arg(long)]
+    pub registry: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct ArtifactVersionArgs {
+    /// `<program>/<platform>/<version_code>`
+    pub target: String,
+    /// Only this package format (default: every format of the version)
+    #[arg(long)]
+    pub format: Option<String>,
+    /// Registry name; defaults to active files registry from config
+    #[arg(long)]
+    pub registry: Option<String>,
 }
 
 // ---------------------------------------------------------------------------

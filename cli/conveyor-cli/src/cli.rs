@@ -219,11 +219,18 @@ pub struct RunsArgs {
     pub repo: Option<String>,
     #[arg(long, default_value_t = 20)]
     pub limit: i64,
+    /// Only runs in this state: queued, running, success, failed, cancelled or skipped. Looks through the newest
+    /// 500 runs.
+    #[arg(long, value_name = "STATUS")]
+    pub status: Option<String>,
 }
 
 #[derive(Args, Debug)]
 pub struct ShowArgs {
     pub run_id: String,
+    /// Print the run as the server returns it, as JSON
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Args, Debug)]
@@ -233,6 +240,9 @@ pub struct LogsArgs {
     /// Follow the output as it happens
     #[arg(long, short)]
     pub follow: bool,
+    /// Only the log lines, for piping: no job headers or colour codes, and everything on stdout
+    #[arg(long)]
+    pub raw: bool,
 }
 
 #[derive(Args, Debug)]

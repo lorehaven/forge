@@ -29,6 +29,11 @@ fn run() -> Result<u8> {
         return Ok(0);
     }
 
+    // Before the estate loads, which stops at the first thing wrong.
+    if matches!(cli.command, Some(Command::Validate)) {
+        return commands::validate();
+    }
+
     let estate = Estate::load()?;
 
     match cli.command {
@@ -54,7 +59,9 @@ fn run() -> Result<u8> {
         Some(Command::Run { task, services }) => commands::run_task(&estate, &task, &services)?,
         Some(Command::List) => commands::list(&estate)?,
         Some(Command::Env { service }) => commands::env(&estate, &service)?,
-        Some(Command::Init { .. }) => unreachable!("handled before the estate loads"),
+        Some(Command::Init { .. } | Command::Validate) => {
+            unreachable!("handled before the estate loads")
+        }
     }
 
     Ok(0)

@@ -42,6 +42,14 @@ No names: every service (containers stay up). Names: only those, **without** exp
 
 For each service: run its `pre_stop` hooks (only if it is up), then SIGTERM its pid, wait up to `stop_timeout_secs` (default 5), SIGKILL if still alive; `stopped` or `not running`; the pid file is removed. Afterwards each `[[warnings]]` whose `pgrep -f` pattern matches is reported (`still running: 123 456` and the message with `${pids}`).
 
+## validate
+
+```text
+foreman validate
+```
+
+Checks the whole config and reports every problem at once, without starting, building or writing anything: `needs` naming a service that is not there, or forming a cycle (`services need each other in a cycle: a -> b -> a`); unknown `${variables}` in any service, container, task, note, warning or `[test]`, including `env_when` blocks that are not switched on; two services or containers on one port; tasks with an empty command or a container that is not configured. Exit code 1 when something is wrong. A config that does not parse stops at the parse error. A `needs` cycle is also refused by every other command.
+
 ## status
 
 ```text

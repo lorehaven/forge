@@ -1,7 +1,8 @@
 use quench_test::mock::matchers::{method, path as path_matcher, path_regex};
 use quench_test::mock::{Mock, MockServer, ResponseTemplate};
 use warehouse_cli::api::files_api::{
-    FilesApi, base_url, filename_from_content_disposition, remote_path_for_upload, url_encode,
+    FilesApi, artifact_target, base_url, filename_from_content_disposition, parse_size,
+    remote_path_for_upload, url_encode,
 };
 use warehouse_cli::domain::{RegistryConfig, RegistryDockerConfig, RegistryFilesConfig};
 
@@ -218,4 +219,33 @@ async fn download_reports_a_non_success_status() {
     let api = FilesApi::new(&reg).expect("build client");
     let error = api.download(&reg, "default", "missing").await.unwrap_err();
     assert!(error.to_string().contains("request failed"));
+}
+
+#[quench_test::test]
+fn sizes_take_binary_units() {
+    assert_eq!(parse_size("500").unwrap(), 500);
+    assert_eq!(parse_size("64k").unwrap(), 65_536);
+    assert_eq!(parse_size("2GB").unwrap(), 2 << 30);
+    assert_eq!(parse_size("1 MiB").unwrap(), 1 << 20);
+    for wrong in ["", "G", "-1", "1.5G", "3X", "99999999999T"] {
+        assert!(parse_size(wrong).is_err(), "{wrong}");
+    }
+}
+
+#[quench_test::test]
+fn artifact_targets_need_their_parts_and_a_numeric_code() {
+    assert_eq!(
+        artifact_target("app/linux/3", 3).unwrap(),
+        ["app", "linux", "3"]
+    );
+    assert_eq!(artifact_target("app", 1).unwrap(), ["app"]);
+    for (wrong, parts) in [
+        ("app", 2),
+        ("app/linux", 3),
+        ("app//3", 3),
+        ("a/b/c", 3),
+        ("a/b/1/2", 1),
+    ] {
+        assert!(artifact_target(wrong, parts).is_err(), "{wrong}");
+    }
 }

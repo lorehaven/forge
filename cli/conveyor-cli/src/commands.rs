@@ -282,16 +282,54 @@ pub async fn wait_for(client: &Client, run_id: &str) -> Result<()> {
     }
 }
 
+/// The most runs the server returns at once; what `--status` searches.
+const MAX_RUNS: i64 = 500;
+
+const STATUSES: [&str; 6] = [
+    "queued",
+    "running",
+    "success",
+    "failed",
+    "cancelled",
+    "skipped",
+];
+
+/// The newest `limit` runs in state `status`, or the newest `limit` of all.
+#[must_use]
+pub fn filter_runs(mut runs: Vec<Value>, status: Option<&str>, limit: i64) -> Vec<Value> {
+    if let Some(status) = status {
+        runs.retain(|run| run["status"].as_str() == Some(status));
+    }
+    runs.truncate(usize::try_from(limit).unwrap_or(0));
+    runs
+}
+
 pub async fn runs(client: &Client, args: &RunsArgs) -> Result<()> {
-    let mut path = format!("/runs?limit={}", args.limit);
+    let status = args.status.as_deref();
+    if let Some(status) = status
+        && !STATUSES.contains(&status)
+    {
+        quench_core::bail!(
+            "unknown status '{status}' (one of: {})",
+            STATUSES.join(", ")
+        );
+    }
+    let fetch = if status.is_some() {
+        MAX_RUNS
+    } else {
+        args.limit
+    };
+    let mut path = format!("/runs?limit={fetch}");
     if let Some(repo) = &args.repo {
         let repo_id = resolve_repo(client, repo).await?;
         let _ = write!(path, "&repo_id={repo_id}");
     }
 
     let runs: Vec<Value> = client.get(&path).await?;
+    let runs = filter_runs(runs, status, args.limit);
     if runs.is_empty() {
-        print_status(Tone::Info, "runs", "none yet");
+        let none = status.map_or_else(|| "none yet".to_string(), |s| format!("none {s}"));
+        print_status(Tone::Info, "runs", &none);
         return Ok(());
     }
 
@@ -309,6 +347,10 @@ pub async fn runs(client: &Client, args: &RunsArgs) -> Result<()> {
 
 pub async fn show(client: &Client, args: &ShowArgs) -> Result<()> {
     let run: Value = client.get(&format!("/runs/{}", args.run_id)).await?;
+    if args.json {
+        println!("{}", quench_serde::json::to_string_pretty(&run));
+        return Ok(());
+    }
 
     print_status(
         tone_for(&string(&run, "status")),
@@ -386,28 +428,28 @@ pub async fn logs(client: &Client, args: &LogsArgs) -> Result<()> {
         );
 
     for (job_id, name) in jobs {
-        if !name.is_empty() {
+        if !name.is_empty() && !args.raw {
             print_status(Tone::Info, "job", &name);
         }
         if args.follow {
-            follow(client, &job_id).await?;
+            follow(client, &job_id, args.raw).await?;
         } else {
-            print_stored(client, &job_id).await?;
+            print_stored(client, &job_id, args.raw).await?;
         }
     }
     Ok(())
 }
 
-pub async fn print_stored(client: &Client, job_id: &str) -> Result<()> {
+pub async fn print_stored(client: &Client, job_id: &str, raw: bool) -> Result<()> {
     let chunks: Vec<Value> = client.get(&format!("/jobs/{job_id}/logs")).await?;
     for chunk in &chunks {
-        write_line(&string(chunk, "stream"), &string(chunk, "line"));
+        write_line(&string(chunk, "stream"), &string(chunk, "line"), raw);
     }
     Ok(())
 }
 
 /// Reads the server-sent event stream, printing lines as they arrive.
-pub async fn follow(client: &Client, job_id: &str) -> Result<()> {
+pub async fn follow(client: &Client, job_id: &str, raw: bool) -> Result<()> {
     let response = client.stream(&format!("/jobs/{job_id}/stream")).await?;
     let mut body = response.bytes_stream();
 
@@ -438,21 +480,43 @@ pub async fn follow(client: &Client, job_id: &str) -> Result<()> {
                 return Ok(());
             }
             if !data.is_empty() {
-                write_line(&event, &data);
+                write_line(&event, &data, raw);
             }
         }
     }
     Ok(())
 }
 
-pub fn write_line(stream: &str, line: &str) {
+pub fn write_line(stream: &str, line: &str, raw: bool) {
     // stderr to stderr, so `conveyor logs > build.txt` keeps the two apart the
-    // way the build itself did.
-    if stream == "stderr" {
+    // way the build itself did. `--raw` is for `| grep`, which wants both.
+    if raw {
+        println!("{}", strip_ansi(line));
+    } else if stream == "stderr" {
         let _ = writeln!(std::io::stderr(), "{line}");
     } else {
         println!("{line}");
     }
+}
+
+/// `line` without the colour and cursor codes a build writes.
+#[must_use]
+pub fn strip_ansi(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c != '\u{1b}' {
+            out.push(c);
+        } else if chars.next() == Some('[') {
+            // A control sequence ends at its first letter or symbol in `@`..`~`.
+            for c in chars.by_ref() {
+                if ('@'..='~').contains(&c) {
+                    break;
+                }
+            }
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------

@@ -37,26 +37,26 @@ conveyor run <REPO> [--git-ref <REF>] [--sha <SHA>] [--stage <STAGE>]... [--wait
 ## runs
 
 ```text
-conveyor runs [--repo <REPO>] [--limit <N>]
+conveyor runs [--repo <REPO>] [--limit <N>] [--status <STATUS>]
 ```
 
-`GET /runs?limit=<N>[&repo_id=<id>]`, `--limit` default `20`. Rows: status (10), git ref (28), sha7 (10), run id; `runs none yet` when empty.
+`GET /runs?limit=<N>[&repo_id=<id>]`, `--limit` default `20`. Rows: status (10), git ref (28), sha7 (10), run id; `runs none yet` when empty. `--status` (`queued`, `running`, `success`, `failed`, `cancelled`, `skipped`) shows the newest `--limit` runs in that state among the newest 500.
 
 ## show
 
 ```text
-conveyor show <RUN_ID>
+conveyor show <RUN_ID> [--json]
 ```
 
-`GET /runs/{id}`. Prints `<status> <ref> at <sha7>`, the run's error if any, `jobs:` with rows `status  stage/name  error` and the job id underneath, and `artifacts:` with `name  uri` when present.
+`GET /runs/{id}`. Prints `<status> <ref> at <sha7>`, the run's error if any, `jobs:` with rows `status  stage/name  error` and the job id underneath, and `artifacts:` with `name  uri` when present. `--json` prints the response itself instead, pretty-printed.
 
 ## logs
 
 ```text
-conveyor logs <ID> [-f | --follow]
+conveyor logs <ID> [-f | --follow] [--raw]
 ```
 
-`<ID>` is a run id (each job printed in order, with a `job <stage/name>` header) or a single job id (tried as a run first; if `GET /runs/{id}` fails it is treated as a job). Without `--follow`: `GET /jobs/{id}/logs`, printing each stored line; `stderr` lines go to the CLI's stderr, everything else to stdout. With `--follow`: `GET /jobs/{id}/stream` (server-sent events) printed as they arrive until an `event: done`.
+`<ID>` is a run id (each job printed in order, with a `job <stage/name>` header) or a single job id (tried as a run first; if `GET /runs/{id}` fails it is treated as a job). Without `--follow`: `GET /jobs/{id}/logs`, printing each stored line; `stderr` lines go to the CLI's stderr, everything else to stdout. With `--follow`: `GET /jobs/{id}/stream` (server-sent events) printed as they arrive until an `event: done`. `--raw` prints only the log lines, all on stdout, without job headers or ANSI colour codes, for piping.
 
 ## cancel
 

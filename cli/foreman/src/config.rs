@@ -364,43 +364,75 @@ impl Config {
     }
 
     pub fn parse(path: &Path) -> Result<Self> {
-        let text =
-            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        let config: Self = quench_serde::toml::from_str(&text)
-            .with_context(|| format!("parsing {}", path.display()))?;
+        let config = Self::read(path)?;
         config.validate()?;
         Ok(config)
+    }
+
+    /// The file as written, not yet checked.
+    pub fn read(path: &Path) -> Result<Self> {
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        quench_serde::toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
     }
 
     /// Catches the mistakes that would otherwise surface as a confusing failure
     /// halfway through a start: a dependency on a service that is not in the
     /// table, a task pointing at a container that does not exist.
     pub fn validate(&self) -> Result<()> {
+        let problems = self.problems();
+        if !problems.is_empty() {
+            bail!("{}", problems.join("; "));
+        }
+        Ok(())
+    }
+
+    /// Every such mistake at once, so that they can be fixed in one go.
+    #[must_use]
+    pub fn problems(&self) -> Vec<String> {
+        let mut problems = Vec::new();
         let names: Vec<&str> = self.services.iter().map(|s| s.name.as_str()).collect();
 
-        for service in &self.services {
-            if names.iter().filter(|n| **n == service.name).count() > 1 {
-                bail!("service '{}' is defined more than once", service.name);
+        for (index, service) in self.services.iter().enumerate() {
+            // Reported where the name comes a second time, so once.
+            if names[..index]
+                .iter()
+                .filter(|n| **n == service.name)
+                .count()
+                == 1
+            {
+                problems.push(format!(
+                    "service '{}' is defined more than once",
+                    service.name
+                ));
             }
             for need in &service.needs {
                 if !names.contains(&need.as_str()) {
-                    bail!(
+                    problems.push(format!(
                         "service '{}' needs '{}', which is not a configured service",
-                        service.name,
-                        need
-                    );
+                        service.name, need
+                    ));
                 }
             }
+        }
+
+        if let Some(cycle) = self.dependency_cycle() {
+            problems.push(format!(
+                "services need each other in a cycle: {}",
+                cycle.join(" -> ")
+            ));
         }
 
         let containers: Vec<&str> = self.containers.iter().map(|c| c.name.as_str()).collect();
         for (name, task) in &self.tasks {
             if task.command.is_empty() {
-                bail!("task '{name}' has an empty command");
+                problems.push(format!("task '{name}' has an empty command"));
             }
             for container in &task.containers {
                 if !containers.contains(&container.as_str()) {
-                    bail!("task '{name}' wants container '{container}', which is not configured");
+                    problems.push(format!(
+                        "task '{name}' wants container '{container}', which is not configured"
+                    ));
                 }
             }
         }
@@ -409,11 +441,48 @@ impl Config {
             if let Some(name) = &note.when_selected
                 && !names.contains(&name.as_str())
             {
-                bail!("note is conditional on '{name}', which is not a configured service");
+                problems.push(format!(
+                    "note is conditional on '{name}', which is not a configured service"
+                ));
             }
         }
 
-        Ok(())
+        problems
+    }
+
+    /// The first cycle in `needs`, as the path that closes it: `a`, `b`, `a`.
+    #[must_use]
+    pub fn dependency_cycle(&self) -> Option<Vec<String>> {
+        let mut finished = Vec::new();
+        self.services
+            .iter()
+            .find_map(|service| self.cycle_from(&service.name, &mut Vec::new(), &mut finished))
+    }
+
+    fn cycle_from<'a>(
+        &'a self,
+        name: &'a str,
+        path: &mut Vec<&'a str>,
+        finished: &mut Vec<&'a str>,
+    ) -> Option<Vec<String>> {
+        if let Some(start) = path.iter().position(|step| *step == name) {
+            let mut cycle: Vec<String> = path[start..].iter().map(ToString::to_string).collect();
+            cycle.push(name.to_string());
+            return Some(cycle);
+        }
+        if finished.contains(&name) {
+            return None;
+        }
+
+        path.push(name);
+        for need in self.service(name).map_or(&[][..], |service| &service.needs) {
+            if let Some(cycle) = self.cycle_from(need, path, finished) {
+                return Some(cycle);
+            }
+        }
+        path.pop();
+        finished.push(name);
+        None
     }
 
     #[must_use]

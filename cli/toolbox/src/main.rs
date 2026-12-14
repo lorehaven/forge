@@ -1,7 +1,8 @@
 use forge_toolbox::{
-    ActionDispatch, App, KeyOutcome, PollOutcome, SelfUpdate, dispatch_action,
-    fetch_latest_registry_version, frame, handle_key, installed_versions, plan_self_update,
-    poll_in_flight, refresh_app_state, render_with, run_selected_action, self_update_command,
+    ActionDispatch, App, KeyOutcome, PollOutcome, SelfUpdate, check_exit_code, collect_statuses,
+    dispatch_action, display_installed, display_latest, fetch_latest_registry_version, frame,
+    handle_key, installed_versions, plan_self_update, poll_in_flight, refresh_app_state,
+    render_with, run_selected_action, self_update_command, statuses_json,
 };
 use forge_tui::console::{Tone, print_status};
 use forge_tui::{ColorLevel, Theme};
@@ -25,6 +26,15 @@ use std::time::{Duration, Instant};
     about = "Interactive monitor and installer for Forge crates"
 )]
 struct Cli {
+    /// Print what is out of date and exit instead of opening the screen: 0 everything installed is current,
+    /// 1 an update is available, 2 a tool could not be checked
+    #[arg(long)]
+    check: bool,
+
+    /// Print the table as JSON and exit; with `--check`, its exit codes too
+    #[arg(long)]
+    json: bool,
+
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -70,8 +80,44 @@ fn main() -> Result<()> {
     if matches!(cli.command, Some(Command::SelfUpdate)) {
         return self_update();
     }
+    if cli.check || cli.json {
+        let code = report(cli.check, cli.json)?;
+        std::process::exit(code.into());
+    }
     print_status(Tone::Info, "toolbox", "launching interactive monitor");
     run_repl()
+}
+
+/// `--check` and `--json`: the table without the screen. Returns the exit code.
+fn report(check: bool, json: bool) -> Result<u8> {
+    let statuses = collect_statuses(&installed_versions()?);
+    if json {
+        println!(
+            "{}",
+            quench_serde::json::to_string_pretty(&statuses_json(&statuses))
+        );
+    } else {
+        for status in &statuses {
+            if let Some(error) = &status.error {
+                print_status(Tone::Error, &status.package, error);
+            } else if status.updatable {
+                print_status(
+                    Tone::Info,
+                    &status.package,
+                    &format!(
+                        "{} -> {}",
+                        display_installed(status),
+                        display_latest(status)
+                    ),
+                );
+            }
+        }
+    }
+    let code = check_exit_code(&statuses);
+    if check && !json && code == 0 {
+        print_status(Tone::Success, "toolbox", "installed tools are up to date");
+    }
+    Ok(if check { code } else { 0 })
 }
 
 /// `forge-toolbox self-update`: runs `cargo install` with its output on the terminal, since a build takes minutes.

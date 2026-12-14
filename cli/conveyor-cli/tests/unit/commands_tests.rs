@@ -639,6 +639,7 @@ async fn runs_lists_recent_runs_and_can_scope_to_a_repo() {
         &RunsArgs {
             repo: None,
             limit: 20,
+            status: None,
         },
     )
     .await
@@ -648,6 +649,7 @@ async fn runs_lists_recent_runs_and_can_scope_to_a_repo() {
         &RunsArgs {
             repo: Some("lorehaven/forge".to_string()),
             limit: 5,
+            status: None,
         },
     )
     .await
@@ -676,6 +678,7 @@ async fn show_prints_the_run_its_jobs_and_its_artifacts() {
         &client,
         &ShowArgs {
             run_id: "run-1".to_string(),
+            json: false,
         },
     )
     .await
@@ -738,6 +741,7 @@ async fn logs_prints_stored_lines_for_every_job_in_a_run() {
         &LogsArgs {
             id: "run-1".to_string(),
             follow: false,
+            raw: false,
         },
     )
     .await
@@ -767,6 +771,7 @@ async fn logs_treats_an_id_that_is_not_a_run_as_a_job_id() {
         &LogsArgs {
             id: "job-1".to_string(),
             follow: false,
+            raw: false,
         },
     )
     .await
@@ -804,6 +809,7 @@ async fn logs_follow_reads_the_sse_stream_until_the_done_event() {
         &LogsArgs {
             id: "run-1".to_string(),
             follow: true,
+            raw: false,
         },
     )
     .await
@@ -1043,4 +1049,31 @@ async fn run_sends_the_chosen_stages_split_and_trimmed() {
     )
     .await
     .expect("run");
+}
+
+#[quench_test::test]
+fn runs_are_filtered_by_status_then_limited() {
+    let runs = vec![
+        json!({ "id": "1", "status": "failed" }),
+        json!({ "id": "2", "status": "success" }),
+        json!({ "id": "3", "status": "failed" }),
+        json!({ "id": "4", "status": "failed" }),
+    ];
+    let ids = |runs: Vec<quench_serde::Value>| {
+        runs.iter().map(|run| string(run, "id")).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(filter_runs(runs.clone(), Some("failed"), 2)),
+        ["1", "3"]
+    );
+    assert_eq!(ids(filter_runs(runs, None, 2)), ["1", "2"]);
+}
+
+#[quench_test::test]
+fn strip_ansi_removes_colour_codes_and_keeps_the_text() {
+    assert_eq!(
+        strip_ansi("\u{1b}[1;32mok\u{1b}[0m done [1]"),
+        "ok done [1]"
+    );
+    assert_eq!(strip_ansi("plain"), "plain");
 }

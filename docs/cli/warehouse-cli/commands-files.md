@@ -79,3 +79,37 @@ Downloads one file. The output name is `--output`, else the server's `Content-Di
 ```text
 warehouse files delete <STORAGE> <PATH> [--registry <NAME>]       -> file deleted: <path>
 ```
+
+## files storage
+
+Provisioning dynamic storages needs `warehouse:write` (see `warehouse login`). Sizes are bytes or `K`, `M`, `G`, `T` (1024-based).
+
+```text
+warehouse files storage create <STORAGE> --owner <USER> [--quota <SIZE>] [--max-file-size <SIZE>] [--sync]
+warehouse files storage update <STORAGE> [--quota <SIZE>] [--max-file-size <SIZE> | --default-max-file-size] [--sync true|false]
+warehouse files storage delete <STORAGE> --yes
+```
+
+`create` is `POST /api/v1/files`, `update` is `PATCH /api/v1/files/{storage}` with only what was given, `delete` is `DELETE /api/v1/files/{storage}`, which removes every file in the storage and so asks for `--yes`. Storages configured in the service's `FILE_STORAGES` cannot be changed this way. The service's reason is printed when it refuses.
+
+## files sync
+
+```text
+warehouse files sync <STORAGE> [--since <ID>]
+```
+
+`GET /api/v1/files/{storage}/sync?since=<ID>`: one line per change after `ID` (id, operation, size, path), for a storage with sync turned on. Pass the last id printed to a later run to get only what is new.
+
+## artifact
+
+Application builds (`/api/v1/artifacts`), on the same registry and sign-in as the files commands. A target is `<program>/<platform>/<version_code>`; platforms are `android`, `linux`, `windows`, `macos`.
+
+```text
+warehouse artifact list [<PROGRAM>[/<PLATFORM>]]
+warehouse artifact latest <PROGRAM>/<PLATFORM> [--format <FORMAT>]
+warehouse artifact publish <TARGET> <FILE> [--format <FORMAT>] [--arch <ARCH>] [--version-name <NAME>] [--label <TEXT>] [--filename <NAME>]
+warehouse artifact yank <TARGET> [--format <FORMAT>]
+warehouse artifact unyank <TARGET> [--format <FORMAT>]
+```
+
+`list` alone shows the newest offered build of each program, platform and format. `--format` is required to publish anything but an android APK, whose version name and label the service reads from the file. A yanked version is no longer offered as latest but can still be downloaded.

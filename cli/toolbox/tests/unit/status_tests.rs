@@ -1,6 +1,6 @@
 use forge_toolbox::{
-    ActionRequest, PlannedAction, action_request, build_status, format_toolbox_note,
-    planned_action, run_selected_action, spinner_frames,
+    ActionRequest, PlannedAction, action_request, build_status, check_exit_code,
+    format_toolbox_note, planned_action, run_selected_action, spinner_frames, statuses_json,
 };
 use quench_core::version::Version;
 
@@ -215,4 +215,22 @@ fn self_update_command_force_installs_toolbox_from_the_registry() {
         args,
         ["install", "forge-toolbox", "--registry", "ennor", "--force"]
     );
+}
+
+#[quench_test::test]
+fn check_exit_code_puts_an_unknown_above_an_update() {
+    let version = |text: &str| Some(Version::parse(text).unwrap());
+    let current = build_status("a", "a", version("1.0.0"), Ok(version("1.0.0")));
+    let behind = build_status("b", "b", version("1.0.0"), Ok(version("1.1.0")));
+    let absent = build_status("c", "c", None, Ok(version("1.0.0")));
+    let unknown = build_status("d", "d", None, Err(quench_core::err!("offline")));
+
+    assert_eq!(check_exit_code(&[current.clone(), absent]), 0);
+    assert_eq!(check_exit_code(&[current.clone(), behind.clone()]), 1);
+    assert_eq!(check_exit_code(&[current, behind.clone(), unknown]), 2);
+
+    let table = statuses_json(&[behind]);
+    assert_eq!(table[0]["installed"], "1.0.0");
+    assert_eq!(table[0]["latest"], "1.1.0");
+    assert_eq!(table[0]["status"], "Update available");
 }

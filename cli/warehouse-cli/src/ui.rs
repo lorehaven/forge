@@ -2,7 +2,7 @@ use forge_tui::console::{Tone, print_box_banner, print_status};
 use quench_cli::prelude::print_line;
 
 pub fn banner() {
-    print_box_banner("Warehouse CLI", "docker crates files admin");
+    print_box_banner("Warehouse CLI", "docker crates files artifact admin");
 }
 
 pub fn info(message: impl AsRef<str>) {

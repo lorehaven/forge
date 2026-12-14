@@ -60,6 +60,11 @@ impl Estate {
         let cwd = std::env::current_dir().context("reading the working directory")?;
         let (root, config_path) = Config::discover(&cwd)?;
         let config = Config::parse(&config_path)?;
+        Self::new(root, config_path, config)
+    }
+
+    /// An estate from a config already read: resolves its variables and adds the built-in ones.
+    pub fn new(root: PathBuf, config_path: PathBuf, config: Config) -> Result<Self> {
         let mut vars = vars::resolve(&root, &config.vars)?;
 
         // Built-ins. Services run from their own working directory, so a path

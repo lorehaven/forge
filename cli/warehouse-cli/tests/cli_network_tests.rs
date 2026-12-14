@@ -10,6 +10,7 @@ use quench_test::cmd::Command;
 use quench_test::mock::matchers::{header, method, path, path_regex, query_param};
 use quench_test::mock::{Mock, MockServer, ResponseTemplate};
 use quench_test::predicate::prelude::*;
+use quench_test::predicate::str::contains;
 use std::fs;
 
 /// Registers one `local` registry, in the given temp dir, with its
@@ -590,4 +591,142 @@ async fn ls_follows_the_pages_of_a_long_folder() {
                 .and(predicate::str::contains("b.txt"))
                 .and(predicate::str::contains("c.txt")),
         );
+}
+
+/// `warehouse <args>` in `dir`, which `add_local_registry` has set up, plus a files registry at `server`.
+fn files_cli(dir: &std::path::Path, args: &[&str]) -> quench_test::cmd::Assert {
+    let mut cmd = Command::cargo_bin("warehouse").unwrap();
+    cmd.current_dir(dir).args(args).assert()
+}
+
+fn add_files_registry(dir: &std::path::Path, server: &MockServer) {
+    files_cli(
+        dir,
+        &[
+            "files",
+            "registry",
+            "add",
+            "cli-net-test",
+            "--url",
+            &server.uri(),
+            "--use",
+        ],
+    )
+    .success();
+}
+
+#[quench_test::test]
+async fn storage_create_update_delete_and_sync() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/files"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(quench_serde::json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path("/api/v1/files/notes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(quench_serde::json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api/v1/files/notes"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/files/notes/sync"))
+        .and(query_param("since", "7"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(quench_serde::json!([
+                { "id": 8, "path": "a/b.md", "op": "upload", "size": 12 }
+            ])),
+        )
+        .mount(&server)
+        .await;
+    let dir = TempDir::new().unwrap();
+    add_files_registry(dir.path(), &server);
+
+    files_cli(
+        dir.path(),
+        &[
+            "files", "storage", "create", "notes", "--owner", "ann", "--quota", "2G",
+        ],
+    )
+    .success();
+    files_cli(
+        dir.path(),
+        &["files", "storage", "update", "notes", "--sync", "true"],
+    )
+    .success();
+    files_cli(dir.path(), &["files", "storage", "update", "notes"])
+        .failure()
+        .stderr(contains("nothing to change"));
+    files_cli(dir.path(), &["files", "storage", "delete", "notes"])
+        .failure()
+        .stderr(contains("--yes"));
+    files_cli(
+        dir.path(),
+        &["files", "storage", "delete", "notes", "--yes"],
+    )
+    .success();
+    files_cli(dir.path(), &["files", "sync", "notes", "--since", "7"])
+        .success()
+        .stdout(contains("a/b.md"));
+}
+
+#[quench_test::test]
+async fn artifact_publish_latest_and_yank() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/api/v1/artifacts/dev.app/linux/3"))
+        .and(query_param("format", "deb"))
+        .respond_with(ResponseTemplate::new(201))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/artifacts/dev.app/linux/latest"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(quench_serde::json!({
+            "program": "dev.app", "platform": "linux", "format": "deb", "version_code": 3,
+            "version_name": "1.2.0", "filename": "app.deb", "size_bytes": 4, "sha256": "abc", "yanked": false
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api/v1/artifacts/dev.app/linux/3/yank"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/v1/artifacts/dev.app/linux/3/unyank"))
+        .respond_with(ResponseTemplate::new(404).set_body_string("program or version not found"))
+        .mount(&server)
+        .await;
+    let dir = TempDir::new().unwrap();
+    add_files_registry(dir.path(), &server);
+    fs::write(dir.path().join("app.deb"), b"data").unwrap();
+
+    let publish = [
+        "artifact",
+        "publish",
+        "dev.app/linux/3",
+        "app.deb",
+        "--format",
+        "deb",
+    ];
+    files_cli(dir.path(), &publish).success();
+    files_cli(dir.path(), &["artifact", "latest", "dev.app/linux"])
+        .success()
+        .stdout(contains("1.2.0"));
+    files_cli(dir.path(), &["artifact", "yank", "dev.app/linux/3"]).success();
+    files_cli(dir.path(), &["artifact", "unyank", "dev.app/linux/3"])
+        .failure()
+        .stderr(contains("program or version not found"));
+    files_cli(dir.path(), &["artifact", "yank", "dev.app/linux"])
+        .failure()
+        .stderr(contains("<version_code>"));
 }

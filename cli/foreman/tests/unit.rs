@@ -19,6 +19,8 @@ mod services_tests;
 mod tasks_tests;
 #[path = "unit/ui_tests.rs"]
 mod ui_tests;
+#[path = "unit/validate_tests.rs"]
+mod validate_tests;
 #[path = "unit/vars_tests.rs"]
 mod vars_tests;
 

@@ -57,6 +57,9 @@ pub enum Command {
     /// List the services, containers and tasks this project defines
     List,
 
+    /// Check the whole config, without starting, building or writing anything
+    Validate,
+
     /// Show the command line and environment one service would be started with
     Env { service: String },
 
