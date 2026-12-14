@@ -20,6 +20,8 @@ pub struct Issue {
     pub reporter: String,
     /// Story points; nullable since not every issue is sized yet.
     pub estimate: Option<i32>,
+    /// `YYYY-MM-DD`.
+    pub due_date: Option<String>,
     pub created_at: Time,
     pub updated_at: Time,
 }
@@ -47,6 +49,7 @@ pub struct NewIssue {
     pub assignee: Option<String>,
     pub reporter: String,
     pub estimate: Option<i32>,
+    pub due_date: Option<String>,
 }
 
 /// Assigns `seq` = `MAX(seq) + 1` and inserts, in one transaction; a
@@ -75,8 +78,8 @@ pub async fn create(db: &Db, new: &NewIssue) -> Result<Issue, WorkbenchError> {
 
     let insert_sql = format!(
         "INSERT INTO {schema}.issues \
-         (id, project_id, parent_id, seq, kind, title, description, priority, assignee, reporter, estimate) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
+         (id, project_id, parent_id, seq, kind, title, description, priority, assignee, reporter, estimate, due_date) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text::date) \
          RETURNING {COLUMNS}"
     );
     let row = tx
@@ -94,6 +97,7 @@ pub async fn create(db: &Db, new: &NewIssue) -> Result<Issue, WorkbenchError> {
                 &new.assignee,
                 &new.reporter,
                 &new.estimate,
+                &new.due_date,
             ],
         )
         .await?;
@@ -161,6 +165,7 @@ pub struct IssueUpdate {
     pub priority: String,
     pub assignee: Option<String>,
     pub estimate: Option<i32>,
+    pub due_date: Option<String>,
 }
 
 pub async fn update(
@@ -172,7 +177,7 @@ pub async fn update(
     let schema = schema();
     let sql = format!(
         "UPDATE {schema}.issues SET title = $2, description = $3, kind = $4, \
-         priority = $5, assignee = $6, estimate = $7, updated_at = NOW() \
+         priority = $5, assignee = $6, estimate = $7, due_date = $8::text::date, updated_at = NOW() \
          WHERE id = $1 RETURNING {COLUMNS}"
     );
 
@@ -187,6 +192,7 @@ pub async fn update(
                 &changes.priority,
                 &changes.assignee,
                 &changes.estimate,
+                &changes.due_date,
             ],
         )
         .await?;
@@ -224,7 +230,8 @@ pub async fn delete(db: &Db, id: &str) -> Result<bool, WorkbenchError> {
 }
 
 const COLUMNS: &str = "id, project_id, parent_id, seq, kind, title, description, \
-                       status, priority, assignee, reporter, estimate, created_at, updated_at";
+                       status, priority, assignee, reporter, estimate, due_date::text AS due_date, \
+                       created_at, updated_at";
 
 fn from_row(row: &quench_pg::Row) -> Result<Issue, WorkbenchError> {
     Ok(Issue {
@@ -240,6 +247,7 @@ fn from_row(row: &quench_pg::Row) -> Result<Issue, WorkbenchError> {
         assignee: row.get("assignee")?,
         reporter: row.get("reporter")?,
         estimate: row.get("estimate")?,
+        due_date: row.get("due_date")?,
         created_at: row.get::<Time, _>("created_at")?,
         updated_at: row.get::<Time, _>("updated_at")?,
     })

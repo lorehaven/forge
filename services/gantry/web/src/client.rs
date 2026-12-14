@@ -103,6 +103,15 @@ fn error_text(body: &str) -> Option<String> {
 #[derive(Deserialize)]
 struct Created {
     id: String,
+    /// Present on a stored plan that changes workloads holding data.
+    #[serde(default)]
+    plan: CreatedPlan,
+}
+
+#[derive(Default, quench_serde::Deserialize)]
+struct CreatedPlan {
+    #[serde(default)]
+    careful: Vec<String>,
 }
 
 /// The calls of one page.
@@ -176,6 +185,9 @@ impl<T: Transport> Client<T> {
             Ok(stored) => stored,
             Err(failure) => return vec![failure.write()],
         };
+        if !stored.plan.careful.is_empty() {
+            return vec![Msg::Review(stored.id)];
+        }
         let path = format!("/api/v1/plans/{}/confirm", segment(&stored.id));
         Self::started(self.send("POST", path, &quench_serde::json!({})).await)
     }
@@ -513,6 +525,14 @@ impl<T: Transport> Client<T> {
             }
             Request::Confirm(id) => {
                 let path = format!("/api/v1/plans/{}/confirm", segment(&id));
+                Self::started(self.send("POST", path, &quench_serde::json!({})).await)
+            }
+            Request::ConfirmCareful { id, careful } => {
+                let path = format!(
+                    "/api/v1/plans/{}/confirm?acknowledge={}",
+                    segment(&id),
+                    segment(&careful.join(","))
+                );
                 Self::started(self.send("POST", path, &quench_serde::json!({})).await)
             }
             Request::PulleyDevices => {

@@ -362,7 +362,8 @@ fn card(env: &Env, state: &State, issue: &Issue) -> Element {
                 .class("wb-meta")
                 .child(badge(&issue.kind, "gray"))
                 .child(badge(&issue.priority, priority_tone(&issue.priority)))
-                .child(issue.estimate.map(|e| span().text(format!("{e} pt")))),
+                .child(issue.estimate.map(|e| span().text(format!("{e} pt"))))
+                .child(issue.due_date.clone().map(|day| span().text(day))),
         )
         .child(pick.children(options))
 }
@@ -583,6 +584,7 @@ fn issue_page(env: &Env, state: &State, view: &workbench_core::IssueView) -> Vie
     let priority = Field::new("priority", &draft.priority);
     let assignee = Field::new("assignee", &draft.assignee);
     let estimate = Field::new("estimate", &draft.estimate);
+    let due_date = Field::new("due-date", &draft.due_date);
     let error: Signal<Option<&'static str>> = create_signal(None);
 
     let save = {
@@ -600,6 +602,7 @@ fn issue_page(env: &Env, state: &State, view: &workbench_core::IssueView) -> Vie
             priority.clone(),
             assignee.clone(),
             estimate.clone(),
+            due_date.clone(),
         );
         move || {
             let draft = IssueDraft {
@@ -610,6 +613,7 @@ fn issue_page(env: &Env, state: &State, view: &workbench_core::IssueView) -> Vie
                 priority: fields.4.value_untracked(),
                 assignee: fields.5.value_untracked(),
                 estimate: fields.6.value_untracked(),
+                due_date: fields.7.value_untracked(),
             };
             match draft.to_update() {
                 Ok(body) => {
@@ -689,6 +693,11 @@ fn issue_page(env: &Env, state: &State, view: &workbench_core::IssueView) -> Vie
                     "estimate",
                     &env.t.t("ui_field_estimate"),
                     text_box(&estimate).attr("inputmode", "numeric"),
+                ))
+                .child(labelled(
+                    "due-date",
+                    &env.t.t("ui_field_due_date"),
+                    text_box(&due_date).attr("type", "date"),
                 )),
         )
         .child(form_error(&error))

@@ -9,6 +9,10 @@ The HTTP API of Workbench 0.3.2, rendered from [openapi.yaml](openapi.yaml) (Ope
 
 Paths below are relative to the base path (`BASE_PATH`, server variable `base`).
 
+## Paging
+
+The lists of users, projects, issues, comments, labels and an issue's labels take `?page=` (from 1) and `?per_page=` (default 50, at most 200). The answer then holds that page, with `X-Total-Count` for the whole list and `X-Next-Page` while there is another. Without either parameter the whole list is returned. A due date that is not a real day (`YYYY-MM-DD`) is a `400`.
+
 ## projects
 
 Projects: the flat container issues live in.
@@ -288,6 +292,7 @@ Example `200`:
     "assignee": null,
     "reporter": "admin",
     "estimate": null,
+    "due_date": null,
     "created_at": "2026-10-01T09:31:00.000Z",
     "updated_at": "2026-10-01T09:31:00.000Z"
   }
@@ -327,6 +332,7 @@ Request body (`application/json`), required: [`CreateIssue`](#createissue)
 | priority | string | no |  Default `"medium"`. |
 | assignee | string or null | no | A username in the realm (foreign key to auth.users). |
 | estimate | integer or null `int32` | no |  |
+| due_date | string or null | no | The day it is due, YYYY-MM-DD. |
 
 ```json
 {
@@ -359,6 +365,7 @@ Example `201`:
   "assignee": null,
   "reporter": "admin",
   "estimate": null,
+  "due_date": null,
   "created_at": "2026-10-01T09:31:00.000Z",
   "updated_at": "2026-10-01T09:31:00.000Z"
 }
@@ -461,6 +468,7 @@ Example `200`:
   "assignee": null,
   "reporter": "admin",
   "estimate": null,
+  "due_date": null,
   "created_at": "2026-10-01T09:31:00.000Z",
   "updated_at": "2026-10-01T09:31:00.000Z"
 }
@@ -486,7 +494,7 @@ Example `404`:
 
 Replace an issue's editable fields. Operation id `updateIssue`.
 
-Every field is replaced (omitted `description`, `assignee`, `estimate` become null). Status is not changed here; see transition.
+Every field is replaced (omitted `description`, `assignee`, `estimate`, `due_date` become null). Status is not changed here; see transition.
 
 Authentication: bearer token or session cookie.
 
@@ -506,6 +514,7 @@ Request body (`application/json`), required: [`UpdateIssue`](#updateissue)
 | priority | string | yes |  |
 | assignee | string or null | no |  |
 | estimate | integer or null `int32` | no |  |
+| due_date | string or null | no | The day it is due, YYYY-MM-DD. |
 
 | Status | Content type | Body | Meaning |
 |---|---|---|---|
@@ -1466,6 +1475,7 @@ Example `200`:
 | assignee | string or null | yes |  |
 | reporter | string | yes |  |
 | estimate | integer or null `int32` | yes | Story points. |
+| due_date | string or null | yes | The day it is due, YYYY-MM-DD. |
 | created_at | string | yes |  |
 | updated_at | string | yes |  |
 
@@ -1480,6 +1490,7 @@ Example `200`:
 | priority | string | no |  Default `"medium"`. |
 | assignee | string or null | no | A username in the realm (foreign key to auth.users). |
 | estimate | integer or null `int32` | no |  |
+| due_date | string or null | no | The day it is due, YYYY-MM-DD. |
 
 ### UpdateIssue
 
@@ -1491,6 +1502,7 @@ Example `200`:
 | priority | string | yes |  |
 | assignee | string or null | no |  |
 | estimate | integer or null `int32` | no |  |
+| due_date | string or null | no | The day it is due, YYYY-MM-DD. |
 
 ### Transition
 

@@ -18,6 +18,7 @@ Commands:
   status    Show installed module versions against the catalog
   validate  Check the catalog and resolve the plan without touching the database
   reset     Drop everything the plan owns and reinstall it from scratch
+  revert    Take back an applied migration that only added tables, nullable columns or indexes
   help      Print this message or the help of the given subcommand(s)
 ```
 
@@ -35,7 +36,7 @@ All options are `global`: they may come before or after the command.
 | `--ledger-table <TABLE>` | identifier | `$FOUNDRY_LEDGER_TABLE`, file, `forge_migrations` | Applied-migration ledger. |
 | `--module-table <TABLE>` | identifier | `$FOUNDRY_MODULE_TABLE`, file, `forge_modules` | Installed-module ledger. |
 | `--allow-drift` | flag | off | A recorded migration whose SQL changed is a warning instead of an error. |
-| `--yes` | flag | off | Confirms `reset`. |
+| `--yes` | flag | off | Confirms `reset` and `revert`. |
 | `-h`, `--help`, `-V`, `--version` | | | Standard. |
 
 The three ledger identifiers must be plain unquoted identifiers (`[A-Za-z0-9_]`, not starting with a digit), otherwise the run fails with `invalid <kind> '<value>': expected an unquoted identifier`.
@@ -61,6 +62,16 @@ Connects (`db  connected to Postgres`; failure: `failed to connect to the databa
 ### `plan`
 
 Same resolution, then a dry run against the database: connects, reads the ledger (does not create it, takes no lock), every unapplied migration is labelled `pending`, applied ones `current`, then `dry-run  N migration(s) would be applied`. Needs a database. A checksum mismatch is still an error (or a warning with `--allow-drift`).
+
+#### `plan --diff-schema`
+
+After the plan, compares what the **applied** migrations declare with the database's `information_schema`: `drift  table <s.t> is missing`, `drift  column <s.t.c> is missing`, `drift  column <s.t.c> is not declared by any migration`, and `drift  table <s.t> is not declared by any migration` (only in schemas the migrations create tables in, never `public`; views and the ledger tables are left out). Ends with `diff  no drift in tables or columns` when there is nothing. Exit status 0 either way.
+
+Best effort: it reads `CREATE TABLE`, `ALTER TABLE` (add, drop and rename of columns, rename of the table), `DROP TABLE` and `CREATE INDEX`, and counts the other statements (`DO` blocks, data changes, type and constraint changes) as not read. It compares table and column **names** only: not types, defaults, constraints or indexes.
+
+### `revert`
+
+`revert --migration module@schema:migration-id [--discard-data] [--yes]` takes back one applied migration of the plan. See [Reverting a migration](catalog.md#reverting-a-migration).
 
 ### `status`
 

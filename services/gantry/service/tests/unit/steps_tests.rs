@@ -510,3 +510,56 @@ fn an_install_can_leave_resources_out_and_return_without_waiting() {
         "targets are positional, last"
     );
 }
+
+#[quench_test::test]
+fn a_postgres_major_version_is_read_from_the_tag() {
+    use gantry_service::domain::guard::{major, postgres_images, refusal};
+    let text = "    image: pgvector/pgvector:pg18@sha256:ab\n  - image: \"reg:5000/postgres:17.2-alpine\"\nimage: redis:8\n";
+    let found = postgres_images(text);
+    assert_eq!(
+        found,
+        ["pgvector/pgvector:pg18", "reg:5000/postgres:17.2-alpine"]
+    );
+    assert_eq!(major(&found[0]), Some(18));
+    assert_eq!(major(&found[1]), Some(17));
+    assert_eq!(major("pgvector/pgvector:0.8.0-pg16"), Some(16));
+    assert_eq!(major("postgres:latest"), None);
+    assert_eq!(major("reg:5000/postgres"), None);
+
+    let running = vec!["postgres:17.1".to_string()];
+    assert_eq!(refusal(&running, &["postgres:17.6".to_string()]), None);
+    assert!(refusal(&running, &["postgres:18".to_string()]).is_some());
+    assert!(refusal(&running, &["postgres:latest".to_string()]).is_some());
+    assert_eq!(refusal(&[], &["postgres:18".to_string()]), None);
+}
+
+#[quench_test::test]
+fn the_runner_will_not_apply_a_newer_major_over_a_running_database() {
+    use gantry_service::domain::commands::Context;
+    use gantry_service::domain::guard::check;
+    let step = Step::ApplyYaml {
+        namespace: Some("apps".into()),
+        yaml: "kind: Deployment\nmetadata:\n  name: db\n  namespace: apps\nspec:\n  template:\n    spec:\n      containers:\n      - image: postgres:18\n".into(),
+    };
+    let ctx = Context {
+        values_dir: "/nowhere".into(),
+        packages_dir: "/nowhere".into(),
+        allowed_namespaces: Vec::new(),
+        dry_run: false,
+        source_dir: None,
+    };
+    let listing = |image: &str| {
+        quench_serde::json!({ "items": [{
+            "metadata": { "name": "db" },
+            "spec": { "template": { "spec": { "containers": [{ "image": image }] } } }
+        }] })
+        .to_string()
+    };
+    let mut exec = Recorder::default();
+    exec.listings.push_back(listing("postgres:17.4"));
+    let refused = check(&step, &ctx, &mut exec).unwrap_err();
+    assert!(refused.contains("major version"), "{refused}");
+
+    exec.listings.push_back(listing("postgres:18.0"));
+    assert_eq!(check(&step, &ctx, &mut exec), Ok(()));
+}

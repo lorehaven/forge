@@ -549,6 +549,7 @@ dependencies = [
  "quench-core",
  "quench-db",
  "quench-log",
+ "quench-pg",
  "quench-serde",
  "quench-test",
  "tokio",

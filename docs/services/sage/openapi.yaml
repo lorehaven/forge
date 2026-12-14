@@ -692,7 +692,7 @@ paths:
       - chat
       operationId: chatCosts
       summary: Estimated cost of tool use per user and per profile
-      description: 'Not restricted to the caller: every user''s costs are visible to any authenticated caller.'
+      description: 'The caller''s own record and the totals per profile. Fed by each chat turn (estimated model tokens).'
       responses:
         '200':
           description: In-memory.
@@ -709,7 +709,7 @@ paths:
       - chat
       operationId: chatCostsUser
       summary: Costs of one user
-      description: Any authenticated caller may ask for any user.
+      description: 'Only the caller''s own: any other name answers 404.'
       parameters:
       - name: user_id
         in: path

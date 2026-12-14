@@ -207,3 +207,44 @@ fn path_error_messages_are_distinct_and_non_empty() {
         assert_ne!(message, "");
     }
 }
+
+#[quench_test::test]
+fn static_quotas_parse_and_skip_what_does_not_read() {
+    let quotas = warehouse_service::routers::files::parse_quotas("a=10; b = 2000 ;c;d=lots");
+    assert_eq!(quotas.get("a"), Some(&10));
+    assert_eq!(quotas.get("b"), Some(&2000));
+    assert_eq!(quotas.len(), 2);
+}
+
+#[quench_test::test]
+async fn static_use_counts_nested_files_but_not_uploads_in_progress() {
+    let root = std::env::temp_dir().join(format!(
+        "wh-quota-{}",
+        quench_core::uuid::Uuid::new_v4().simple()
+    ));
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::write(root.join("a"), [0_u8; 3]).unwrap();
+    std::fs::write(root.join("sub/b"), [0_u8; 4]).unwrap();
+    std::fs::write(root.join(".c.1.0.part"), [0_u8; 100]).unwrap();
+    let used = warehouse_service::routers::files::static_used_bytes(&root).await;
+    let missing = warehouse_service::routers::files::static_used_bytes(&root.join("no")).await;
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(used.unwrap(), 7);
+    assert_eq!(missing.unwrap(), 0);
+}
+
+#[quench_test::test]
+async fn a_quota_counts_what_an_upload_replaces_as_free() {
+    use warehouse_service::routers::files::ops::upload::check_quota;
+    let root = std::env::temp_dir().join(format!(
+        "wh-quota-{}",
+        quench_core::uuid::Uuid::new_v4().simple()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a"), [0_u8; 8]).unwrap();
+    let new = check_quota(&root, &root.join("b"), 3, 10).await;
+    let replacing = check_quota(&root, &root.join("a"), 10, 10).await;
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(new.unwrap_err().status().as_u16(), 507);
+    assert!(replacing.is_ok());
+}

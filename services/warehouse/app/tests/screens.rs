@@ -697,6 +697,8 @@ fn storages_list() -> Storages {
         fixed: vec![StaticStorage {
             name: "shared".into(),
             root: "/srv/shared".into(),
+            quota_bytes: None,
+            used_bytes: None,
         }],
         dynamic: vec![storage("backups")],
     }

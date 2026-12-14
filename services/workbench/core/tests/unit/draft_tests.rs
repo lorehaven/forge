@@ -68,6 +68,7 @@ fn an_open_issue_fills_the_form() {
         assignee: Some("ola".into()),
         reporter: "dev".into(),
         estimate: Some(3),
+        due_date: None,
         created_at: String::new(),
         updated_at: String::new(),
     };
@@ -112,4 +113,24 @@ fn comments_and_links() {
         );
     }
     assert_eq!(split_issue_key("A-B-12"), Some(("A-B".into(), 12)));
+}
+
+#[quench_test::test]
+fn a_due_date_has_to_be_a_day_that_exists() {
+    use workbench_core::draft::is_date;
+    for day in ["2026-12-14", "2028-02-29", "2000-02-29"] {
+        assert!(is_date(day), "{day}");
+    }
+    for wrong in [
+        "2026-02-29",
+        "1900-02-29",
+        "2026-13-01",
+        "2026-04-31",
+        "2026-4-1",
+        "14-12-2026",
+        "",
+        "+026-01-01",
+    ] {
+        assert!(!is_date(wrong), "{wrong}");
+    }
 }

@@ -2,11 +2,11 @@
 
 use crate::domain::project::{self, ProjectUpdate};
 use crate::routers::api::authz::{can_on_project, can_unscoped, granted_project_ids};
-use crate::routers::api::{ApiError, OptionalClaims, json_error};
+use crate::routers::api::{ApiError, OptionalClaims, PageQuery, json_error};
 use quench_auth::domain::jwt::JwtConfig;
 use quench_db::prelude::Db;
 use quench_http::prelude::{
-    Inject, Json, Path, Response, delete, get, http::StatusCode, post, put,
+    Inject, Json, Path, Query, Response, delete, get, http::StatusCode, post, put,
 };
 use quench_serde::Deserialize;
 
@@ -50,6 +50,7 @@ pub async fn create(
 /// Filters to readable projects rather than 403ing when there's no blanket grant.
 #[get("/api/v1/projects")]
 pub async fn list(
+    Query(page): Query<PageQuery>,
     Inject(db): Inject<Db>,
     OptionalClaims(claims): OptionalClaims,
 ) -> Result<Response, ApiError> {
@@ -57,11 +58,11 @@ pub async fn list(
 
     let Some(claims) = claims else {
         // Auth disabled: no identity to scope by, so nothing is filtered.
-        return Ok(json_ok(&all));
+        return Ok(page.respond(all));
     };
 
     if claims.can("workbench", "read") {
-        return Ok(json_ok(&all));
+        return Ok(page.respond(all));
     }
 
     let granted = granted_project_ids(&claims, "read");
@@ -69,7 +70,7 @@ pub async fn list(
         .into_iter()
         .filter(|project| granted.contains(&project.id))
         .collect();
-    Ok(json_ok(&projects))
+    Ok(page.respond(projects))
 }
 
 #[get("/api/v1/projects/{id}")]
@@ -153,7 +154,7 @@ fn json_created<T: quench_serde::Serialize>(value: &T) -> Response {
 
 pub fn register_routes() {
     let _ = create as fn(_, _, _, _) -> _;
-    let _ = list as fn(_, _) -> _;
+    let _ = list as fn(_, _, _) -> _;
     let _ = read as fn(_, _, _, _) -> _;
     let _ = update as fn(_, _, _, _, _) -> _;
     let _ = remove as fn(_, _, _, _) -> _;

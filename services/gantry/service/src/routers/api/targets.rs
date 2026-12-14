@@ -5,7 +5,7 @@ use crate::domain::planner::{self, PlanError};
 use crate::domain::service::Gantry;
 use crate::routers::api::{ApiError, OptionalClaims, actor, authz, json_error};
 use quench_auth::domain::jwt::JwtConfig;
-use quench_http::prelude::{Inject, Json, Path, Response, get, http::StatusCode, post};
+use quench_http::prelude::{Inject, Json, Path, Query, Response, get, http::StatusCode, post};
 use quench_serde::{Deserialize, Serialize};
 
 fn json_ok<T: Serialize>(value: &T) -> Response {
@@ -148,9 +148,17 @@ pub async fn read_plan(
     }))
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub struct ConfirmQuery {
+    /// `namespace/name`, comma separated: the workloads holding data that may be changed.
+    #[serde(default)]
+    pub acknowledge: Option<String>,
+}
+
 #[post("/api/v1/plans/{id}/confirm")]
 pub async fn confirm(
     Path(id): Path<String>,
+    Query(query): Query<ConfirmQuery>,
     Inject(gantry): Inject<Gantry>,
     OptionalClaims(claims): OptionalClaims,
     Inject(config): Inject<JwtConfig>,
@@ -162,7 +170,13 @@ pub async fn confirm(
         return Ok(json_error(StatusCode::FORBIDDEN, &reason));
     }
 
-    let operation = planner::confirm(&gantry, &id, &actor(claims.as_ref())).await?;
+    let acknowledged: Vec<String> = query
+        .acknowledge
+        .iter()
+        .flat_map(|names| names.split(','))
+        .map(|name| name.trim().to_string())
+        .collect();
+    let operation = planner::confirm(&gantry, &id, &actor(claims.as_ref()), &acknowledged).await?;
     Ok(json_created(&operation))
 }
 
@@ -171,5 +185,5 @@ pub fn register_routes() {
     let _ = read as fn(_, _, _, _) -> _;
     let _ = make_plan as fn(_, _, _, _, _) -> _;
     let _ = read_plan as fn(_, _, _, _) -> _;
-    let _ = confirm as fn(_, _, _, _) -> _;
+    let _ = confirm as fn(_, _, _, _, _) -> _;
 }

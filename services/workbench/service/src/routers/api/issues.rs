@@ -4,7 +4,7 @@
 use crate::domain::issue::{self, IssueUpdate, NewIssue};
 use crate::domain::{label, project};
 use crate::routers::api::authz::can_on_project;
-use crate::routers::api::{ApiError, OptionalClaims, actor, json_error};
+use crate::routers::api::{ApiError, OptionalClaims, PageQuery, actor, json_error};
 use quench_auth::domain::jwt::JwtConfig;
 use quench_db::prelude::Db;
 use quench_http::prelude::{
@@ -27,6 +27,8 @@ pub struct CreateIssue {
     pub assignee: Option<String>,
     #[serde(default)]
     pub estimate: Option<i32>,
+    #[serde(default)]
+    pub due_date: Option<String>,
 }
 
 fn default_kind() -> String {
@@ -53,6 +55,10 @@ pub async fn create(
         return Ok(json_error(StatusCode::FORBIDDEN, "no write access here"));
     }
 
+    if let Some(refusal) = refuse_due_date(body.due_date.as_deref()) {
+        return Ok(refusal);
+    }
+
     let new = NewIssue {
         project_id: project_id.clone(),
         parent_id: body.parent_id.clone(),
@@ -63,6 +69,7 @@ pub async fn create(
         assignee: body.assignee.clone(),
         reporter: actor(claims.as_ref()),
         estimate: body.estimate,
+        due_date: body.due_date.clone(),
     };
 
     let issue = issue::create(&db, &new).await?;
@@ -78,6 +85,7 @@ pub struct ListQuery {
 /// Board view when `status` is set; plain list view with it `None`.
 #[get("/api/v1/projects/{id}/issues")]
 pub async fn list(
+    Query(page): Query<PageQuery>,
     Path(project_id): Path<String>,
     Query(query): Query<ListQuery>,
     Inject(db): Inject<Db>,
@@ -89,7 +97,7 @@ pub async fn list(
     }
 
     let issues = issue::list_by_project(&db, &project_id, query.status.as_deref()).await?;
-    Ok(json_ok(&issues))
+    Ok(page.respond(issues))
 }
 
 #[derive(Debug, Deserialize)]
@@ -166,6 +174,8 @@ pub struct UpdateIssue {
     pub assignee: Option<String>,
     #[serde(default)]
     pub estimate: Option<i32>,
+    #[serde(default)]
+    pub due_date: Option<String>,
 }
 
 #[put("/api/v1/issues/{id}")]
@@ -191,6 +201,10 @@ pub async fn update(
         ));
     }
 
+    if let Some(refusal) = refuse_due_date(body.due_date.as_deref()) {
+        return Ok(refusal);
+    }
+
     let changes = IssueUpdate {
         title: body.title.trim().to_string(),
         description: body.description.clone(),
@@ -198,6 +212,7 @@ pub async fn update(
         priority: body.priority.clone(),
         assignee: body.assignee.clone(),
         estimate: body.estimate,
+        due_date: body.due_date.clone(),
     };
 
     issue::update(&db, &id, &changes).await?.map_or_else(
@@ -280,6 +295,7 @@ pub async fn remove(
 
 #[get("/api/v1/issues/{id}/labels")]
 pub async fn list_labels(
+    Query(page): Query<PageQuery>,
     Path(id): Path<String>,
     Inject(db): Inject<Db>,
     OptionalClaims(claims): OptionalClaims,
@@ -297,7 +313,7 @@ pub async fn list_labels(
     }
 
     let labels = label::list_for_issue(&db, &issue.id).await?;
-    Ok(json_ok(&labels))
+    Ok(page.respond(labels))
 }
 
 #[post("/api/v1/issues/{id}/labels/{label_id}")]
@@ -344,6 +360,16 @@ pub async fn detach_label(
     Ok(Response::new(StatusCode::NO_CONTENT))
 }
 
+fn refuse_due_date(day: Option<&str>) -> Option<Response> {
+    day.filter(|day| !workbench_core::draft::is_date(day))
+        .map(|_| {
+            json_error(
+                StatusCode::BAD_REQUEST,
+                "due_date must be a day, as YYYY-MM-DD",
+            )
+        })
+}
+
 fn json_ok<T: quench_serde::Serialize>(value: &T) -> Response {
     Response::json(StatusCode::OK, value)
         .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR))
@@ -356,13 +382,13 @@ fn json_created<T: quench_serde::Serialize>(value: &T) -> Response {
 
 pub fn register_routes() {
     let _ = create as fn(_, _, _, _, _) -> _;
-    let _ = list as fn(_, _, _, _, _) -> _;
+    let _ = list as fn(_, _, _, _, _, _) -> _;
     let _ = find_by_key as fn(_, _, _, _) -> _;
     let _ = read as fn(_, _, _, _) -> _;
     let _ = update as fn(_, _, _, _, _) -> _;
     let _ = transition as fn(_, _, _, _, _) -> _;
     let _ = remove as fn(_, _, _, _) -> _;
-    let _ = list_labels as fn(_, _, _, _) -> _;
+    let _ = list_labels as fn(_, _, _, _, _) -> _;
     let _ = attach_label as fn(_, _, _, _) -> _;
     let _ = detach_label as fn(_, _, _, _) -> _;
 }

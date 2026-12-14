@@ -51,6 +51,7 @@ ui_field_comment_body = Commentaire
 ui_field_unassigned = Non assigné
 ui_assign_to_me = M'assigner
 ui_field_estimate = Estimation
+ui_field_due_date = Échéance
 ui_field_link_target = Lier à
 ui_field_link_kind = Type de lien
 

@@ -41,6 +41,7 @@ pub struct Issue {
     pub assignee: Option<String>,
     pub reporter: String,
     pub estimate: Option<i32>,
+    pub due_date: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -134,6 +135,7 @@ pub struct CreateIssue {
     pub priority: String,
     pub assignee: Option<String>,
     pub estimate: Option<i32>,
+    pub due_date: Option<String>,
 }
 
 /// `PUT /issues/{id}` replaces every field.
@@ -145,6 +147,7 @@ pub struct UpdateIssue {
     pub priority: String,
     pub assignee: Option<String>,
     pub estimate: Option<i32>,
+    pub due_date: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

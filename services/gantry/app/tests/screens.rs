@@ -742,6 +742,7 @@ fn stored(operation_id: Option<&str>, can_confirm: bool, deployments: &[&str]) -
             summary: vec!["ml 1.0.0 → 1.1.0".into(), "sage restarts".into()],
             touches: vec!["ml".into()],
             deployments: deployments.iter().map(ToString::to_string).collect(),
+            careful: Vec::new(),
         },
         operation_id: operation_id.map(str::to_string),
         step_lines: vec!["download ml 1.1.0".into()],

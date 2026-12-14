@@ -110,6 +110,12 @@ fn execute(plan: &Plan, ctx: &Context, exec: &mut dyn Exec, out: &mut dyn Write)
             }
         }
 
+        if let Err(refused) = crate::domain::guard::check(step, ctx, exec) {
+            let reason = format!("step {} ({}): {refused}", index + 1, step.describe());
+            let _ = writeln!(out, "!! {reason}");
+            return Outcome::Failed(reason);
+        }
+
         if let Step::RestartUsers {
             namespace,
             kind,

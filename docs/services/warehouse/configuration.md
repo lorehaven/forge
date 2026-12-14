@@ -70,6 +70,7 @@ Truthy values: `1`, `true`, `yes`, `on`; falsy: `0`, `false`, `no`, `off` (case-
 | `ARTIFACT_STORAGE_PATH` (fallback `APK_STORAGE_PATH`) | `./storage/artifacts` | artifacts; at start, a legacy `APK_STORAGE_PATH` (default `./storage/apk`) tree `<program>/<code>/` is moved to `<program>/android/<code>/` under the artifact root (best effort) |
 | `RIVET_STORAGE_PATH` | `./storage/rivets` | rivet packages |
 | `FILE_STORAGES` | empty | static storages, `name=path;name=path`; a malformed, duplicate or badly named entry is dropped with a warning |
+| `FILE_STORAGE_QUOTAS` | empty | quotas of static storages, `name=bytes;name=bytes`; a storage not named has none. An upload that would pass the quota is refused with `507`; use is measured from the directory at each upload and listing, so files put there by other means count too |
 | `DYNAMIC_STORAGE_ROOT` | empty | root of the content-addressed blob store (`.blobs/`, `.tmp/`); required to create or use dynamic storage uploads |
 | `DEFAULT_STORAGE_QUOTA_BYTES` (`WAREHOUSE_` prefix works) | `10737418240` | quota of a new dynamic storage |
 

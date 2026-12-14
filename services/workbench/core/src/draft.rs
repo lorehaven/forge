@@ -8,6 +8,7 @@ pub enum DraftError {
     EmptyFields,
     TitleRequired,
     InvalidEstimate,
+    InvalidDueDate,
     CommentRequired,
     InvalidIssueKey,
 }
@@ -20,6 +21,7 @@ impl DraftError {
             Self::EmptyFields => "a key and a name are required",
             Self::TitleRequired => "a title is required",
             Self::InvalidEstimate => "the estimate must be a whole number, 0 or more",
+            Self::InvalidDueDate => "the due date must be a day, as YYYY-MM-DD",
             Self::CommentRequired => "a comment cannot be empty",
             Self::InvalidIssueKey => "an issue key looks like WB-4",
         }
@@ -63,6 +65,8 @@ pub struct IssueDraft {
     pub priority: String,
     pub assignee: String,
     pub estimate: String,
+    /// `YYYY-MM-DD`, or empty.
+    pub due_date: String,
     pub status: String,
 }
 
@@ -75,6 +79,7 @@ impl Default for IssueDraft {
             priority: "medium".into(),
             assignee: String::new(),
             estimate: String::new(),
+            due_date: String::new(),
             status: "todo".into(),
         }
     }
@@ -90,6 +95,7 @@ impl IssueDraft {
             priority: issue.priority.clone(),
             assignee: issue.assignee.clone().unwrap_or_default(),
             estimate: issue.estimate.map(|e| e.to_string()).unwrap_or_default(),
+            due_date: issue.due_date.clone().unwrap_or_default(),
             status: issue.status.clone(),
         }
     }
@@ -104,10 +110,17 @@ impl IssueDraft {
         }
     }
 
+    fn due_date(&self) -> Result<Option<String>, DraftError> {
+        match optional(&self.due_date) {
+            Some(day) if !is_date(&day) => Err(DraftError::InvalidDueDate),
+            day => Ok(day),
+        }
+    }
+
     /// The body that creates the issue.
     ///
     /// # Errors
-    /// A blank title, or an estimate that is not a whole number of 0 or more.
+    /// A blank title, an estimate that is not a whole number of 0 or more, or a due date that is not a day.
     pub fn to_create(&self) -> Result<CreateIssue, DraftError> {
         if self.title.trim().is_empty() {
             return Err(DraftError::TitleRequired);
@@ -119,6 +132,7 @@ impl IssueDraft {
             priority: self.priority.clone(),
             assignee: optional(&self.assignee),
             estimate: self.estimate()?,
+            due_date: self.due_date()?,
         })
     }
 
@@ -135,6 +149,7 @@ impl IssueDraft {
             priority: create.priority,
             assignee: create.assignee,
             estimate: create.estimate,
+            due_date: create.due_date,
         })
     }
 }
@@ -191,4 +206,31 @@ pub fn split_issue_key(key: &str) -> Option<(String, i32)> {
         return None;
     }
     Some((project.to_string(), seq.trim().parse().ok()?))
+}
+
+/// Whether `text` is a day that exists, written `YYYY-MM-DD`.
+#[must_use]
+pub fn is_date(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('-').collect();
+    let [year, month, day] = parts[..] else {
+        return false;
+    };
+    let number = |part: &str, width: usize| {
+        (part.len() == width && part.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| part.parse::<u32>().ok())
+            .flatten()
+    };
+    let (Some(year), Some(month), Some(day)) = (number(year, 4), number(month, 2), number(day, 2))
+    else {
+        return false;
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    year > 0 && (1..=days).contains(&day)
 }

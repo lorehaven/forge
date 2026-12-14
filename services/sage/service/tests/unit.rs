@@ -35,6 +35,8 @@ mod grounding_tests;
 mod mock_estate;
 #[path = "unit/observability_audit_tests.rs"]
 mod observability_audit_tests;
+#[path = "unit/observability_budget_tests.rs"]
+mod observability_budget_tests;
 #[path = "unit/observability_cost_tracking_tests.rs"]
 mod observability_cost_tracking_tests;
 #[path = "unit/observability_metrics_tests.rs"]

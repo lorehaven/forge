@@ -250,10 +250,34 @@ fn static_meta(env: &Env, storage: &StaticStorage) -> Element {
         .class("wh-meta-list")
         .child(meta_text(env.t.t("ui_storage_kind"), "static"))
         .child(meta_text(env.t.t("ui_storage_root"), &storage.root))
+        .child(
+            storage
+                .quota_bytes
+                .zip(storage.used_bytes)
+                .map(|(quota, used)| usage_bar(env, used, quota)),
+        )
+}
+
+fn usage_bar(env: &Env, used: i64, quota: i64) -> Element {
+    let pct = percent(used, quota);
+    meta(
+        env.t.t("ui_storage_usage"),
+        div()
+            .class("wh-quota")
+            .child(
+                div()
+                    .class("wh-quota-fill")
+                    .attr("style", format!("width: {pct:.1}%;")),
+            )
+            .child(span().class("wh-quota-label").text(format!(
+                "{} / {} ({pct:.1}%)",
+                format_bytes(used),
+                format_bytes(quota)
+            ))),
+    )
 }
 
 fn dynamic_meta(env: &Env, storage: &DynamicStorage) -> Element {
-    let pct = percent(storage.used_bytes, storage.quota_bytes);
     let max_file = storage
         .max_file_bytes
         .map_or_else(|| "—".to_string(), format_bytes);
@@ -266,21 +290,7 @@ fn dynamic_meta(env: &Env, storage: &DynamicStorage) -> Element {
         .class("wh-meta-list")
         .child(meta_text(env.t.t("ui_storage_kind"), "dynamic"))
         .child(meta_text(env.t.t("ui_storage_owner"), &storage.owner))
-        .child(meta(
-            env.t.t("ui_storage_usage"),
-            div()
-                .class("wh-quota")
-                .child(
-                    div()
-                        .class("wh-quota-fill")
-                        .attr("style", format!("width: {pct:.1}%;")),
-                )
-                .child(span().class("wh-quota-label").text(format!(
-                    "{} / {} ({pct:.1}%)",
-                    format_bytes(storage.used_bytes),
-                    format_bytes(storage.quota_bytes)
-                ))),
-        ))
+        .child(usage_bar(env, storage.used_bytes, storage.quota_bytes))
         .child(meta_text(env.t.t("ui_storage_max_file"), &max_file))
         .child(meta(env.t.t("ui_storage_sync"), span().text(env.t.t(sync))))
         .child(meta_text(env.t.t("ui_storage_created"), &storage.created))

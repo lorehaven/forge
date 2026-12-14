@@ -29,6 +29,7 @@ quench-cli = { workspace = true }
 quench-core = { workspace = true }
 quench-db = { workspace = true }
 quench-log = { workspace = true }
+quench-pg = { workspace = true }
 quench-serde = { workspace = true }
 tokio = { workspace = true }
 

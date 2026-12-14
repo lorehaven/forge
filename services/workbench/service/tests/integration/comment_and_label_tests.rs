@@ -18,6 +18,7 @@ async fn new_issue_in(db: &quench_db::prelude::Db, project_id: &str) -> issue::I
             assignee: None,
             reporter: TEST_USER.to_string(),
             estimate: None,
+            due_date: None,
         },
     )
     .await

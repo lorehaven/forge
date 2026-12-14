@@ -154,6 +154,13 @@ paths:
       x-permission: gantry:deploy | rollback | scale | activate on each touched package
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
+        - name: acknowledge
+          in: query
+          required: false
+          schema: {type: string}
+          description: >
+            `namespace/name`, comma separated. Every workload in the plan's `careful` list has to be named, or the answer
+            is 422.
       responses:
         '201':
           description: The queued operation.

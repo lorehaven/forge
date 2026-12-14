@@ -4,7 +4,10 @@
 //! error/not-found branches here; everything else is fully reachable
 //! in-process with fake or empty backing services.
 
+use quench_auth::domain::jwt::JwtConfig;
 use quench_core::bytes::Bytes;
+use quench_db::InMemoryDb;
+use quench_db::prelude::Db;
 use quench_http::di::ContainerBuilder;
 use quench_http::endpoint::Endpoint;
 use quench_http::http::{HeaderMap, Method, StatusCode, Uri};
@@ -37,6 +40,8 @@ async fn app() -> (Arc<dyn Endpoint>, Arc<quench_http::di::Container>) {
         .provide(config())
         .provide_arc(Arc::new(MetricsCollector::new()))
         .provide_arc(Arc::new(CostTracker::new()))
+        .provide(JwtConfig::for_tests())
+        .provide(Db::InMemory(InMemoryDb::new()))
         .build()
         .await
         .unwrap();

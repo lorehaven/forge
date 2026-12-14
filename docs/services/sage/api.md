@@ -1191,7 +1191,7 @@ api_error_metrics_not_found
 
 Estimated cost of tool use per user and per profile. Operation id `chatCosts`.
 
-Not restricted to the caller: every user's costs are visible to any authenticated caller.
+The caller's own record and the totals per profile. Fed by each chat turn (estimated model tokens).
 
 Authentication: bearer token or session cookie.
 
@@ -1204,7 +1204,7 @@ Authentication: bearer token or session cookie.
 
 Costs of one user. Operation id `chatCostsUser`.
 
-Any authenticated caller may ask for any user.
+Only the caller's own: any other name answers `404`.
 
 Authentication: bearer token or session cookie.
 

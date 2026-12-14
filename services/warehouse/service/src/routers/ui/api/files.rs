@@ -37,13 +37,16 @@ pub async fn storages(session: Session, Inject(db): Inject<Db>) -> Response {
     if let Err(response) = session.require() {
         return response;
     }
-    let fixed = crate::routers::files::storages()
-        .iter()
-        .map(|s| StaticStorage {
+    let mut fixed = Vec::new();
+    for s in crate::routers::files::storages() {
+        let (quota_bytes, used_bytes) = crate::routers::files::static_usage(s).await;
+        fixed.push(StaticStorage {
             name: s.name.clone(),
             root: s.root.display().to_string(),
-        })
-        .collect();
+            quota_bytes,
+            used_bytes,
+        });
+    }
     let dynamic = if crate::routers::files_enabled() {
         storage::list(&db).await.unwrap_or_default()
     } else {

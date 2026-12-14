@@ -36,6 +36,74 @@ pub struct Storage {
 static STORAGES: std::sync::LazyLock<Vec<Storage>> =
     std::sync::LazyLock::new(|| parse_storages(&quench_core::env::get_or("FILE_STORAGES", "")));
 
+/// Optional quotas of the fixed storages (`FILE_STORAGE_QUOTAS=name=bytes;...`); a storage not named has none.
+static STATIC_QUOTAS: std::sync::LazyLock<std::collections::HashMap<String, u64>> =
+    std::sync::LazyLock::new(|| parse_quotas(&quench_core::env::get_or("FILE_STORAGE_QUOTAS", "")));
+
+/// `name=bytes` pairs separated by `;`. A malformed entry warns and is dropped.
+#[must_use]
+pub fn parse_quotas(raw: &str) -> std::collections::HashMap<String, u64> {
+    raw.split(';')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .filter_map(|entry| {
+            let parsed = entry.split_once('=').and_then(|(name, bytes)| {
+                Some((name.trim().to_string(), bytes.trim().parse().ok()?))
+            });
+            if parsed.is_none() {
+                quench_log::warn!("ignoring file storage quota `{entry}`: expected `name=bytes`");
+            }
+            parsed
+        })
+        .collect()
+}
+
+#[must_use]
+pub fn static_quota(name: &str) -> Option<u64> {
+    STATIC_QUOTAS.get(name).copied()
+}
+
+/// What a fixed storage holds: the size of every file under its root, uploads in progress aside.
+///
+/// Counted from the disk each time, since a directory can be changed without going through this service.
+pub async fn static_used_bytes(root: &Path) -> std::io::Result<u64> {
+    let mut used: u64 = 0;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let mut reader = match tokio::fs::read_dir(&dir).await {
+            Ok(reader) => reader,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        while let Some(entry) = reader.next_entry().await? {
+            let name = entry.file_name();
+            let staging = name.to_string_lossy().starts_with('.')
+                && Path::new(&name).extension().is_some_and(|e| e == "part");
+            let Ok(metadata) = entry.metadata().await else {
+                continue;
+            };
+            if metadata.is_dir() {
+                stack.push(entry.path());
+            } else if metadata.is_file() && !staging {
+                used = used.saturating_add(metadata.len());
+            }
+        }
+    }
+    Ok(used)
+}
+
+/// The quota and use of a fixed storage, both `None` when it has no quota (nothing is measured then).
+pub async fn static_usage(storage: &Storage) -> (Option<i64>, Option<i64>) {
+    let Some(quota) = static_quota(&storage.name) else {
+        return (None, None);
+    };
+    let used = static_used_bytes(&storage.root).await.ok();
+    (
+        i64::try_from(quota).ok(),
+        used.and_then(|used| i64::try_from(used).ok()),
+    )
+}
+
 /// The most a single file may be. Defaults to `MAX_REQUEST_BODY_BYTES` - here the body *is* the file.
 static MAX_FILE_BYTES: std::sync::LazyLock<u64> = std::sync::LazyLock::new(|| {
     let loader = quench_config::ConfigLoader::new("WAREHOUSE");

@@ -16,6 +16,7 @@ fn issue(id: &str, seq: i32, status: &str) -> Issue {
         assignee: None,
         reporter: "dev".into(),
         estimate: None,
+        due_date: None,
         created_at: "2026-10-29T10:00:00Z".into(),
         updated_at: "2026-10-29T10:00:00Z".into(),
     }

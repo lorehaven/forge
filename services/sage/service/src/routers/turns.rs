@@ -373,6 +373,9 @@ struct Turn {
     stored: StoredConversation,
     today: String,
     stop: Arc<Stop>,
+    cost_tracker: Arc<crate::observability::cost_tracking::CostTracker>,
+    /// Model tokens of this turn, estimated: the prompt sent and the answer received.
+    tokens: std::sync::atomic::AtomicUsize,
 }
 
 /// The `OpenAI` tool-call definitions of the tools the request may use.
@@ -460,6 +463,24 @@ impl Turn {
             self.chat_state.pending_messages.remove(&self.message_id);
         }
         self.chat_state.stops.remove(&self.message_id);
+        self.count_tokens().await;
+    }
+
+    /// Counts what the model was asked and answered, also for a turn that was cut short.
+    async fn count_tokens(&self) {
+        let tokens = self.tokens.load(std::sync::atomic::Ordering::Relaxed) as u64;
+        if tokens == 0 {
+            return;
+        }
+        let profile = self.active_profile.name.clone();
+        crate::observability::budget::record(&self.db, &self.username, &profile, tokens).await;
+        let mut cost = crate::observability::cost_tracking::RequestCost::new(
+            Some(self.username.clone()),
+            Some(self.req.conversation_id.clone()),
+            profile,
+        );
+        cost.total_tokens_used = tokens;
+        self.cost_tracker.record_request_cost(cost);
     }
 
     async fn run_inner(&mut self, tx: &Tx) -> Result<(), Aborted> {
@@ -717,6 +738,7 @@ impl Turn {
         tx: &Tx,
     ) -> Result<String, Aborted> {
         let max_tokens = u32::try_from(self.limits.reserved_for_generation).unwrap_or(u32::MAX);
+        let prompt_tokens: usize = messages.iter().map(estimate_tokens).sum();
         let mut stream = match self
             .vllm
             .chat_stream_with_tools(
@@ -737,6 +759,8 @@ impl Turn {
             }
         };
 
+        self.tokens
+            .fetch_add(prompt_tokens, std::sync::atomic::Ordering::Relaxed);
         quench_log::info!("[STREAM_REFACTOR] Phase 1: Streaming response");
         let mut full_content = String::new();
         loop {
@@ -751,6 +775,10 @@ impl Turn {
             match res {
                 Ok(content) => {
                     full_content.push_str(&content);
+                    self.tokens.fetch_add(
+                        content.chars().count().div_ceil(3),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
                     if tx.send(event(&StreamEvent::Delta(content))).await.is_err() {
                         return Err(Aborted);
                     }
@@ -1268,7 +1296,7 @@ async fn personal_context(db: &Db, username: &str, project_id: Option<&str>) -> 
 /// The turn runs in a task of its own and the stream carries what it sends; a turn that failed before it began says so on the
 /// stream.
 #[get("/api/v1/turns/{id}/stream")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub async fn stream_message(
     username: Username,
     Path(id): Path<String>,
@@ -1306,6 +1334,13 @@ pub async fn stream_message(
     );
 
     let active_profile = resolve_profile(&req, &config);
+
+    if let Err(refusal) = crate::observability::budget::Budgets::from_env()
+        .check(&db, &username, &active_profile.name)
+        .await
+    {
+        return failure_stream(refusal.code());
+    }
 
     // Shadows the global tool_registry param with this request-specific one.
     let tool_registry = Arc::new(build_tool_registry(
@@ -1389,6 +1424,8 @@ pub async fn stream_message(
         stored,
         today: quench_core::time::Time::now().format("%Y-%m-%d"),
         stop,
+        cost_tracker: Arc::clone(&cost_tracker),
+        tokens: std::sync::atomic::AtomicUsize::new(0),
     };
 
     // Channel-backed, not `async_stream::stream!`: DB work inside makes an

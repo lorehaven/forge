@@ -54,6 +54,19 @@ paths:
       operationId: listUsers
       summary: Every realm user, for the assignee picker
       description: Needs only a valid identity; no workbench grant is checked.
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Page number, from 1.
+      - name: per_page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Rows per page (default 50, at most 200). Without `page` or `per_page` the whole list is returned.
       responses:
         '200':
           description: Rows of `auth.users` ordered by username (username and display name only).
@@ -145,6 +158,19 @@ paths:
       operationId: listProjects
       summary: List projects
       x-permission: workbench:read (blanket) or project:{id}:read per project
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Page number, from 1.
+      - name: per_page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Rows per page (default 50, at most 200). Without `page` or `per_page` the whole list is returned.
       responses:
         '200':
           description: Every project ordered by key; with only project-scoped read grants, just the granted ones (no 403).
@@ -343,6 +369,7 @@ paths:
                 assignee: null
                 reporter: admin
                 estimate: null
+                due_date: null
                 created_at: '2026-10-01T09:31:00.000Z'
                 updated_at: '2026-10-01T09:31:00.000Z'
         '400':
@@ -382,6 +409,18 @@ paths:
         schema:
           type: string
         description: Only issues with this status (any text; not validated).
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Page number, from 1.
+      - name: per_page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Rows per page (default 50, at most 200). Without `page` or `per_page` the whole list is returned.
       responses:
         '200':
           description: Issues ordered by `seq`. An unknown project id gives an empty list.
@@ -404,6 +443,7 @@ paths:
                 assignee: null
                 reporter: admin
                 estimate: null
+                due_date: null
                 created_at: '2026-10-01T09:31:00.000Z'
                 updated_at: '2026-10-01T09:31:00.000Z'
         '403':
@@ -499,6 +539,7 @@ paths:
                 assignee: null
                 reporter: admin
                 estimate: null
+                due_date: null
                 created_at: '2026-10-01T09:31:00.000Z'
                 updated_at: '2026-10-01T09:31:00.000Z'
         '403':
@@ -677,6 +718,18 @@ paths:
         schema:
           type: string
         description: Issue id (uuid text).
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Page number, from 1.
+      - name: per_page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Rows per page (default 50, at most 200). Without `page` or `per_page` the whole list is returned.
       responses:
         '200':
           description: Ordered by label name.
@@ -860,6 +913,18 @@ paths:
         schema:
           type: string
         description: Issue id (uuid text).
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Page number, from 1.
+      - name: per_page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Rows per page (default 50, at most 200). Without `page` or `per_page` the whole list is returned.
       responses:
         '200':
           description: Oldest first.
@@ -1131,6 +1196,18 @@ paths:
         schema:
           type: string
         description: Project id (uuid text).
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Page number, from 1.
+      - name: per_page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Rows per page (default 50, at most 200). Without `page` or `per_page` the whole list is returned.
       responses:
         '200':
           description: Ordered by name.
@@ -1577,6 +1654,11 @@ components:
           - 'null'
           format: int32
           description: Story points.
+        due_date:
+          type:
+          - string
+          - 'null'
+          description: The day it is due, YYYY-MM-DD.
         created_at:
           type: string
         updated_at:
@@ -1612,6 +1694,11 @@ components:
           - integer
           - 'null'
           format: int32
+        due_date:
+          type:
+          - string
+          - 'null'
+          description: The day it is due, YYYY-MM-DD.
     UpdateIssue:
       type: object
       required:
@@ -1638,6 +1725,11 @@ components:
           - integer
           - 'null'
           format: int32
+        due_date:
+          type:
+          - string
+          - 'null'
+          description: The day it is due, YYYY-MM-DD.
     Transition:
       type: object
       required:

@@ -17,7 +17,7 @@ API / UI --> gantry-service --creates--> runner Job --> riveter | cluster API
 
 ## Steps
 
-A plan is `{steps, title, summary, effects, touches, deployments}`. The service can only ask the runner to do what a step variant says: there is no way to express a free command, and every value that reaches a command line is validated and passed as its own argument, never through a shell. JSON form: `{"step": "<name>", ...}`.
+A plan is `{steps, title, summary, effects, touches, deployments, changes, careful}` (the last two left out when empty, see [Safety](deployments.md#safety-of-a-change)). The service can only ask the runner to do what a step variant says: there is no way to express a free command, and every value that reaches a command line is validated and passed as its own argument, never through a shell. JSON form: `{"step": "<name>", ...}`.
 
 The runner image has no `kubectl`. The commands below are what the log shows and what the planner writes, but the runner does them itself against the cluster API with the Job's service account (`domain/kubectl.rs` reads these few shapes and refuses any other); only `riveter` and `cp` are run as programs. `rollout undo` is for Deployments: it restores the pod template of the newest ReplicaSet older than the current revision.
 
@@ -33,6 +33,7 @@ The runner image has no `kubectl`. The commands below are what the log shows and
 | `delete_pods` | `selector`, [`namespaces`] | `kubectl delete pods -l <selector> --wait=false`, once per namespace of the step, else per namespace of the allow-list, else with `-A` |
 | `wait_gone` | `selector`, [`namespaces`], `timeout_secs` | polls `kubectl get pods -l <selector> -o name` every 2 s until none is listed (`kubectl wait --for=delete` errors when nothing matches, and nothing matching is the goal); fails with `still there after <n>s: <pods>` |
 | `rollout` | `namespace`, `kind`, `name`, `timeout_secs`, [`rollback_on_failure`] | `kubectl -n <ns> rollout status <kind>/<name> --timeout=<n>s`; on failure with `rollback_on_failure`: `kubectl -n <ns> rollout undo <kind>/<name>` |
+| `verify` | `namespace`, `workloads` (`kind/name`), `timeout_secs` | `kubectl -n <ns> rollout status <kind>/<name> --timeout=<n>s` for each; a failure stops the later steps and undoes nothing |
 
 `effects` (`{"effect": "set_desired", "deployment": ..., "desired": "running"|"stopped"}`) are not steps: the reconciler applies them after the operation **succeeds**. `touches` lists the packages the plan affects (confirming needs a grant on each); `deployments` lists the deployments a start, stop or swap involves (for the staleness check).
 
@@ -45,6 +46,7 @@ Run by `submit` before an operation is recorded (and again by the runner before 
 * Version: starts with a digit, at most 128 characters of letters, digits, `.`, `+`, `-`.
 * `sets` keys: upper-case variable names (`A-Z`, `0-9`, `_`, not starting with a digit).
 * `replicas` keys: `kind/name` with a workload kind. `targets` and `except`, and a `delete` resource: `kind[.group]/name` where kind and group are alphanumeric, `.`, `-`, name alphanumeric, `.`, `-`, `:`, `_`.
+* Before an `install`, a `check` or an `apply_yaml` step the runner refuses a change of Postgres major version ([Safety](deployments.md#safety-of-a-change)).
 * `scale` and `rollout` kinds are workload kinds; `restart_users` kind is `configmap` or `secret`.
 * Selectors: at most 512 characters from letters, digits and `= ! , . / _ - ( )` and space; not starting with `-`.
 * `apply_yaml`: at most 128 KiB; parses; has `kind` and `metadata.name`; not a `Secret`; its `metadata.namespace` equals the step's namespace exactly (so it cannot edit one namespace through another); without a namespace only when there is no allow-list.

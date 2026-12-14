@@ -45,6 +45,34 @@ pub async fn handle(
     }
 }
 
+static QUOTA_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Refuses a file that would take a fixed storage past its quota; what it replaces no longer counts.
+///
+/// # Errors
+/// `507` when it does not fit, `500` when the storage cannot be measured.
+pub async fn check_quota(
+    root: &FsPath,
+    target: &FsPath,
+    size: u64,
+    quota: u64,
+) -> Result<(), Response> {
+    let Ok(used) = crate::routers::files::static_used_bytes(root).await else {
+        return Err(error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "could not measure the storage against its quota",
+        ));
+    };
+    let replaced = tokio::fs::metadata(target).await.map_or(0, |m| m.len());
+    if used.saturating_sub(replaced).saturating_add(size) > quota {
+        return Err(error(
+            StatusCode::INSUFFICIENT_STORAGE,
+            "storage quota exceeded",
+        ));
+    }
+    Ok(())
+}
+
 async fn handle_static(
     storage: &'static crate::routers::files::Storage,
     path: &str,
@@ -87,6 +115,19 @@ async fn handle_static(
             return problem.into_response();
         }
     };
+
+    // Held over the check and the rename, so two uploads cannot both fit into the same free space.
+    let quota = crate::routers::files::static_quota(&storage.name);
+    let _guard = match quota {
+        Some(_) => Some(QUOTA_LOCK.lock().await),
+        None => None,
+    };
+    if let Some(quota) = quota
+        && let Err(response) = check_quota(&storage.root, &target, size, quota).await
+    {
+        let _ = tokio::fs::remove_file(&staging).await;
+        return response;
+    }
 
     if tokio::fs::rename(&staging, &target).await.is_err() {
         let _ = tokio::fs::remove_file(&staging).await;

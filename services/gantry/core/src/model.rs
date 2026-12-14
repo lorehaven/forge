@@ -224,6 +224,9 @@ pub struct Plan {
     pub touches: Vec<String>,
     #[serde(default)]
     pub deployments: Vec<String>,
+    /// `namespace/name` of workloads holding data that the plan changes.
+    #[serde(default)]
+    pub careful: Vec<String>,
 }
 
 /// One requested change and how it went.

@@ -120,6 +120,11 @@ pub enum Request {
     Cancel(String),
     /// Run a stored plan.
     Confirm(String),
+    /// Run a stored plan that changes workloads holding data, naming them.
+    ConfirmCareful {
+        id: String,
+        careful: Vec<String>,
+    },
     /// The person chose a language (the host keeps it for next time).
     Language(String),
     /// The devices that run a pulley agent.
@@ -178,6 +183,8 @@ pub enum Msg {
     PulleyCommands(Vec<PulleyCommand>),
     /// A change was queued: the app opens its operation.
     Started(String),
+    /// A plan touches data and was not run: the app opens it, to be read and confirmed.
+    Review(String),
     /// A change went through (the text is for the person).
     Done(String),
     /// The service refused or failed a change; the text is for the person.
@@ -377,6 +384,7 @@ pub struct PulleyEdit {
     pub text: String,
 }
 
+#[allow(clippy::too_many_lines)]
 fn receive(state: &State, router: &Router, base: &str, m: Msg) {
     match m {
         Msg::Info(info) => state.info.set(info),
@@ -469,6 +477,10 @@ fn receive(state: &State, router: &Router, base: &str, m: Msg) {
         Msg::Started(id) => {
             state.enter();
             router.navigate(&format!("{base}/ui/operations/{id}"));
+        }
+        Msg::Review(id) => {
+            state.enter();
+            router.navigate(&format!("{base}/ui/plans/{id}"));
         }
         Msg::Done(text) => state.notice.set(Some(Notice { ok: true, text })),
         Msg::Rejected(text) => state.notice.set(Some(Notice { ok: false, text })),

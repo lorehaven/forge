@@ -351,7 +351,10 @@ async fn starting_b_plans_the_stop_of_a_first_and_is_a_swap() {
             | Step::DeletePods { .. }
             | Step::WaitGone { .. } => "stop",
             Step::Pull { .. } | Step::Check { .. } | Step::Install { .. } => "start",
-            Step::Rollout { .. } | Step::ApplyYaml { .. } | Step::RestartUsers { .. } => "wait",
+            Step::Rollout { .. }
+            | Step::Verify { .. }
+            | Step::ApplyYaml { .. }
+            | Step::RestartUsers { .. } => "wait",
         })
         .collect();
     let first_start = order.iter().position(|o| *o == "start").unwrap();
@@ -522,7 +525,7 @@ async fn the_recorded_state_changes_only_when_the_operation_succeeds() {
     let (stored, _) = deployments::plan(&rig.gantry, "inference", &Request::Stop, "ana")
         .await
         .unwrap();
-    let operation = planner::confirm(&rig.gantry, &stored.id, "ana")
+    let operation = planner::confirm(&rig.gantry, &stored.id, "ana", &[])
         .await
         .unwrap();
     tick(&rig.gantry).await.unwrap();
@@ -556,7 +559,7 @@ async fn the_recorded_state_changes_only_when_the_operation_succeeds() {
     let (stored, _) = deployments::plan(&rig.gantry, "inference", &Request::Stop, "ana")
         .await
         .unwrap();
-    let operation = planner::confirm(&rig.gantry, &stored.id, "ana")
+    let operation = planner::confirm(&rig.gantry, &stored.id, "ana", &[])
         .await
         .unwrap();
     tick(&rig.gantry).await.unwrap();
@@ -685,7 +688,7 @@ async fn a_plan_is_refused_if_the_deployments_moved_since_it_was_made() {
         workload("trainer", 0),
     ]);
 
-    let error = planner::confirm(&rig.gantry, &stored.id, "ana")
+    let error = planner::confirm(&rig.gantry, &stored.id, "ana", &[])
         .await
         .unwrap_err();
     assert!(matches!(&error, PlanError::Stale(_)), "{error}");

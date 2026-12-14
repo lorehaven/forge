@@ -93,3 +93,19 @@ Each migration runs in one transaction: all its statements, then the ledger inse
 4. `foundry-service validate`, then `plan`.
 
 Never edit an applied migration: the checksum drift check will stop the next run.
+
+## Reverting a migration
+
+There are no down scripts to write. For a migration that only **adds**, the down is derived from the up:
+
+| The migration does | `revert` runs |
+|---|---|
+| `CREATE TABLE` | `DROP TABLE` |
+| `ALTER TABLE ... ADD COLUMN` without `NOT NULL` or `PRIMARY KEY` | `ALTER TABLE ... DROP COLUMN` |
+| `CREATE [UNIQUE] INDEX name ON ...` | `DROP INDEX` |
+
+It refuses, changing nothing: any other statement in the migration (a data change, a `DO` block, a constraint, a drop or rename, a `NOT NULL` column), a migration a later applied one builds on (revert that one first), and a table or column that holds data (`--discard-data` to lose it). Without `--yes` it only prints the statements and exits 1. The statements and the removal of the ledger row run in one transaction, under the lock `apply` takes; `DROP` is never `CASCADE`, so something else depending on the object stops the revert.
+
+To roll a release back: stop the new service, run `revert` with the **new** catalog (the old one does not contain the migration), newest migration first, then deploy the old version. Applying the new catalog again puts it back. A migration that only adds usually does not need reverting at all: the old service ignores a new table or nullable column.
+
+A migration meant to be revertible keeps to the statements above; put a backfill or a constraint in a migration of its own.

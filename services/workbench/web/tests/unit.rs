@@ -158,6 +158,7 @@ fn saving_puts_then_transitions_then_reads_again() {
         priority: "low".into(),
         assignee: Some("ola".into()),
         estimate: Some(2),
+        due_date: None,
     };
     let msgs = block_on(c.execute(Request::Save {
         issue: "i1".into(),
@@ -201,6 +202,7 @@ fn creating_returns_what_the_service_made() {
             priority: "medium".into(),
             assignee: None,
             estimate: None,
+            due_date: None,
         },
     }));
     assert!(matches!(&msgs[0], Msg::IssueCreated(i) if i.seq == 3));

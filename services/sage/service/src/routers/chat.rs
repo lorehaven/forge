@@ -1,10 +1,13 @@
 use crate::clients::switchboard::SwitchboardClient;
 use crate::clients::vllm::{ChatMessage, VllmClient};
 use crate::config::SageConfig;
+use crate::observability::budget::{Budgets, record};
 use crate::observability::cost_tracking::CostTracker;
 use crate::observability::metrics::MetricsCollector;
+use crate::routers::files::Username;
 use quench_core::bytes::Bytes;
 use quench_core::stream::StreamExt;
+use quench_db::prelude::Db;
 use quench_http::prelude::{HttpError, Inject, Json, Path, Response, get, http::StatusCode, post};
 use quench_serde::{Deserialize, Serialize};
 
@@ -246,11 +249,13 @@ async fn plain_reply(
 
 #[post("/api/v1/chat")]
 pub async fn chat(
+    username: Username,
     Json(req): Json<ChatRequest>,
     Inject(switchboard): Inject<SwitchboardClient>,
     Inject(vllm): Inject<VllmClient>,
     Inject(config): Inject<SageConfig>,
     Inject(search_provider_registry): Inject<crate::tools::SearchProviderRegistry>,
+    Inject(db): Inject<Db>,
 ) -> Response {
     let instances = match switchboard.get_vllm_instances().await {
         Ok(i) => i,
@@ -266,6 +271,16 @@ pub async fn chat(
     let Some(instance) = instances.into_iter().find(|i| i.id == req.instance_id) else {
         return Response::text(StatusCode::NOT_FOUND, "api_error_instance_not_found");
     };
+
+    // A caller with no name (a service token) is held to the profile's budget only.
+    let username = match username {
+        Username::Ok(name) => name,
+        Username::Unauthorized => String::new(),
+    };
+    let profile = config.capability_profile.name.clone();
+    if let Err(refusal) = Budgets::from_env().check(&db, &username, &profile).await {
+        return Response::text(StatusCode::TOO_MANY_REQUESTS, refusal.code());
+    }
 
     // Grounded mode retrieves in code (see `grounding`), same as the web UI.
     let grounding_cfg = crate::grounding::GroundingConfig::from_env();
@@ -307,6 +322,12 @@ pub async fn chat(
     }
 
     let messages = build_messages(system_prompt, history, &req.message);
+    // Only the prompt is counted here: the answer is streamed straight through.
+    let prompt: usize = messages
+        .iter()
+        .map(|m| m.content.chars().count().div_ceil(3) + 4)
+        .sum();
+    record(&db, &username, &profile, prompt as u64).await;
 
     // Leave room for the prompt: a max_tokens equal to the whole context is rejected.
     let max_tokens = instance.max_model_len.map(|m| m.min(2048));
@@ -387,19 +408,34 @@ pub async fn get_metrics_by_profile(
     )
 }
 
+/// The caller's own record (nobody reads another person's usage) and the totals per profile.
 #[get("/api/v1/chat/costs")]
-pub async fn get_costs(Inject(cost_tracker): Inject<CostTracker>) -> Json<CostsResponse> {
-    let users = cost_tracker.get_all_user_costs();
+pub async fn get_costs(username: Username, Inject(cost_tracker): Inject<CostTracker>) -> Response {
+    let username = match username.or_401() {
+        Ok(username) => username,
+        Err(response) => return response,
+    };
+    let users = cost_tracker.get_user_costs(&username).into_iter().collect();
     let profiles = cost_tracker.get_all_profile_costs();
-    Json(CostsResponse { users, profiles })
+    Response::json(StatusCode::OK, &CostsResponse { users, profiles })
+        .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR))
 }
 
+/// Another person's name answers as one with no record.
 #[get("/api/v1/chat/costs/user/{user_id}")]
 pub async fn get_user_costs(
+    username: Username,
     Path(user_id): Path<String>,
     Inject(cost_tracker): Inject<CostTracker>,
 ) -> Response {
-    cost_tracker.get_user_costs(&user_id).map_or_else(
+    let username = match username.or_401() {
+        Ok(username) => username,
+        Err(response) => return response,
+    };
+    let costs = (user_id == username)
+        .then(|| cost_tracker.get_user_costs(&user_id))
+        .flatten();
+    costs.map_or_else(
         || Response::text(StatusCode::NOT_FOUND, "api_error_costs_not_found"),
         |costs| {
             Response::json(StatusCode::OK, &costs)
@@ -416,11 +452,11 @@ pub async fn get_context_status(
 }
 
 pub fn register_routes() {
-    let _ = chat as fn(_, _, _, _, _) -> _;
+    let _ = chat as fn(_, _, _, _, _, _, _) -> _;
     let _ = capabilities as fn(_) -> _;
     let _ = get_metrics as fn(_) -> _;
     let _ = get_metrics_by_profile as fn(_, _) -> _;
-    let _ = get_costs as fn(_) -> _;
-    let _ = get_user_costs as fn(_, _) -> _;
+    let _ = get_costs as fn(_, _) -> _;
+    let _ = get_user_costs as fn(_, _, _) -> _;
     let _ = get_context_status as fn(_) -> _;
 }

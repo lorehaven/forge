@@ -9,10 +9,10 @@ use crate::domain::cluster::ClusterError;
 use crate::domain::operation::{NewPlan, StoredPlan};
 use crate::domain::registry::{PackageVersion, RegistryError, compare, newest};
 use crate::domain::service::Gantry;
-use crate::domain::steps::{Plan, Step};
-use crate::domain::targets::{self, Target};
+use crate::domain::steps::{Change, Plan, Step};
+use crate::domain::targets::{self, Target, Unit};
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How long a runner may spend waiting on a rollout before the install is called failed.
 const INSTALL_TIMEOUT_SECS: u64 = 600;
@@ -210,7 +210,8 @@ pub async fn prepare(
         return Err(PlanError::UnknownTarget(name.to_string()));
     }
 
-    let target = describe(gantry, name).await?;
+    let targets = all(gantry).await?;
+    let target = targets.iter().find(|t| t.name == name);
     let installed = target.as_ref().and_then(|t| t.installed.clone());
     let units = target.as_ref().map(|t| t.units.clone()).unwrap_or_default();
 
@@ -234,9 +235,24 @@ pub async fn prepare(
             ))
         })?;
 
+    let requirements = requirements(chosen)?;
+    let mut needed = required(&requirements, &targets)?;
+    let dependents = dependents(gantry, name, &targets).await?;
+    for dependent in &dependents {
+        if let Some(wanted) = &dependent.requirement
+            && !satisfies(&chosen.version, wanted)
+        {
+            return Err(PlanError::Refused(format!(
+                "{} is installed and requires {name} {wanted}, which {} is not; update {} first",
+                dependent.target.name, chosen.version, dependent.target.name
+            )));
+        }
+    }
+    let changes = changes(gantry, name, installed.as_deref(), chosen).await;
+
     let states = gantry.store.deployment_states().await?;
     let held = crate::domain::deployments::held_stopped(chosen, &states);
-    let plan = build(
+    let mut plan = build(
         gantry,
         &Subject {
             name,
@@ -248,6 +264,37 @@ pub async fn prepare(
         &units,
         &held,
     );
+    plan.summary.append(&mut needed);
+    match &changes {
+        Some(changes) => {
+            for change in changes {
+                plan.summary
+                    .push(format!("{} is {}.", change.resource, change.change));
+            }
+            plan.changes.clone_from(changes);
+        }
+        None => plan.summary.push(
+            "Which resources change cannot be told: a version was packed without their digests."
+                .to_string(),
+        ),
+    }
+    plan.careful = careful(gantry, &units, changes.as_deref());
+    if !plan.careful.is_empty() {
+        plan.summary.push(format!(
+            "Changes {}, which holds data: confirm by naming it.",
+            plan.careful.join(", ")
+        ));
+    }
+    if installed.is_some() {
+        let verify = verifications(gantry, &units, &dependents, changes.as_deref());
+        // Right after the package's install, so that Gantry's own update is downstream of the checks.
+        let at = plan
+            .steps
+            .iter()
+            .position(|step| matches!(step, Step::Install { .. }))
+            .map_or(plan.steps.len(), |i| i + 1);
+        plan.steps.splice(at..at, verify);
+    }
 
     plan.validate(&gantry.settings.allowed_namespaces)
         .map_err(PlanError::Refused)?;
@@ -287,6 +334,222 @@ fn choose<'a>(
             Ok(found)
         }
     }
+}
+
+/// How long a workload that relies on a changed one may take to be well again.
+const VERIFY_TIMEOUT_SECS: u64 = 180;
+
+type Requirement = (String, quench_core::version::VersionReq);
+
+/// What a version says must be installed beside it (`requires.packages`).
+fn requirements(version: &PackageVersion) -> Result<Vec<Requirement>, PlanError> {
+    version
+        .manifest
+        .get("requires")
+        .and_then(|requires| requires.get("packages"))
+        .and_then(quench_serde::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(quench_serde::Value::as_str)
+        .map(|entry| {
+            rivet_package::parse_package_requirement(entry)
+                .map_err(|e| PlanError::Refused(e.to_string()))
+        })
+        .collect()
+}
+
+/// Whether `version` meets `wanted`; "any version" also takes pre-releases.
+fn satisfies(version: &str, wanted: &quench_core::version::VersionReq) -> bool {
+    *wanted == quench_core::version::VersionReq::STAR
+        || quench_core::version::Version::parse(version).is_ok_and(|v| wanted.matches(&v))
+}
+
+/// The lines saying what is required and there, or the refusal naming everything that is missing.
+fn required(requirements: &[Requirement], targets: &[Target]) -> Result<Vec<String>, PlanError> {
+    let mut present = Vec::new();
+    let mut missing = Vec::new();
+    for (name, wanted) in requirements {
+        let found = targets
+            .iter()
+            .find(|t| &t.name == name && !t.units.is_empty());
+        match found {
+            Some(target)
+                if *wanted == quench_core::version::VersionReq::STAR
+                    || target
+                        .installed
+                        .as_deref()
+                        .is_some_and(|v| satisfies(v, wanted)) =>
+            {
+                present.push(format!("Requires {name} {wanted}, which is installed."));
+            }
+            Some(target) => missing.push(format!(
+                "{name} {wanted} (installed: {})",
+                target
+                    .installed
+                    .as_deref()
+                    .unwrap_or("more than one version")
+            )),
+            None => missing.push(format!("{name} {wanted} (not installed)")),
+        }
+    }
+    if missing.is_empty() {
+        Ok(present)
+    } else {
+        Err(PlanError::Refused(format!(
+            "install what this requires first: {}",
+            missing.join(", ")
+        )))
+    }
+}
+
+/// An installed package that relies on the one being changed.
+struct Dependent<'a> {
+    target: &'a Target,
+    /// What it asks of that one, when it asks directly.
+    requirement: Option<quench_core::version::VersionReq>,
+}
+
+/// Every installed package that requires `name`, directly or through another that does.
+async fn dependents<'a>(
+    gantry: &Gantry,
+    name: &str,
+    targets: &'a [Target],
+) -> Result<Vec<Dependent<'a>>, PlanError> {
+    let mut needs: Vec<(&Target, Vec<Requirement>)> = Vec::new();
+    for target in targets.iter().filter(|t| t.name != name) {
+        let Some(installed) = target.installed.as_deref() else {
+            continue;
+        };
+        let versions = gantry.registry.versions(&target.name).await?;
+        if let Some(version) = versions.iter().find(|v| v.version == installed) {
+            needs.push((target, requirements(version)?));
+        }
+    }
+
+    let mut found: Vec<Dependent<'a>> = Vec::new();
+    let mut changed: BTreeSet<&str> = BTreeSet::from([name]);
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for (target, requirements) in &needs {
+            if changed.contains(target.name.as_str()) {
+                continue;
+            }
+            if requirements
+                .iter()
+                .any(|(n, _)| changed.contains(n.as_str()))
+            {
+                found.push(Dependent {
+                    target,
+                    requirement: requirements
+                        .iter()
+                        .find(|(n, _)| n == name)
+                        .map(|(_, wanted)| wanted.clone()),
+                });
+                changed.insert(target.name.as_str());
+                grew = true;
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Resource by resource, what going from `installed` to `chosen` does. `None` when either does not say.
+async fn changes(
+    gantry: &Gantry,
+    name: &str,
+    installed: Option<&str>,
+    chosen: &PackageVersion,
+) -> Option<Vec<Change>> {
+    let offered = targets::digests_of(chosen);
+    if offered.is_empty() {
+        return None;
+    }
+    let have = match installed {
+        Some(version) => gantry.digests_of(name, version).await?,
+        None => BTreeMap::new(),
+    };
+    Some(
+        targets::changed_resources(&have, &offered)
+            .into_iter()
+            .map(|resource| {
+                let change = match (
+                    have.contains_key(&resource),
+                    offered.contains_key(&resource),
+                ) {
+                    (false, _) => "added",
+                    (_, false) => "removed",
+                    _ => "changed",
+                };
+                Change {
+                    resource,
+                    change: change.to_string(),
+                }
+            })
+            .collect(),
+    )
+}
+
+/// Whether the change touches this unit: every one, when what changes cannot be told.
+fn touches(changes: Option<&[Change]>, unit: &Unit) -> bool {
+    changes.is_none_or(|changes| {
+        changes.iter().any(|change| {
+            change.resource.split_once('/').is_some_and(|(kind, name)| {
+                kind.eq_ignore_ascii_case(&unit.kind) && name == unit.name
+            })
+        })
+    })
+}
+
+/// The running workloads holding data that the change touches.
+fn careful(gantry: &Gantry, units: &[Unit], changes: Option<&[Change]>) -> Vec<String> {
+    units
+        .iter()
+        .filter(|unit| {
+            gantry
+                .settings
+                .careful
+                .iter()
+                .any(|(ns, name)| ns == &unit.namespace && name == &unit.name)
+                && touches(changes, unit)
+        })
+        .map(|unit| format!("{}/{}", unit.namespace, unit.name))
+        .collect()
+}
+
+/// A check of what relies on the change: the workloads of this package it does not touch and those of the
+/// packages requiring it. Only ones that are well now, so that an old fault does not fail a new change.
+fn verifications(
+    gantry: &Gantry,
+    units: &[Unit],
+    dependents: &[Dependent<'_>],
+    changes: Option<&[Change]>,
+) -> Vec<Step> {
+    if changes.is_some_and(<[Change]>::is_empty) {
+        return Vec::new();
+    }
+    let own = gantry.settings.self_deployment.as_ref();
+    let mut by_namespace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    units
+        .iter()
+        .filter(|unit| !touches(changes, unit))
+        .chain(dependents.iter().flat_map(|d| d.target.units.iter()))
+        .filter(|unit| unit.desired > 0 && unit.ready >= unit.desired)
+        .filter(|unit| own.is_none_or(|(ns, name)| ns != &unit.namespace || name != &unit.name))
+        .for_each(|unit| {
+            by_namespace
+                .entry(&unit.namespace)
+                .or_default()
+                .push(format!("{}/{}", unit.kind, unit.name));
+        });
+    by_namespace
+        .into_iter()
+        .map(|(namespace, workloads)| Step::Verify {
+            namespace: namespace.to_string(),
+            workloads,
+            timeout_secs: VERIFY_TIMEOUT_SECS,
+        })
+        .collect()
 }
 
 /// What a plan is for.
@@ -408,10 +671,14 @@ fn build(
     }
 }
 /// Turns a stored plan into a queued operation, once, if it still describes the cluster.
+///
+/// `acknowledged` names (`namespace/name`) what holds data and may be changed; every one the plan lists
+/// has to be there.
 pub async fn confirm(
     gantry: &Gantry,
     plan_id: &str,
     requested_by: &str,
+    acknowledged: &[String],
 ) -> Result<crate::domain::operation::Operation, PlanError> {
     let stored = gantry
         .store
@@ -422,6 +689,20 @@ pub async fn confirm(
         return Err(PlanError::Stale(
             "this plan has already been confirmed".to_string(),
         ));
+    }
+
+    let unnamed: Vec<&str> = stored
+        .plan
+        .careful
+        .iter()
+        .filter(|unit| !acknowledged.contains(unit))
+        .map(String::as_str)
+        .collect();
+    if !unnamed.is_empty() {
+        return Err(PlanError::Refused(format!(
+            "this changes {0}, which holds data; confirm with ?acknowledge={0}",
+            unnamed.join(",")
+        )));
     }
 
     // The plan is only true of the cluster it was made against.

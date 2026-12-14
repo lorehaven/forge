@@ -446,7 +446,7 @@ async fn confirming_turns_the_plan_into_one_queued_operation_and_only_once() {
         .await
         .unwrap();
 
-    let operation = planner::confirm(&rig.gantry, &stored.id, "bob")
+    let operation = planner::confirm(&rig.gantry, &stored.id, "bob", &[])
         .await
         .unwrap();
     assert_eq!(operation.state, State::Queued);
@@ -454,7 +454,7 @@ async fn confirming_turns_the_plan_into_one_queued_operation_and_only_once() {
     assert_eq!(operation.kind, "install");
     assert_eq!(operation.plan, stored.plan);
 
-    let again = planner::confirm(&rig.gantry, &stored.id, "bob")
+    let again = planner::confirm(&rig.gantry, &stored.id, "bob", &[])
         .await
         .unwrap_err();
     assert!(matches!(again, PlanError::Stale(_)), "{again}");
@@ -487,7 +487,7 @@ async fn a_plan_made_against_an_older_cluster_is_refused() {
     rig.cluster
         .set_workloads(vec![workload("media", "jellyfin", "media", Some("1.1.0"))]);
 
-    let error = planner::confirm(&rig.gantry, &stored.id, "ana")
+    let error = planner::confirm(&rig.gantry, &stored.id, "ana", &[])
         .await
         .unwrap_err();
     assert!(
@@ -506,4 +506,105 @@ async fn a_plan_made_against_an_older_cluster_is_refused() {
             .is_none(),
         "a refused confirm must not use the plan up"
     );
+}
+
+// ---------------------------------------------------------------- requirements, previews, care
+
+fn with_requirement(entry: &str) -> quench_serde::Value {
+    quench_serde::json!({ "requires": { "packages": [entry] } })
+}
+
+#[quench_test::test]
+async fn a_package_is_not_planned_without_what_it_requires() {
+    let rig = rig();
+    rig.registry.publish("db", "1.0.0", Some("apps"));
+    rig.registry
+        .publish_with("web", "1.0.0", Some("apps"), with_requirement("db >=2"));
+
+    let missing = planner::plan(&rig.gantry, "web", None, "ana")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(missing.contains("db >=2 (not installed)"), "{missing}");
+
+    rig.cluster
+        .set_workloads(vec![workload("db", "db", "apps", Some("1.0.0"))]);
+    let old = planner::plan(&rig.gantry, "web", None, "ana")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(old.contains("installed: 1.0.0"), "{old}");
+}
+
+#[quench_test::test]
+async fn a_change_that_breaks_a_dependent_is_refused_and_a_fine_one_checks_it() {
+    let rig = rig();
+    rig.registry.publish("db", "1.0.0", Some("apps"));
+    rig.registry.publish("db", "1.1.0", Some("apps"));
+    rig.registry.publish("db", "2.0.0", Some("apps"));
+    rig.registry
+        .publish_with("web", "1.0.0", Some("apps"), with_requirement("db <2"));
+    rig.cluster.set_workloads(vec![
+        workload("db", "db", "apps", Some("1.0.0")),
+        workload("web", "web", "apps", Some("1.0.0")),
+    ]);
+
+    let breaking = planner::plan(&rig.gantry, "db", Some("2.0.0"), "ana")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        breaking.contains("web is installed and requires db"),
+        "{breaking}"
+    );
+
+    let (stored, _) = planner::plan(&rig.gantry, "db", Some("1.1.0"), "ana")
+        .await
+        .unwrap();
+    let Some(Step::Verify { workloads, .. }) = stored.plan.steps.last() else {
+        panic!("the dependent is checked last: {:?}", stored.plan.steps)
+    };
+    assert_eq!(workloads, &["deployment/web".to_string()]);
+}
+
+#[quench_test::test]
+async fn a_change_to_data_is_previewed_and_has_to_be_named_to_run() {
+    let mut settings = Settings::inert();
+    settings.careful = vec![("apps".to_string(), "db".to_string())];
+    let rig = rig_with(settings);
+    let digests = |db: &str| {
+        quench_serde::json!({ "digests": {
+            "Deployment/db": db, "Deployment/web": "w", "ConfigMap/x": "c"
+        } })
+    };
+    rig.registry
+        .publish_with("app", "1.0.0", Some("apps"), digests("one"));
+    rig.registry
+        .publish_with("app", "1.1.0", Some("apps"), digests("two"));
+    rig.cluster.set_workloads(vec![
+        workload("app", "db", "apps", Some("1.0.0")),
+        workload("app", "web", "apps", Some("1.0.0")),
+    ]);
+
+    let (stored, _) = planner::plan(&rig.gantry, "app", Some("1.1.0"), "ana")
+        .await
+        .unwrap();
+    assert_eq!(stored.plan.changes.len(), 1);
+    assert_eq!(stored.plan.changes[0].resource, "Deployment/db");
+    assert_eq!(stored.plan.changes[0].change, "changed");
+    assert_eq!(stored.plan.careful, ["apps/db".to_string()]);
+    assert!(
+        stored.plan.steps.iter().any(|step| matches!(step,
+            Step::Verify { workloads, .. } if workloads == &["deployment/web".to_string()])),
+        "what relies on the database is checked"
+    );
+
+    let refused = planner::confirm(&rig.gantry, &stored.id, "bob", &[])
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("acknowledge=apps/db"), "{refused}");
+    planner::confirm(&rig.gantry, &stored.id, "bob", &["apps/db".to_string()])
+        .await
+        .unwrap();
 }

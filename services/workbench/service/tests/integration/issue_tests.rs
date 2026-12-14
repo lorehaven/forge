@@ -15,6 +15,7 @@ fn new_issue(project_id: &str, title: &str) -> NewIssue {
         assignee: None,
         reporter: TEST_USER.to_string(),
         estimate: None,
+        due_date: None,
     }
 }
 
@@ -161,6 +162,7 @@ async fn update_replaces_editable_fields_but_not_status_or_seq() {
             priority: "high".to_string(),
             assignee: Some(TEST_USER.to_string()),
             estimate: Some(5),
+            due_date: None,
         },
     )
     .await

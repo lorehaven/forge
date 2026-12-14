@@ -1266,6 +1266,7 @@ pub(crate) fn operation(env: &Env, state: &State, id: String) -> View {
 // ── A plan ───────────────────────────────────────────────────────────────────
 
 #[must_use]
+#[allow(clippy::too_many_lines)]
 pub(crate) fn plan(env: &Env, state: &State, id: String) -> View {
     let (env, state) = (env.clone(), state.clone());
     View::dynamic(move || {
@@ -1302,13 +1303,32 @@ pub(crate) fn plan(env: &Env, state: &State, id: String) -> View {
             div()
                 .class("gt-bar gt-bar-end")
                 .child(link(&back).class("gt-btn").text(env.t.t("ui_back")))
-                .child(act(
-                    &env,
-                    "confirm-plan",
-                    &env.t.t("ui_plan_confirm"),
-                    "primary",
-                    Request::Confirm(stored.id.clone()),
-                ))
+                .child(if stored.plan.careful.is_empty() {
+                    act(
+                        &env,
+                        "confirm-plan",
+                        &env.t.t("ui_plan_confirm"),
+                        "primary",
+                        Request::Confirm(stored.id.clone()),
+                    )
+                } else {
+                    act_confirmed(
+                        &env,
+                        &state,
+                        "confirm-plan",
+                        &env.t.t("ui_plan_confirm"),
+                        "primary",
+                        format!(
+                            "{} {}",
+                            env.t.t("ui_plan_careful"),
+                            stored.plan.careful.join(", ")
+                        ),
+                        Request::ConfirmCareful {
+                            id: stored.id.clone(),
+                            careful: stored.plan.careful.clone(),
+                        },
+                    )
+                })
         } else {
             div().class("gt-bar").child(
                 p().attr("id", "not-allowed")

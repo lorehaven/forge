@@ -5,7 +5,7 @@
 //! `can_unscoped` check here takes the disabled-auth bypass, so these tests
 //! are about validation, not-found handling and the success path shape.
 
-use crate::support::database;
+use crate::support::{database, skipped};
 use quench_auth::domain::jwt::JwtConfig;
 use quench_core::bytes::Bytes;
 use quench_db::prelude::Db;
@@ -759,4 +759,52 @@ async fn an_issue_is_found_by_its_key() {
             .await;
         assert_eq!(resp.status(), status, "{key}");
     }
+}
+
+#[quench_test::test]
+async fn issues_carry_a_due_date_and_come_in_pages() {
+    let Some((db, _guard)) = database().await else {
+        skipped("issues_carry_a_due_date_and_come_in_pages");
+        return;
+    };
+    let project = seed_project(&db, "PAGE").await;
+    let (app, container) = app(db).await;
+    let path = format!("/api/v1/projects/{}/issues", project.id);
+
+    let wrong = quench_serde::json!({ "title": "x", "due_date": "2026-02-30" });
+    let resp = app
+        .call(json_req(Method::POST, &path, &wrong, &container))
+        .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    for title in ["one", "two", "three"] {
+        let body = quench_serde::json!({ "title": title, "due_date": "2026-12-31" });
+        let resp = app
+            .call(json_req(Method::POST, &path, &body, &container))
+            .await;
+        assert_eq!(resp.status(), StatusCode::CREATED);
+    }
+
+    let resp = app.call(req(Method::GET, &path, &container)).await;
+    assert!(resp.headers().get("x-next-page").is_none());
+    let all = json_body(resp).await;
+    assert_eq!(all.as_array().unwrap().len(), 3);
+    assert_eq!(all[0]["due_date"], "2026-12-31");
+
+    let resp = app
+        .call(req(Method::GET, &format!("{path}?per_page=2"), &container))
+        .await;
+    assert_eq!(resp.headers().get("x-total-count").unwrap(), "3");
+    assert_eq!(resp.headers().get("x-next-page").unwrap(), "2");
+    assert_eq!(json_body(resp).await.as_array().unwrap().len(), 2);
+
+    let resp = app
+        .call(req(
+            Method::GET,
+            &format!("{path}?per_page=2&page=2"),
+            &container,
+        ))
+        .await;
+    assert!(resp.headers().get("x-next-page").is_none());
+    assert_eq!(json_body(resp).await[0]["title"], "three");
 }

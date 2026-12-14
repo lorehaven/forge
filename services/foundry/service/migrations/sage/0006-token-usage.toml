@@ -1,0 +1,17 @@
+[[migrations]]
+id = "0006-token-usage"
+author = "sage-service"
+since = "0.2.2"
+
+# Model tokens spent in chat each month, per person and capability profile, for the budgets (`SAGE_BUDGET_*`).
+# A call with no signed-in person is counted under an empty name.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.token_usage (
+    username TEXT NOT NULL,
+    profile TEXT NOT NULL,
+    month TEXT NOT NULL,
+    tokens BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (username, profile, month)
+);
+"""

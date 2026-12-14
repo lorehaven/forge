@@ -1,0 +1,10 @@
+[[migrations]]
+id = "0005-due-date"
+author = "workbench-service"
+since = "0.1.0"
+
+# The day an issue is due, without a time of day. Nullable: most have none.
+[[migrations.changes]]
+sql = """
+ALTER TABLE ${schema}.issues ADD COLUMN IF NOT EXISTS due_date DATE;
+"""

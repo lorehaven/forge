@@ -182,6 +182,11 @@ pub struct RivetRef {
 pub struct StaticStorage {
     pub name: String,
     pub root: String,
+    /// Set when the operator gave the storage a quota; `used_bytes` comes with it.
+    #[serde(default)]
+    pub quota_bytes: Option<i64>,
+    #[serde(default)]
+    pub used_bytes: Option<i64>,
 }
 
 /// A storage in the database, with a quota.

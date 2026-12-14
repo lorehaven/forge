@@ -57,6 +57,7 @@ ui_field_version_newest = Dernière
 ui_target_plan_button = Planifier
 ui_plan_steps = Étapes
 ui_plan_confirm = Lancer
+ui_plan_careful = Cela modifie des services qui détiennent des données. Exécuter ?
 ui_plan_confirmed = Voir l’opération →
 ui_plan_not_allowed = Vous pouvez voir ce plan mais pas le lancer.
 ui_back = Retour

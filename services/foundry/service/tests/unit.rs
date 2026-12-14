@@ -3,5 +3,9 @@
 
 #[path = "unit/config_tests.rs"]
 mod config_tests;
+#[path = "unit/schema_db_tests.rs"]
+mod schema_db_tests;
+#[path = "unit/schema_tests.rs"]
+mod schema_tests;
 
 quench_test::main!();

@@ -42,6 +42,18 @@ SAGE_ or plain: see [Models](models.md) for the semantics.
 | `SEARXNG_CACHE_TTL_SECS` | `600` | How long a SearXNG answer is reused for the same query (case and padding ignored); `0` turns the cache off. Up to 256 queries are kept. |
 | `FILE_OPS_BASE_PATH` | `.` | Root of the `file_ops` tool. |
 
+## Token budgets
+
+Model tokens a person or a capability profile may spend in a calendar month (UTC). Nothing is refused unless a limit is set; usage is counted either way, in the `token_usage` table (migration `0006-token-usage`).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SAGE_BUDGET_USER_TOKENS` | none | Limit for each person. |
+| `SAGE_BUDGET_USERS` | none | `name=tokens,...`: limits for named people, replacing the one above; `0` means none for that person. |
+| `SAGE_BUDGET_PROFILES` | none | `profile=tokens,...`: limit on everything spent with a capability profile, by everyone together. |
+
+A turn is refused before it starts, with an `error` event (`api_error_budget_user`, `api_error_budget_profile`, or `api_error_budget_unavailable` when the usage cannot be read); `POST /api/v1/chat` answers `429` with the same codes. What is counted: the prompt sent and the answer received, **estimated** at three characters a token (vLLM's stream carries no usage). Not counted: the model calls Sage makes on its own (search planning, fact checking, titles, memories), and the answers of `POST /api/v1/chat`. Turns already running are not stopped, so a month can end slightly over its limit.
+
 ## Grounding
 
 `SAGE_GROUNDED`, `SAGE_GROUNDED_MAX_QUERIES`, `SAGE_GROUNDED_FETCH_PAGES`, `SAGE_GROUNDED_PASSAGES`, `SAGE_GROUNDED_MAX_CHARS`, `SAGE_GROUNDED_TIMEOUT_SECS`, `SAGE_GROUNDED_VERIFY`, `SAGE_GROUNDED_VERIFIER_MODEL`, `SAGE_GROUNDED_VERIFY_TIMEOUT_SECS`, `SAGE_GROUNDED_CITE_REPAIR`, `SAGE_GROUNDED_LANG_REPAIR`, `SAGE_GROUNDED_WIKIPEDIA`, `SAGE_GROUNDED_MIN_SCORE`, `SAGE_GROUNDED_RERANK_MODEL`, `SAGE_GROUNDED_RERANK_TOP`, `SAGE_FETCH_ALLOW_PRIVATE`, `WIKIPEDIA_API_BASE`, `SAGE_SEARCH_FALLBACK`: table in [Grounding](grounding.md). Read at each request, not cached.

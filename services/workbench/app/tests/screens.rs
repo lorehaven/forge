@@ -115,6 +115,7 @@ fn issue(id: &str, seq: i32, title: &str, status: &str) -> Issue {
         assignee: None,
         reporter: "dev".into(),
         estimate: Some(3),
+        due_date: None,
         created_at: "2026-10-29T10:00:00Z".into(),
         updated_at: "2026-10-29T10:00:00Z".into(),
     }

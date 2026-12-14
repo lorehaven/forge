@@ -96,6 +96,14 @@ pub enum Step {
         namespaces: Vec<String>,
         timeout_secs: u64,
     },
+    /// Look at workloads that rely on what was just changed. A failure stops the steps after this one and
+    /// undoes nothing.
+    Verify {
+        namespace: String,
+        /// `kind/name`.
+        workloads: Vec<String>,
+        timeout_secs: u64,
+    },
     /// Wait for a rollout; with `rollback_on_failure`, undo it if it does not become ready. A service that
     /// replaced itself with a broken pod cannot roll itself back, so the runner does.
     Rollout {
@@ -135,6 +143,21 @@ pub struct Plan {
     /// Deployments a start/stop/swap involves, for the stale check.
     #[serde(default)]
     pub deployments: Vec<String>,
+    /// What the change does to the package's resources, when both versions say what each one comes to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<Change>,
+    /// `namespace/name` of workloads holding data that this touches: confirming has to name each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub careful: Vec<String>,
+}
+
+/// One resource a change adds, alters or drops.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    /// `Kind/name`.
+    pub resource: String,
+    /// `added`, `changed` or `removed`.
+    pub change: String,
 }
 
 impl Step {
@@ -158,6 +181,9 @@ impl Step {
             Self::ApplyYaml { yaml, .. } => format!("apply edited {}", yaml_identity(yaml)),
             Self::RestartUsers { kind, name, .. } => format!("restart what uses {kind}/{name}"),
             Self::DeletePods { selector, .. } => format!("delete pods matching {selector}"),
+            Self::Verify { workloads, .. } => {
+                format!("check that {} still work", workloads.join(", "))
+            }
             Self::WaitGone { selector, .. } => format!("wait for pods matching {selector} to go"),
             Self::Rollout {
                 kind,
@@ -202,6 +228,7 @@ impl Step {
             Self::Install { namespace, .. }
             | Self::Scale { namespace, .. }
             | Self::Rollout { namespace, .. }
+            | Self::Verify { namespace, .. }
             | Self::RestartUsers { namespace, .. } => vec![namespace.as_str()],
             Self::Delete { namespace, .. } | Self::ApplyYaml { namespace, .. } => {
                 namespace.iter().map(String::as_str).collect()
@@ -356,6 +383,11 @@ fn validate_step(step: &Step, allowed: &[String]) -> Result<(), String> {
         Step::Scale { kind, name: n, .. } | Step::Rollout { kind, name: n, .. } => {
             workload_kind(kind)?;
             name(n, "name")?;
+        }
+        Step::Verify { workloads, .. } => {
+            for key in workloads {
+                resource(key)?;
+            }
         }
         Step::DeletePods { selector, .. } | Step::WaitGone { selector, .. } => {
             label_selector(selector)?;

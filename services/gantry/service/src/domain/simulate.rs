@@ -221,6 +221,9 @@ impl SimulatedExecutor {
             } => {
                 let _ = writeln!(log, "{}", self.delete(resource, namespace.as_deref()));
             }
+            Step::Verify { workloads, .. } => {
+                let _ = writeln!(log, "(simulated) {} are fine", workloads.join(", "));
+            }
             Step::ApplyYaml { yaml, .. } => {
                 self.cluster.apply_yaml(yaml)?;
                 let _ = writeln!(

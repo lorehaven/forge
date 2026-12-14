@@ -53,6 +53,18 @@ State is recorded only when the operation **succeeds**, so after a failed or can
 
 `GANTRY_PROTECTED` (default `forge/gantry,forge/forge-db,forge/redis,forge/gatehouse`, entries `namespace/name`) can never be stopped: not by the planner (`422 <ns>/<name> is protected and cannot be stopped: Gantry, its database and its login depend on it`), and not by a raw plan posted to `/api/v1/operations` or a direct delete, which are refused by `submit` for any step that deletes the workload, scales it to 0, or installs it with `replicas` 0. They can be upgraded.
 
+## Safety of a change
+
+**Required packages.** `requires.packages` in a package's `rivet.toml` (`name` or `name <version requirement>`) is enforced when planning: a plan is refused while a required package is not installed or is at a version that does not meet the requirement, and naming what to install first. It is also refused when it would move a package to a version an installed dependent does not accept. Gantry does not install requirements by itself: install them first, one plan each.
+
+**What would change.** A stored package plan carries `changes` (`[{"resource": "Deployment/web", "change": "added" | "changed" | "removed"}]`), also written out in its `summary`, worked out from the two versions' resource digests. A version packed without digests cannot be compared, and the summary says so. It is a list of resources, not a diff of their fields.
+
+**Data.** A plan that changes (or, for a start, applies) a workload of `GANTRY_CAREFUL` lists it in `careful`; confirming has to name each, and the UI asks first. This guards plans; a raw operation or a single resource applied from the Resources page does not ask.
+
+**Postgres major version.** The runner refuses to install a package, or apply edited YAML, whose Postgres image (`postgres`, `pgvector`, `postgis`, `timescaledb`) has a major version other than the one running, or does not say its version, before anything changes. It compares image tags, so it needs tags that carry the major (`postgres:17.4`, `pgvector/pgvector:pg18`), and it can only protect a database that is running: with its workload deleted there is nothing to compare with.
+
+**Checking dependents.** After an upgrade's install the plan has a `verify` step per namespace: it waits (up to 3 minutes each) for the rollout status of the package's workloads that the change does not touch, and of the packages requiring it, among those that were ready when the plan was made. A failure fails the operation there: later steps (Gantry's own update) do not run, and nothing is stopped or rolled back. A workload that becomes unready only later is not seen.
+
 ## Limits
 
 * The cluster has no GPU device plugin, so Kubernetes does not stop two GPU workloads colliding: `conflicts_with` is Gantry's knowledge, and something started outside Gantry can still collide.

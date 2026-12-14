@@ -51,6 +51,7 @@ ui_field_comment_body = Kommentar
 ui_field_unassigned = Nicht zugewiesen
 ui_assign_to_me = Mir zuweisen
 ui_field_estimate = Schätzung
+ui_field_due_date = Fällig am
 ui_field_link_target = Verknüpfen mit
 ui_field_link_kind = Typ
 

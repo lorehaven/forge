@@ -14,7 +14,7 @@ pub struct Command {
 }
 
 impl Command {
-    fn new(program: &str, args: Vec<String>, mutating: bool) -> Self {
+    pub(crate) fn new(program: &str, args: Vec<String>, mutating: bool) -> Self {
         Self {
             program: program.to_string(),
             args,
@@ -61,6 +61,7 @@ pub fn package_file(packages_dir: &Path, package: &str, version: &str) -> PathBu
 
 impl Step {
     #[must_use]
+    #[allow(clippy::too_many_lines)]
     pub fn commands(&self, ctx: &Context) -> Vec<Command> {
         match self {
             Self::Pull { package, version } => pull_commands(ctx, package, version),
@@ -107,6 +108,28 @@ impl Step {
                 ],
                 true,
             )],
+            Self::Verify {
+                namespace,
+                workloads,
+                timeout_secs,
+            } => workloads
+                .iter()
+                .map(|workload| {
+                    Command::new(
+                        "kubectl",
+                        namespaced(
+                            namespace,
+                            [
+                                "rollout",
+                                "status",
+                                workload,
+                                &format!("--timeout={timeout_secs}s"),
+                            ],
+                        ),
+                        false,
+                    )
+                })
+                .collect(),
             // Executed by the runner, which has to read what uses it (see `runner::restart_users`).
             Self::RestartUsers { namespace, .. } => vec![Command::new(
                 "kubectl",
@@ -240,6 +263,24 @@ fn pull_commands(ctx: &Context, package: &str, version: &str) -> Vec<Command> {
         ],
         false,
     )]
+}
+
+/// The listings of a package's own workloads, wherever the runner may look.
+#[must_use]
+pub fn package_workloads(ctx: &Context, package: &str) -> Vec<Command> {
+    per_scope(
+        ctx,
+        &[],
+        [
+            "get",
+            "deployments,statefulsets",
+            "-l",
+            &format!("riveter.forge/package={package}"),
+            "-o",
+            "json",
+        ],
+        false,
+    )
 }
 
 /// `kubectl -n <namespace> <rest...>`.

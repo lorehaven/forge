@@ -7,6 +7,7 @@ pub mod db;
 pub mod deployments;
 pub mod exec;
 pub mod executor;
+pub mod guard;
 pub mod kubectl;
 pub mod operation;
 pub mod planner;

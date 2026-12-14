@@ -51,6 +51,7 @@ ui_field_comment_body = Komentarz
 ui_field_unassigned = Nieprzypisane
 ui_assign_to_me = Przypisz do mnie
 ui_field_estimate = Szacunek
+ui_field_due_date = Termin
 ui_field_link_target = Powiąż z
 ui_field_link_kind = Typ powiązania
 

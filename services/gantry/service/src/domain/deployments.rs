@@ -441,6 +441,22 @@ pub async fn prepare(
         }
     };
 
+    // Starting applies the workloads again, so one holding data asks to be named like any change to it.
+    let careful = views
+        .iter()
+        .filter(|view| involved.contains(&view.name))
+        .flat_map(|view| view.resources.iter())
+        .filter_map(|resource| {
+            let namespace = resource.namespace.as_deref()?;
+            gantry
+                .settings
+                .careful
+                .iter()
+                .any(|(ns, name)| ns == namespace && name == &resource.name)
+                .then(|| format!("{namespace}/{}", resource.name))
+        })
+        .collect();
+
     let title = match action {
         Action::Stop => format!("Stop {}", subject.name),
         Action::Start => format!("Start {}", subject.name),
@@ -453,6 +469,8 @@ pub async fn prepare(
         effects,
         touches: touches.clone(),
         deployments: involved.clone(),
+        changes: Vec::new(),
+        careful,
     };
     plan.validate(&gantry.settings.allowed_namespaces)
         .map_err(PlanError::Refused)?;

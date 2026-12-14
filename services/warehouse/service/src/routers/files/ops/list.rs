@@ -73,16 +73,17 @@ pub async fn storages(
         return not_found("file storage is not enabled");
     }
 
-    let mut summaries: Vec<StorageSummary> = crate::routers::files::storages()
-        .iter()
-        .map(|storage| StorageSummary {
+    let mut summaries: Vec<StorageSummary> = Vec::new();
+    for storage in crate::routers::files::storages() {
+        let (quota_bytes, used_bytes) = crate::routers::files::static_usage(storage).await;
+        summaries.push(StorageSummary {
             name: storage.name.clone(),
             owner: None,
-            quota_bytes: None,
-            used_bytes: None,
+            quota_bytes,
+            used_bytes,
             sync_enabled: None,
-        })
-        .collect();
+        });
+    }
 
     if let Ok(dynamic_storages) = crate::domain::storage::list(&db).await {
         for storage in dynamic_storages {

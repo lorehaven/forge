@@ -68,6 +68,9 @@ pub struct Settings {
     /// Workloads (`namespace/name`) that no stop may take down: Gantry itself, and what it stands on.
     /// Protected from being *stopped*, never from being upgraded.
     pub protected: Vec<(String, String)>,
+    /// Workloads that hold data (`GANTRY_CAREFUL`, `namespace/name`): a plan that changes one is only run
+    /// by a confirmation that names it.
+    pub careful: Vec<(String, String)>,
     /// How long the guarded rollout of Gantry's own Deployment waits for the new pod before the runner
     /// rolls it back.
     pub self_rollout_timeout_secs: u64,
@@ -215,6 +218,11 @@ impl Settings {
                 .unwrap_or_else(|| {
                     "forge/gantry,forge/forge-db,forge/redis,forge/gatehouse".to_string()
                 })
+                .split(',')
+                .filter_map(|entry| parse_self(entry.trim()))
+                .collect(),
+            careful: get("GANTRY_CAREFUL")
+                .unwrap_or_else(|| "forge/forge-db,forge/redis".to_string())
                 .split(',')
                 .filter_map(|entry| parse_self(entry.trim()))
                 .collect(),

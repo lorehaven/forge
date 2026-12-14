@@ -57,6 +57,7 @@ ui_field_version_newest = Latest
 ui_target_plan_button = Plan
 ui_plan_steps = Steps
 ui_plan_confirm = Run
+ui_plan_careful = This changes workloads that hold data. Run it?
 ui_plan_confirmed = View the operation →
 ui_plan_not_allowed = You can view this plan but not run it.
 ui_back = Back

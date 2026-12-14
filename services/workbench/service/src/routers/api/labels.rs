@@ -2,10 +2,12 @@
 
 use crate::domain::label::{self, NewLabel};
 use crate::routers::api::authz::can_on_project;
-use crate::routers::api::{ApiError, OptionalClaims, json_error};
+use crate::routers::api::{ApiError, OptionalClaims, PageQuery, json_error};
 use quench_auth::domain::jwt::JwtConfig;
 use quench_db::prelude::Db;
-use quench_http::prelude::{Inject, Json, Path, Response, delete, get, http::StatusCode, post};
+use quench_http::prelude::{
+    Inject, Json, Path, Query, Response, delete, get, http::StatusCode, post,
+};
 use quench_serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -47,6 +49,7 @@ pub async fn create(
 
 #[get("/api/v1/projects/{id}/labels")]
 pub async fn list(
+    Query(page): Query<PageQuery>,
     Path(project_id): Path<String>,
     Inject(db): Inject<Db>,
     OptionalClaims(claims): OptionalClaims,
@@ -57,7 +60,7 @@ pub async fn list(
     }
 
     let labels = label::list_by_project(&db, &project_id).await?;
-    Ok(json_ok(&labels))
+    Ok(page.respond(labels))
 }
 
 #[delete("/api/v1/labels/{id}")]
@@ -85,11 +88,6 @@ pub async fn remove(
     }
 }
 
-fn json_ok<T: quench_serde::Serialize>(value: &T) -> Response {
-    Response::json(StatusCode::OK, value)
-        .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR))
-}
-
 fn json_created<T: quench_serde::Serialize>(value: &T) -> Response {
     Response::json(StatusCode::CREATED, value)
         .unwrap_or_else(|_| Response::new(StatusCode::INTERNAL_SERVER_ERROR))
@@ -97,6 +95,6 @@ fn json_created<T: quench_serde::Serialize>(value: &T) -> Response {
 
 pub fn register_routes() {
     let _ = create as fn(_, _, _, _, _) -> _;
-    let _ = list as fn(_, _, _, _) -> _;
+    let _ = list as fn(_, _, _, _, _) -> _;
     let _ = remove as fn(_, _, _, _) -> _;
 }

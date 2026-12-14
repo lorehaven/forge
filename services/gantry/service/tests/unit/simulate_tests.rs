@@ -51,7 +51,7 @@ fn rig() -> (Arc<FakeCluster>, Arc<MemoryRegistry>, Gantry) {
 }
 
 async fn run_to_end(gantry: &Gantry, plan_id: &str) -> State {
-    let operation = planner::confirm(gantry, plan_id, "ana").await.unwrap();
+    let operation = planner::confirm(gantry, plan_id, "ana", &[]).await.unwrap();
     tick(gantry).await.unwrap(); // starts it: the simulation finishes at once
     tick(gantry).await.unwrap(); // records the outcome
     gantry
@@ -149,7 +149,9 @@ async fn a_simulated_operation_has_a_log_in_the_runners_style() {
     let (plan, _) = deployments::plan(&gantry, "inference", &Request::Stop, "ana")
         .await
         .unwrap();
-    let operation = planner::confirm(&gantry, &plan.id, "ana").await.unwrap();
+    let operation = planner::confirm(&gantry, &plan.id, "ana", &[])
+        .await
+        .unwrap();
     tick(&gantry).await.unwrap();
     tick(&gantry).await.unwrap();
     let log = gantry
@@ -189,7 +191,7 @@ async fn a_step_that_cannot_happen_fails_the_operation_with_the_reason() {
         .unwrap();
     // The workload disappears between planning and running.
     cluster.set_workloads(vec![workload("trainer", 0)]);
-    let operation = planner::confirm(&gantry, &plan.id, "ana").await;
+    let operation = planner::confirm(&gantry, &plan.id, "ana", &[]).await;
     // (the stale check may refuse first; either way nothing was recorded as stopped)
     if let Ok(operation) = operation {
         tick(&gantry).await.unwrap();
