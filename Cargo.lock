@@ -923,7 +923,7 @@ dependencies = [
 
 [[package]]
 name = "klaxon-surface"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "klaxon-app",
  "klaxon-core",
