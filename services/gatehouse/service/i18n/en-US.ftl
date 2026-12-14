@@ -248,6 +248,8 @@ ui_account_ok_mfa_disabled = Two-factor authentication has been turned off.
 ui_account_mfa_title = Two-factor authentication
 ui_account_mfa_enabled = Two-factor authentication is enabled on your account.
 ui_account_mfa_disabled = Two-factor authentication is not enabled.
+ui_account_mfa_required = Administrators need two-factor sign-in. Set it up to use your administrator rights.
+ui_account_mfa_sign_in_again = Sign out and in again to use your administrator rights.
 ui_account_mfa_enable = Set up two-factor authentication
 ui_account_mfa_disable = Turn off two-factor authentication
 

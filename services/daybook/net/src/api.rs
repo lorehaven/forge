@@ -73,6 +73,7 @@ fn rows<T>(value: &Value, parse: fn(&Value) -> Option<T>) -> Vec<T> {
 pub fn sign_in_error(status: u16, body: &str) -> NetError {
     match status {
         400..=403 if body.contains("mfa_required") => NetError::MfaRequired,
+        400 | 401 | 403 if body.contains("invalid_code") => NetError::InvalidCode,
         400 | 401 | 403 if body.contains("account_locked") => NetError::AccountLocked,
         400 | 401 | 403 if body.contains("account_disabled") => NetError::AccountDisabled,
         400 | 401 | 403 if body.contains("email_unverified") => NetError::EmailUnverified,

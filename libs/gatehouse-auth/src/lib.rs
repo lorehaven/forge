@@ -229,22 +229,56 @@ struct Created {
 
 /// Signs in with a username and password, mints an application token and
 /// returns it. The password is used for this one call and never stored.
+///
+/// # Errors
+/// Gatehouse refuses, which includes an account that has a second factor: see [`login_with_code`].
 pub fn login(
     gatehouse_url: &str,
     username: &str,
     password: &str,
     new: &NewToken,
 ) -> Result<Credentials> {
+    login_with_code(gatehouse_url, username, password, new, || {
+        bail!("this account needs an authenticator code")
+    })
+}
+
+/// [`login`], for an account that may have a second factor: `code` is asked for only if Gatehouse says one is needed.
+///
+/// # Errors
+/// Gatehouse refuses, or `code` does.
+pub fn login_with_code(
+    gatehouse_url: &str,
+    username: &str,
+    password: &str,
+    new: &NewToken,
+    code: impl FnOnce() -> Result<String>,
+) -> Result<Credentials> {
     let base = gatehouse_url.trim_end_matches('/');
     let http = client()?;
 
-    let session = http
-        .post(format!("{base}/api/v1/auth/login"))
-        .json(&quench_serde::json!({ "username": username, "password": password }))
-        .send()
-        .with_context(|| format!("reaching Gatehouse at {base}"))?;
+    let sign_in = |body: Value| {
+        http.post(format!("{base}/api/v1/auth/login"))
+            .json(&body)
+            .send()
+            .with_context(|| format!("reaching Gatehouse at {base}"))
+    };
+    let mut session = sign_in(quench_serde::json!({ "username": username, "password": password }))?;
     if !session.status().is_success() {
-        bail!("Gatehouse refused the login ({})", session.status());
+        let status = session.status();
+        if !session.text().unwrap_or_default().contains("mfa_required") {
+            bail!("Gatehouse refused the login ({status})");
+        }
+        let code = code()?;
+        session = sign_in(quench_serde::json!({
+            "username": username,
+            "password": password,
+            "code": code.trim(),
+        }))?;
+        if !session.status().is_success() {
+            let status = session.status();
+            bail!("Gatehouse refused the login with that code ({status})");
+        }
     }
     let session: AccessToken = session
         .json()

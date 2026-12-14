@@ -26,7 +26,7 @@ Token API: password login, refresh, logout, userinfo. JSON in and out; the crede
 
 Password login
 
-Checks the credentials and returns a token pair. An account with a second factor, a disabled or locked account, and an unconfirmed address are refused with a code in the body; the second-factor step exists only on the browser path (`POST /ui/login/mfa`). A wrong password counts toward the lockout (`GATEHOUSE_LOGIN_MAX_ATTEMPTS`, `GATEHOUSE_LOCKOUT_DURATION_SECS`). A client address (`X-Real-IP`) that has failed `LOGIN_FAILURES_PER_IP` times (30) in ten minutes, across any names, is answered 429 with `Retry-After` before anything is checked, the right password included. A lockout protects one account and does not see one guess at each of many. Only failures count.
+Checks the credentials and returns a token pair. An account with a second factor sends the authenticator's current code as `code`: without it the answer is 401 `mfa_required`, with a wrong one 401 `invalid_code` (counted toward the lockout). A disabled or locked account and an unconfirmed address are refused with their own word in the body. While `GATEHOUSE_REQUIRE_ADMIN_MFA` is on, an administrator without a second factor gets a token without the `admin` role. A wrong password counts toward the lockout (`GATEHOUSE_LOGIN_MAX_ATTEMPTS`, `GATEHOUSE_LOCKOUT_DURATION_SECS`). A client address (`X-Real-IP`) that has failed `LOGIN_FAILURES_PER_IP` times (30) in ten minutes, across any names, is answered 429 with `Retry-After` before anything is checked, the right password included. A lockout protects one account and does not see one guess at each of many. Only failures count.
 
 **Authentication:** none (public).
 

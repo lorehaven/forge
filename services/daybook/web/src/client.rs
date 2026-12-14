@@ -114,10 +114,13 @@ impl<T: Transport, K: Keep> Client<T, K> {
         Ok(())
     }
 
-    async fn login(&self, username: &str, password: &str) -> Result<(), NetError> {
+    async fn login(&self, username: &str, password: &str, code: &str) -> Result<(), NetError> {
         let mut body = Map::new();
         body.insert("username", Value::String(username.into()));
         body.insert("password", Value::String(password.into()));
+        if !code.is_empty() {
+            body.insert("code", Value::String(code.into()));
+        }
         let response = self.post(LOGIN, &Value::Object(body)).await?;
         self.adopt(&response)
     }
@@ -205,9 +208,12 @@ impl<T: Transport, K: Keep> Client<T, K> {
         let missing = |what: &str| NetError::Network(format!("unreadable {what}"));
         Ok(match op {
             Op::Login {
-                username, password, ..
+                username,
+                password,
+                code,
+                ..
             } => {
-                self.login(&username, &password).await?;
+                self.login(&username, &password, &code).await?;
                 Reply::Done
             }
             Op::Logout => {

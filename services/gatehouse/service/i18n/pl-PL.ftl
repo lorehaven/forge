@@ -248,6 +248,8 @@ ui_account_ok_mfa_disabled = Uwierzytelnianie dwuskładnikowe zostało wyłączo
 ui_account_mfa_title = Uwierzytelnianie dwuskładnikowe
 ui_account_mfa_enabled = Uwierzytelnianie dwuskładnikowe jest włączone na Twoim koncie.
 ui_account_mfa_disabled = Uwierzytelnianie dwuskładnikowe nie jest włączone.
+ui_account_mfa_required = Administratorzy muszą logować się dwuskładnikowo. Włącz tę opcję, aby korzystać z uprawnień administratora.
+ui_account_mfa_sign_in_again = Wyloguj się i zaloguj ponownie, aby korzystać z uprawnień administratora.
 ui_account_mfa_enable = Skonfiguruj uwierzytelnianie dwuskładnikowe
 ui_account_mfa_disable = Wyłącz uwierzytelnianie dwuskładnikowe
 

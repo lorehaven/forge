@@ -89,6 +89,9 @@ pub struct Account {
     pub email: Option<String>,
     pub email_verified: bool,
     pub mfa_enabled: bool,
+    /// Translation key of what the person has to do about a required second factor, if anything.
+    #[serde(default)]
+    pub mfa_notice: Option<String>,
     /// Whether a confirmed address exists for notices to go to.
     pub has_notice_address: bool,
     pub timezones: Vec<String>,

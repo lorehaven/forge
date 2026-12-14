@@ -124,6 +124,7 @@ fn a_program_with_no_session_asks_nothing_until_it_signs_in() {
             server: "https://example.org".into(),
             username: "alice".into(),
             password: "pw".into(),
+            code: String::new(),
         }]
     );
     // a refusal is said on the form and the form stays

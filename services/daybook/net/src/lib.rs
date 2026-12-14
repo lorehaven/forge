@@ -14,7 +14,7 @@ use std::fmt;
 #[cfg(feature = "client")]
 mod client;
 #[cfg(feature = "client")]
-pub use client::{Session, login, set_timeouts};
+pub use client::{Session, login, login_with_code, set_timeouts};
 
 /// What went wrong, in the terms a screen shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,8 +23,10 @@ pub enum NetError {
     Network(String),
     /// The user name or password is wrong, or the refresh token is no longer good.
     Unauthorized,
-    /// The account has a second factor, which daybook cannot ask for: turn it off for this account.
+    /// The account has a second factor: sign in again with the authenticator's code.
     MfaRequired,
+    /// The authenticator's code is wrong or has run out.
+    InvalidCode,
     /// Any other answer from the server.
     Status(u16),
     /// Too many wrong passwords: gatehouse refuses this account for a while, even with the right one.
@@ -48,7 +50,8 @@ impl fmt::Display for NetError {
         match self {
             Self::Network(why) => write!(f, "cannot reach the server: {why}"),
             Self::Unauthorized => f.write_str("the user name or password is wrong, or the session ended"),
-            Self::MfaRequired => f.write_str("this account needs a second factor: turn MFA off for it to use daybook"),
+            Self::MfaRequired => f.write_str("enter the code from your authenticator app"),
+            Self::InvalidCode => f.write_str("that authenticator code is wrong or has run out"),
             Self::Status(code) => write!(f, "the server answered {code}"),
             Self::AccountLocked => f.write_str(
                 "this account is locked after too many wrong passwords: try again in about 15 minutes, or have it unlocked in gatehouse",

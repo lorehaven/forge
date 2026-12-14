@@ -150,11 +150,15 @@ pub async fn login_submit(
         return Response::new(StatusCode::FOUND).header("Location", ui_path("/login?err=1"));
     };
 
-    let target = form
-        .redirect
-        .as_deref()
-        .and_then(validated_redirect)
-        .unwrap_or_else(|| ui_path("/home"));
+    // An administrator still without the second factor they need goes to where it is set up.
+    let target = if crate::mfa::admin_withheld(&user) {
+        ui_path("/account")
+    } else {
+        form.redirect
+            .as_deref()
+            .and_then(validated_redirect)
+            .unwrap_or_else(|| ui_path("/home"))
+    };
 
     let response = Response::new(StatusCode::FOUND)
         .header("Location", target)

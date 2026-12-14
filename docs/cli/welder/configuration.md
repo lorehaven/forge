@@ -37,7 +37,7 @@ A file that cannot be read or parsed gives a stderr warning and the defaults (se
 | Variable | Used by | Meaning |
 |---|---|---|
 | `WELDER_DEBUG` | all | `1` or `true` (any case) turns on verbose logging, like `backend.debug`. |
-| `WELDER_SWITCHBOARD_USERNAME`, `WELDER_SWITCHBOARD_PASSWORD` | switchboard | Gatehouse credentials welder logs in with. Errors: `WELDER_SWITCHBOARD_USERNAME must be set to use the switchboard backend` (and the password one). |
+| `WELDER_SWITCHBOARD_USERNAME`, `WELDER_SWITCHBOARD_PASSWORD` | switchboard | Gatehouse credentials welder logs in with. Errors: `WELDER_SWITCHBOARD_USERNAME must be set to use the switchboard backend` (and the password one). An account with MFA also needs `WELDER_SWITCHBOARD_CODE`, or a terminal to type the code at. |
 | `GATEHOUSE_URL` | switchboard | Gatehouse base URL; login is `POST {GATEHOUSE_URL}/api/v1/auth/login`. Error: `GATEHOUSE_URL must be set to use the switchboard backend - ...`. Failed login: `gatehouse rejected WELDER_SWITCHBOARD_USERNAME/PASSWORD`. |
 
 A `.env` file in the current directory is loaded after backend initialisation and before agents are built, so it can hold the switchboard variables (but not `WELDER_DEBUG`'s effect on config loading, which happens earlier; `WELDER_DEBUG` is read on use, so it works from `.env` for routing logs).

@@ -119,8 +119,14 @@ impl Source {
     pub fn connect(config: &Config) -> Result<Self> {
         let session = match &config.auth {
             Auth::Password { username, password } => {
-                gatehouse_client::login(&config.server, username, password)
-                    .map_err(|e| quench_core::err!("{e}"))?
+                gatehouse_client::login(&config.server, username, password).map_err(
+                    |e| match e {
+                        gatehouse_client::Error::MfaRequired => quench_core::err!(
+                            "this account needs an authenticator code: run `gauge login` once"
+                        ),
+                        other => quench_core::err!("{other}"),
+                    },
+                )?
             }
             Auth::Token(token) => {
                 let mut session = Session::resume(&config.server, token);

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use forklift_app::live::{Msg, Request, Setup, forklift};
 use forklift_core::{DEFAULT_SERVER, Found, Manifest, Remote, Settings, storage_name};
-use forklift_net::{Change, NetError, RunLock, Storage, Store, login};
+use forklift_net::{Change, NetError, RunLock, Storage, Store, login_with_code};
 use forklift_surface::worker::{
     Answer as WorkerAnswer, Shared, Worker, session_for, stored_session,
 };
@@ -503,11 +503,12 @@ fn main() -> std::io::Result<()> {
                 server,
                 username,
                 password,
+                code,
             } => {
                 let (session, store, answers) =
                     (Arc::clone(&session), store.clone(), answers.clone());
                 std::thread::spawn(move || {
-                    let result = login(&server, &username, &password)
+                    let result = login_with_code(&server, &username, &password, &code)
                         .map(|s| {
                             store.set_token(s.refresh_token());
                             let mut settings = store.settings();

@@ -40,9 +40,9 @@ paths:
       tags:
       - auth
       summary: Password login
-      description: Checks the credentials and returns a token pair. An account with a second factor, a
-        disabled or locked account, and an unconfirmed address are refused with a code in the body; the
-        second-factor step exists only on the browser path (`POST /ui/login/mfa`). A wrong password counts
+      description: Checks the credentials and returns a token pair. An account with a second factor sends
+        `code`, else the answer is `mfa_required` (a wrong one is `invalid_code`). A disabled or locked account
+        and an unconfirmed address are refused with their own word. A wrong password or code counts
         toward the lockout (`GATEHOUSE_LOGIN_MAX_ATTEMPTS`, `GATEHOUSE_LOCKOUT_DURATION_SECS`). A client address
         (`X-Real-IP`) that has failed `LOGIN_FAILURES_PER_IP` times (30) in ten minutes, across any names, is
         answered 429 with `Retry-After` before anything is checked, the right password included. A lockout
@@ -2855,6 +2855,12 @@ components:
           type: string
         password:
           type: string
+        client:
+          type: string
+          description: An installed app's name, for its one long-lived session.
+        code:
+          type: string
+          description: The authenticator's current code, for an account with a second factor.
       required:
       - username
       - password

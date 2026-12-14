@@ -39,6 +39,7 @@ pub(crate) fn sign_in(env: &Env, state: &State, mobile: &Mobile) -> View {
                 server: c.server,
                 username: c.username,
                 password: c.password,
+                code: c.code,
             });
         }),
     )

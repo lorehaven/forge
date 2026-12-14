@@ -13,7 +13,7 @@ use forklift_desktop::{
 };
 use forklift_host::Controller;
 use forklift_host::worker::{Shared, Worker, session_for, stored_session};
-use forklift_net::{RunLock, Store, login};
+use forklift_net::{RunLock, Store, login_with_code};
 use quench_style::theme::Theme;
 use quench_ui::mount;
 use quench_ui_native::NativeRenderer;
@@ -193,11 +193,12 @@ fn main() -> std::io::Result<()> {
                     server,
                     username,
                     password,
+                    code,
                 } => {
                     let (session, store, post) =
                         (Arc::clone(&session), store.clone(), Arc::clone(&post));
                     std::thread::spawn(move || {
-                        let result = login(&server, &username, &password)
+                        let result = login_with_code(&server, &username, &password, &code)
                             .map(|s| {
                                 store.set_token(s.refresh_token());
                                 let mut settings = store.settings();

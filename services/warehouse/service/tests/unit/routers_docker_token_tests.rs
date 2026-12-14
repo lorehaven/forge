@@ -1,12 +1,15 @@
 use crate::support;
 
 use quench_auth::domain::auth::{Permissions, Role, User, UserDb};
+use quench_auth::domain::jwt::{Claims, JwtConfig};
 use quench_core::base64::STANDARD;
 use quench_db::prelude::{Crud, Db};
 use quench_http::http::{Method, StatusCode};
+use quench_test::mock::matchers::{method, path};
+use quench_test::mock::{Mock, MockServer, ResponseTemplate};
 use warehouse_service::docker_token::DockerTokenConfig;
 use warehouse_service::routers::docker::token::{
-    granted_scope, register_routes, validate_basic_encoded,
+    granted_scope, register_routes, validate_app_token, validate_basic_encoded,
 };
 
 async fn user_db_with(username: &str, password: &str) -> std::sync::Arc<UserDb> {
@@ -53,6 +56,7 @@ async fn app(
     register_routes();
     let container = support::container_builder()
         .provide(config)
+        .provide(quench_auth::domain::jwt::JwtConfig::for_tests())
         .provide_arc(user_db)
         .build()
         .await
@@ -239,5 +243,88 @@ async fn every_scope_parameter_counts_as_a_cross_repository_mount_sends_two() {
     assert_eq!(
         config.decode(&body.token).unwrap().scope,
         "repository:a:pull,push repository:b:pull"
+    );
+}
+
+/// Docker cannot ask for a code, so a password is not enough for an account that has MFA.
+#[quench_test::test]
+async fn the_password_of_an_account_with_mfa_is_refused() {
+    let db = Db::connect("").await.expect("in-memory database");
+    let mut user = User::new(
+        "alice".to_string(),
+        "correct-horse".to_string(),
+        vec![Role::Admin],
+        Permissions::new(),
+        None,
+    )
+    .expect("build user");
+    user.mfa_enabled = true;
+    db.repository::<User>()
+        .create(&user)
+        .await
+        .expect("seed user");
+    let users = UserDb::init(db).await;
+    let header = basic_header("alice", "correct-horse");
+    let encoded = header.strip_prefix("Basic ").expect("basic");
+    assert!(validate_basic_encoded(encoded, &users).await.is_none());
+}
+
+/// A Gatehouse that exchanges one application token for an access token with `scope`, for alice.
+async fn gatehouse(jwt: &JwtConfig, scope: &str) -> MockServer {
+    let claims = Claims::for_audiences(
+        "alice".to_string(),
+        vec![jwt.service_name.clone()],
+        scope.to_string(),
+        None,
+        600,
+    );
+    let access = jwt.encode_claims(&claims).await.expect("sign");
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            quench_serde::json!({ "access_token": access }).to_string(),
+            "application/json",
+        ))
+        .mount(&server)
+        .await;
+    server
+}
+
+/// The token's own scope counts, not everything its owner holds.
+#[quench_test::test]
+async fn an_application_token_grants_what_its_exchange_says() {
+    let jwt = JwtConfig::for_tests_with_signing();
+    let users = user_db_with("alice", "correct-horse").await;
+    let server = gatehouse(&jwt, "warehouse:read").await;
+
+    let user = validate_app_token(&server.uri(), "alice", "lht_abc", &jwt, &users)
+        .await
+        .expect("accepted");
+    assert!(user.can("warehouse", "read"));
+    assert!(!user.can("warehouse", "write"));
+
+    // Someone else's name with alice's token.
+    assert!(
+        validate_app_token(&server.uri(), "bob", "lht_abc", &jwt, &users)
+            .await
+            .is_none()
+    );
+}
+
+#[quench_test::test]
+async fn an_application_token_gatehouse_refuses_is_no_login() {
+    let jwt = JwtConfig::for_tests_with_signing();
+    let users = user_db_with("alice", "correct-horse").await;
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/token"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    assert!(
+        validate_app_token(&server.uri(), "alice", "lht_revoked", &jwt, &users)
+            .await
+            .is_none()
     );
 }

@@ -390,7 +390,8 @@ pub fn work_with(
                 server: url,
                 username,
                 password,
-            } => match hoist_net::login(&url, &username, &password) {
+                code,
+            } => match hoist_net::login_with_code(&url, &username, &password, &code) {
                 Ok(s) => {
                     store.write(&url, s.refresh_token());
                     session = Some(kept(s, store, &url));

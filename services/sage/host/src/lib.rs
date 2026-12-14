@@ -187,9 +187,10 @@ impl Host {
                 server,
                 username,
                 password,
+                code,
             } => {
                 let host = Arc::clone(self);
-                std::thread::spawn(move || host.sign_in(&server, &username, &password));
+                std::thread::spawn(move || host.sign_in(&server, &username, &password, &code));
             }
             other => {
                 let host = Arc::clone(self);
@@ -198,8 +199,8 @@ impl Host {
         }
     }
 
-    fn sign_in(&self, server: &str, username: &str, password: &str) {
-        match gatehouse_client::login_as(server, username, password, CLIENT) {
+    fn sign_in(&self, server: &str, username: &str, password: &str, code: &str) {
+        match gatehouse_client::login_with_code(server, username, password, Some(CLIENT), code) {
             Ok(session) => {
                 self.store.set_token(session.refresh_token());
                 let mut settings = self.store.settings();

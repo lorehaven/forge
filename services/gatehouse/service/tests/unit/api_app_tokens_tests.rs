@@ -154,6 +154,22 @@ async fn grant_rejects_revoked_and_expired_tokens() {
 }
 
 #[quench_test::test]
+async fn grant_rejects_the_token_of_a_disabled_account() {
+    let db = Db::connect("").await.expect("in-memory db");
+    let mut user = seed_user(&db, "alice", &[("warehouse", "read")]).await;
+    let (_, secret) = store(&db, "alice", &[]).await;
+    user.disabled_at = Some(quench_core::time::Time::now());
+    db.repository::<User>()
+        .update(&user)
+        .await
+        .expect("disable");
+    let users = UserDb::init(db.clone()).await;
+    let config = JwtConfig::for_tests_with_signing();
+    let resp = app_token_grant(&request(Some(&secret)), &config, &db, &users).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[quench_test::test]
 async fn grant_rejects_a_token_whose_owner_is_gone() {
     let config = JwtConfig::for_tests_with_signing();
     let db = Db::connect("").await.unwrap();

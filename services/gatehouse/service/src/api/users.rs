@@ -471,7 +471,10 @@ async fn me(
                 claims.has_wildcard(),
             )
         },
-        |user| (user.get_roles(), user.has_wildcard()),
+        |user| {
+            let user = crate::mfa::effective(user);
+            (user.get_roles(), user.has_wildcard())
+        },
     );
 
     let granted = user

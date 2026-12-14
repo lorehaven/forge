@@ -22,8 +22,10 @@ pub enum NetError {
     Network(String),
     /// The user name or password is wrong, or the refresh token is no longer good.
     Unauthorized,
-    /// The account has a second factor, which forklift cannot ask for: turn it off for this account.
+    /// The account has a second factor: sign in again with the authenticator's code.
     MfaRequired,
+    /// The authenticator's code is wrong or has run out.
+    InvalidCode,
     /// Any other answer from the server.
     Status(u16),
     /// Too many wrong passwords: gatehouse refuses this account for a while, even with the right one.
@@ -49,9 +51,8 @@ impl fmt::Display for NetError {
             Self::Unauthorized => {
                 f.write_str("the user name or password is wrong, or the session ended")
             }
-            Self::MfaRequired => {
-                f.write_str("this account needs a second factor: turn MFA off for it to use forklift")
-            }
+            Self::MfaRequired => f.write_str("enter the code from your authenticator app"),
+            Self::InvalidCode => f.write_str("that authenticator code is wrong or has run out"),
             Self::Status(code) => write!(f, "the server answered {code}"),
             Self::AccountLocked => f.write_str(
                 "this account is locked after too many wrong passwords: try again in about 15 minutes, or have it unlocked in gatehouse",
@@ -83,6 +84,7 @@ impl From<gatehouse_client::Error> for NetError {
             E::Network(why) => Self::Network(why),
             E::Unauthorized => Self::Unauthorized,
             E::MfaRequired => Self::MfaRequired,
+            E::InvalidCode => Self::InvalidCode,
             E::Status(code) => Self::Status(code),
             E::AccountLocked => Self::AccountLocked,
             E::AccountDisabled => Self::AccountDisabled,
@@ -112,6 +114,26 @@ pub fn login(base: &str, username: &str, password: &str) -> Result<Session, NetE
     gatehouse_client::trace_var("FORKLIFT_TRACE");
     Ok(Session(gatehouse_client::login_as(
         base, username, password, CLIENT,
+    )?))
+}
+
+/// [`login`] for an account that may have a second factor: `code` is what the authenticator shows, empty for none.
+///
+/// # Errors
+/// [`NetError`].
+pub fn login_with_code(
+    base: &str,
+    username: &str,
+    password: &str,
+    code: &str,
+) -> Result<Session, NetError> {
+    gatehouse_client::trace_var("FORKLIFT_TRACE");
+    Ok(Session(gatehouse_client::login_with_code(
+        base,
+        username,
+        password,
+        Some(CLIENT),
+        code,
     )?))
 }
 

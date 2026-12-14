@@ -45,6 +45,7 @@ All settings are environment variables read at start (unless noted), plus two TO
 | `AUTH_COOKIE_DOMAIN` | unset (host-only) | parent domain for single sign-on across subdomains |
 | `AUTH_REDIRECT_HOSTS` | empty | comma-separated origins allowed as `?redirect=` targets besides same-origin paths |
 | `GATEHOUSE_LOGIN_MAX_ATTEMPTS` | `5` | wrong passwords (or codes) before a lock |
+| `GATEHOUSE_REQUIRE_ADMIN_MFA` | `false` | Administrators without MFA get no admin role until they enrol. |
 | `GATEHOUSE_LOCKOUT_DURATION_SECS` | `900` | how long the lock lasts |
 | `GATEHOUSE_TEST_MODE` | unset | `true` enables `POST /api/v1/test/token`; never set by the binary |
 

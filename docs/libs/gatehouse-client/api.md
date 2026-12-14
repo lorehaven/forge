@@ -19,7 +19,8 @@ Implements `Display` and `std::error::Error`.
 |---|---|---|
 | `Network(String)` | cannot reach the services or the answer is unreadable | `cannot reach the server: {why}` |
 | `Unauthorized` | wrong user name or password, or the refresh token is no longer good | `the user name or password is wrong, or the session ended` |
-| `MfaRequired` | the account has a second factor, which the client cannot ask for | `this account needs a second factor: turn MFA off for it to use forklift` |
+| `MfaRequired` | the account has a second factor and no code was sent (`login_with_code`) | `enter the code from your authenticator app` |
+| `InvalidCode` | the code is wrong or has run out | `that authenticator code is wrong or has run out` |
 | `Status(u16)` | any other status | `the server answered {code}` |
 | `AccountLocked` | too many wrong passwords | `this account is locked after too many wrong passwords: try again in about 15 minutes, or have it unlocked in gatehouse` |
 | `AccountDisabled` | disabled by an administrator | `this account is disabled` |

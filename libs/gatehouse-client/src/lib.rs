@@ -23,8 +23,10 @@ pub enum Error {
     Network(String),
     /// The user name or password is wrong, or the refresh token is no longer good.
     Unauthorized,
-    /// The account has a second factor, which forklift cannot ask for: turn it off for this account.
+    /// The account has a second factor: sign in again with the authenticator's code ([`login_with_code`]).
     MfaRequired,
+    /// The authenticator's code is wrong or has run out.
+    InvalidCode,
     /// Any other answer from the server.
     Status(u16),
     /// Too many wrong passwords: gatehouse refuses this account for a while, even with the right one.
@@ -42,9 +44,8 @@ impl fmt::Display for Error {
             Self::Unauthorized => {
                 f.write_str("the user name or password is wrong, or the session ended")
             }
-            Self::MfaRequired => {
-                f.write_str("this account needs a second factor: turn MFA off for it to use forklift")
-            }
+            Self::MfaRequired => f.write_str("enter the code from your authenticator app"),
+            Self::InvalidCode => f.write_str("that authenticator code is wrong or has run out"),
             Self::Status(code) => write!(f, "the server answered {code}"),
             Self::AccountLocked => f.write_str(
                 "this account is locked after too many wrong passwords: try again in about 15 minutes, or have it unlocked in gatehouse",
@@ -193,6 +194,7 @@ fn tokens(base: &str, status: u16, text: &str) -> Result<Session, Error> {
         }
         400..=403 if text.contains("mfa_required") => Err(Error::MfaRequired),
         // Gatehouse says why in the body (`{"error": "account_locked"}`): a locked account is not a wrong password.
+        400 | 401 | 403 if text.contains("invalid_code") => Err(Error::InvalidCode),
         400 | 401 | 403 if text.contains("account_locked") => Err(Error::AccountLocked),
         400 | 401 | 403 if text.contains("account_disabled") => Err(Error::AccountDisabled),
         400 | 401 | 403 if text.contains("email_unverified") => Err(Error::EmailUnverified),
@@ -206,7 +208,7 @@ fn tokens(base: &str, status: u16, text: &str) -> Result<Session, Error> {
 /// # Errors
 /// [`Error`].
 pub fn login(base: &str, username: &str, password: &str) -> Result<Session, Error> {
-    sign_in(base, username, password, None)
+    sign_in(base, username, password, None, "")
 }
 
 /// Signs in as an installed app (`client`, e.g. `daybook-android`).
@@ -222,7 +224,23 @@ pub fn login_as(
     password: &str,
     client: &str,
 ) -> Result<Session, Error> {
-    sign_in(base, username, password, Some(client))
+    sign_in(base, username, password, Some(client), "")
+}
+
+/// Signs in to an account that may have a second factor: `code` is what the authenticator shows, empty for none.
+///
+/// `app` as in [`login_as`]; `None` as in [`login`].
+///
+/// # Errors
+/// [`Error`]: [`Error::MfaRequired`] when the account needs a code and none was given.
+pub fn login_with_code(
+    base: &str,
+    username: &str,
+    password: &str,
+    app: Option<&str>,
+    code: &str,
+) -> Result<Session, Error> {
+    sign_in(base, username, password, app, code)
 }
 
 fn sign_in(
@@ -230,12 +248,19 @@ fn sign_in(
     username: &str,
     password: &str,
     app: Option<&str>,
+    code: &str,
 ) -> Result<Session, Error> {
     let base = base_of(base);
-    let body = app.map_or_else(
+    let mut body = app.map_or_else(
         || json!({ "username": username, "password": password }),
         |app| json!({ "username": username, "password": password, "client": app }),
     );
+    let code = code.trim();
+    if !code.is_empty()
+        && let Value::Object(fields) = &mut body
+    {
+        fields.insert("code".to_string(), Value::from(code));
+    }
     let (status, text) = post_json(
         client(),
         &format!("{base}/gatehouse/api/v1/auth/login"),

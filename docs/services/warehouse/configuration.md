@@ -24,6 +24,7 @@ Environment variables read by `warehouse-service` and the framework crates it us
 | Variable | Default | Meaning |
 |---|---|---|
 | `GATEHOUSE_URL` | **required** | Gatehouse including its base path; JWKS, login redirect, token exchange, readiness probe |
+| `GATEHOUSE_REQUIRE_ADMIN_MFA` | `false` | as in Gatehouse: at `docker login` by password, an administrator without MFA has no `admin` role |
 | `GATEHOUSE_CLIENT_ID` | | OAuth client id (`warehouse`) |
 | `GATEHOUSE_CLIENT_SECRET` | | its secret; without id and secret the login redirect is `503` |
 | `GATEHOUSE_TLS_VERIFY` | `true` | `false` accepts invalid certificates for JWKS and token calls (development) |

@@ -220,18 +220,53 @@ impl Client {
 /// One password exchange against gatehouse's resource-owner login. Not
 /// cached to disk - a CLI invocation is short-lived enough that logging in
 /// once per run is the simplest thing that works.
+/// The authenticator's code, for an account that asks for one: `CONVEYOR_CODE`, else typed at the terminal.
+fn mfa_code() -> Result<String> {
+    if let Ok(code) = std::env::var("CONVEYOR_CODE")
+        && !code.trim().is_empty()
+    {
+        return Ok(code.trim().to_string());
+    }
+    if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        bail!("this account needs an authenticator code: set CONVEYOR_CODE");
+    }
+    quench_cli::term::prompt_password("Authenticator code: ").context("reading the code")
+}
+
 async fn login(
     http: &quench_client::transport::Client,
     gatehouse_url: &str,
     username: &str,
     password: &str,
 ) -> Result<String> {
-    let response = http
-        .post(format!("{gatehouse_url}/api/v1/auth/login"))
-        .json(&quench_serde::json!({ "username": username, "password": password }))
-        .send()
-        .await
-        .context("failed to reach gatehouse to log in")?;
+    let sign_in = |body: Value| async move {
+        http.post(format!("{gatehouse_url}/api/v1/auth/login"))
+            .json(&body)
+            .send()
+            .await
+            .context("failed to reach gatehouse to log in")
+    };
+    let mut response =
+        sign_in(quench_serde::json!({ "username": username, "password": password })).await?;
+
+    if response.status().as_u16() == 401 {
+        if response
+            .text()
+            .await
+            .unwrap_or_default()
+            .contains("mfa_required")
+        {
+            let code = mfa_code()?;
+            response = sign_in(
+                quench_serde::json!({ "username": username, "password": password, "code": code }),
+            )
+            .await?;
+        } else {
+            bail!(
+                "gatehouse rejected {username}'s credentials (set CONVEYOR_USERNAME and CONVEYOR_PASSWORD)"
+            );
+        }
+    }
 
     if !response.status().is_success() {
         bail!(

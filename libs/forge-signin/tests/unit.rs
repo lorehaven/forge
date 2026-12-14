@@ -65,10 +65,10 @@ fn the_title_names_the_app_and_the_server_is_offered() {
     let p = page(true);
     let text = p.r.text();
     assert!(text.contains("Sign in to Daybook"), "{text}");
-    for want in ["Server URL", "Username", "Password"] {
+    for want in ["Server URL", "Username", "Password", "Authenticator code"] {
         assert!(text.contains(want), "{want} in {text}");
     }
-    assert_eq!(inputs(&p.r).len(), 3);
+    assert_eq!(inputs(&p.r).len(), 4);
     assert_eq!(
         p.r.attr(inputs(&p.r)[0], "value").as_deref(),
         Some("https://ennor.example")
@@ -79,7 +79,7 @@ fn the_title_names_the_app_and_the_server_is_offered() {
 fn a_page_on_its_own_server_does_not_ask_for_it() {
     let p = page(false);
     assert!(!p.r.text().contains("Server URL"));
-    assert_eq!(inputs(&p.r).len(), 2);
+    assert_eq!(inputs(&p.r).len(), 3);
     let both = inputs(&p.r);
     p.r.fire(both[0], &Event::Input("ann".into()));
     p.r.fire(both[1], &Event::Input("hunter2".into()));
@@ -89,7 +89,8 @@ fn a_page_on_its_own_server_does_not_ask_for_it() {
         [Credentials {
             server: String::new(),
             username: "ann".into(),
-            password: "hunter2".into()
+            password: "hunter2".into(),
+            code: String::new(),
         }]
     );
 }
@@ -119,6 +120,7 @@ fn what_is_typed_is_cleaned_and_the_form_is_busy_until_the_app_says_otherwise() 
     p.r.fire(all[0], &Event::Input("  https://ennor.example/ ".into()));
     p.r.fire(all[1], &Event::Input(" ann ".into()));
     p.r.fire(all[2], &Event::Input(" hunter 2 ".into()));
+    p.r.fire(all[3], &Event::Input(" 123456 ".into()));
     submit(&p.r);
     assert_eq!(
         *p.seen.borrow(),
@@ -126,7 +128,8 @@ fn what_is_typed_is_cleaned_and_the_form_is_busy_until_the_app_says_otherwise() 
             server: "https://ennor.example".into(),
             username: "ann".into(),
             // The password is exactly what was typed.
-            password: " hunter 2 ".into()
+            password: " hunter 2 ".into(),
+            code: "123456".into(),
         }]
     );
     assert!(p.busy.get_untracked());

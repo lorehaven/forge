@@ -34,7 +34,9 @@ pub fn login(
         expires_in_days: days,
     };
 
-    let credentials = gatehouse_auth::login(&url, &username, &password, &new)?;
+    let credentials = gatehouse_auth::login_with_code(&url, &username, &password, &new, || {
+        gatehouse_auth::prompt_password("Authenticator code: ")
+    })?;
     let path = gatehouse_auth::save(TOOL, &dir, &credentials)?;
     println!("Stored an application token in {}", path.display());
     println!("It is git-ignored; revoke it from Gatehouse if the machine is lost.");

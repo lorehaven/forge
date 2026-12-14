@@ -217,16 +217,18 @@ pub fn build(
     let back: BackSlot = Rc::default();
     let sign_in = {
         let (auth, pool, tx, busy) = (Arc::clone(&auth), pool, answers, busy.clone());
-        Rc::new(move |server: String, user: String, password: String| {
-            busy.set(true);
-            let (auth, tx) = (Arc::clone(&auth), tx.clone());
-            pool.run(move || {
-                let result = auth
-                    .login(&server, &user, &password)
-                    .map_err(|e| e.message());
-                let _ = tx.send(Answer::SignedIn(result));
-            });
-        })
+        Rc::new(
+            move |server: String, user: String, password: String, code: String| {
+                busy.set(true);
+                let (auth, tx) = (Arc::clone(&auth), tx.clone());
+                pool.run(move || {
+                    let result = auth
+                        .login_with_code(&server, &user, &password, &code)
+                        .map_err(|e| e.message());
+                    let _ = tx.send(Answer::SignedIn(result));
+                });
+            },
+        )
     };
 
     // Signing out forgets the session and shows the sign-in again.
@@ -258,7 +260,7 @@ pub fn build(
                     &server,
                     error.clone(),
                     &busy,
-                    Rc::new(move |s, u, p| go(s, u, p)),
+                    Rc::new(move |s, u, p, c| go(s, u, p, c)),
                 );
             }
             let h: Rc<dyn History> = history.clone();

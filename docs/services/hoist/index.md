@@ -31,7 +31,7 @@ Package id (Android application id, Linux id, registry program): `dev.lorehaven.
 ## Authentication
 
 * `hoist-service`: every route under `{BASE_PATH}/v1` requires a valid realm token (`quench-auth` `Auth` middleware, scoped by path prefix). Any identity passes; there is no permission check and nothing is per user. Health probes are outside `/v1` and are open.
-* The apps sign in with user name and password against Gatehouse once and keep only the refresh token. Accounts with MFA cannot sign in (the app cannot ask for a second factor).
+* The apps sign in with user name and password against Gatehouse once and keep only the refresh token. An account with MFA also types its authenticator code.
 
 ## Pages
 

@@ -429,6 +429,7 @@ fn account() -> Account {
         email: Some("ola@example.test".into()),
         email_verified: true,
         mfa_enabled: false,
+        mfa_notice: None,
         has_notice_address: true,
         timezones: vec!["Europe/Warsaw".into(), "UTC".into()],
         locales: vec!["en-US".into(), "pl-PL".into()],

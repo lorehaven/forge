@@ -337,7 +337,8 @@ fn without_a_session_the_app_asks_for_one_and_hands_the_password_over_once() {
         [Request::Login {
             server: "https://warehouse.example.org".into(),
             username: "ann".into(),
-            password: "hunter2".into()
+            password: "hunter2".into(),
+            code: String::new(),
         }]
     );
     // A refusal is shown; success asks for the catalog and shows it.

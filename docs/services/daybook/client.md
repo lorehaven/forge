@@ -65,7 +65,7 @@ The app sends `Request`; the host answers with `Msg`.
 | `NotificationsBlocked(bool)` | reminders cannot be shown until allowed |
 | `Show{list, add, task}` | something outside asked for a view (widget +, tapped reminder) |
 
-A failed call with `NetError::Unauthorized` signs out; any other failure becomes `Notice("<what>: <error>")`. `NetError` texts are in `daybook-net/src/lib.rs`; HTTP status mapping (`check_status`): 400 Invalid, 401 Unauthorized, 403 Forbidden, 404 NotFound, 409 NameTaken, other Status(n). Gatehouse refusals (`sign_in_error`) map `mfa_required`, `account_locked`, `account_disabled`, `email_unverified` in the body, else Unauthorized. A second factor is not supported.
+A failed call with `NetError::Unauthorized` signs out; any other failure becomes `Notice("<what>: <error>")`. `NetError` texts are in `daybook-net/src/lib.rs`; HTTP status mapping (`check_status`): 400 Invalid, 401 Unauthorized, 403 Forbidden, 404 NotFound, 409 NameTaken, other Status(n). Gatehouse refusals (`sign_in_error`) map `mfa_required`, `invalid_code`, `account_locked`, `account_disabled`, `email_unverified` in the body, else Unauthorized. An account with MFA types its authenticator code on the sign-in form.
 
 `Op` (host to platform): `Login`, `Load`, `CreateTask(Value)`, `UpdateTask(id, Value)`, `DeleteTask`, `CreateProject{name, sort_order}`, `RenameProject{id, name, sort_order}`, `DeleteProject`, `CreateLabel`, `UpdateLabel`, `DeleteLabel`, `Logout`. `Reply`: `Done`, `Loaded(Data)`, `Task`, `Project`, `Label`.
 

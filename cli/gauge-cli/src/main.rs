@@ -124,8 +124,15 @@ fn login(cli: &Cli, mut file: FileConfig, file_path: Option<std::path::PathBuf>)
         .context("no account: pass --username or set GAUGE_USERNAME")?;
     let password = pick(&cli.password, "GAUGE_PASSWORD")
         .context("no password: pass --password or set GAUGE_PASSWORD")?;
-    let session = gatehouse_client::login(&server, &username, &password)
-        .map_err(|e| quench_core::err!("{e}"))?;
+    let session = match gatehouse_client::login(&server, &username, &password) {
+        Err(gatehouse_client::Error::MfaRequired) => {
+            let code = quench_cli::term::prompt_password("Authenticator code: ")
+                .context("reading the code")?;
+            gatehouse_client::login_with_code(&server, &username, &password, None, &code)
+        }
+        other => other,
+    }
+    .map_err(|e| quench_core::err!("{e}"))?;
     file.url = Some(server);
     if let Some(p) = cli.path.clone().or_else(|| env("GAUGE_PATH")) {
         file.path = Some(p);

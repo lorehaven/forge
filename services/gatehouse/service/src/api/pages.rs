@@ -133,10 +133,25 @@ async fn dashboard(subject: PageClaims, Inject(catalog): Inject<PermissionCatalo
     })
 }
 
+/// An administrator without the required second factor is told to set one up; one who just did, to sign in again.
+fn mfa_notice(user: &User, claims: &Claims) -> Option<String> {
+    let admin = Role::Admin.as_str();
+    if crate::mfa::admin_withheld(user) {
+        Some("ui_account_mfa_required".to_string())
+    } else if crate::mfa::admin_mfa_required()
+        && user.get_roles().contains(&Role::Admin)
+        && !claims.has_role(admin)
+    {
+        Some("ui_account_mfa_sign_in_again".to_string())
+    } else {
+        None
+    }
+}
+
 /// The signed-in person's own profile, address, notification choices and MFA state.
 #[get("/api/v1/ui/account")]
 async fn account(subject: PageClaims, Inject(db): Inject<Db>) -> Response {
-    let username = subject.0.sub;
+    let username = subject.0.sub.clone();
     let user = match realm::get(&db, &username).await {
         Ok(user) => user,
         Err(err) => return refusal(&err),
@@ -177,6 +192,7 @@ async fn account(subject: PageClaims, Inject(db): Inject<Db>) -> Response {
         preferred_locale: user.preferred_locale.clone(),
         email: user.email.clone(),
         mfa_enabled: user.mfa_enabled,
+        mfa_notice: mfa_notice(&user, &subject.0),
         timezones: quench_tz::Zone::names().map(str::to_string).collect(),
         locales: SUPPORTED_LOCALES.iter().map(|l| (*l).to_string()).collect(),
         subscriptions,

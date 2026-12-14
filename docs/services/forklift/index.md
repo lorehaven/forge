@@ -25,7 +25,7 @@ Identity (Android application id, Linux id and `wm_class`, registry program): `d
 
 ## Dependencies and authentication
 
-* Gatehouse: sign-in with user name and password once (`gatehouse_client::login`); afterwards only the refresh token is stored. Accounts with MFA cannot sign in.
+* Gatehouse: sign-in with user name and password once (`gatehouse_client::login`); afterwards only the refresh token is stored. An account with MFA also types its authenticator code.
 * Warehouse file API under `/warehouse/api/v1/files` ([upload protocol](protocol.md)): needs `read` and `write` on the chosen storage (the owner of a dynamic storage has both; others need a grant `warehouse:storage:<name>:<action>`).
 * Default server offered at sign-in: `https://ennor.ddns.net` (`forklift_core::DEFAULT_SERVER`). Gatehouse is at `/gatehouse`, Warehouse at `/warehouse` under it.
 

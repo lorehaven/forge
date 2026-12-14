@@ -93,7 +93,7 @@ use quench_ui::test_renderer::NodeId;
 #[quench_test::test]
 fn the_sign_in_hands_over_what_was_typed_and_not_twice_while_it_works() {
     let (view, _scope) = create_root(|| {
-        let tried: Rc<RefCell<Vec<(String, String, String)>>> = Rc::default();
+        let tried: Rc<RefCell<Vec<[String; 4]>>> = Rc::default();
         let log = Rc::clone(&tried);
         let error = create_signal("wrong".to_string());
         let busy = create_signal(false);
@@ -102,8 +102,8 @@ fn the_sign_in_hands_over_what_was_typed_and_not_twice_while_it_works() {
             "https://h",
             error,
             &busy_for_form,
-            Rc::new(move |s, u, p| {
-                log.borrow_mut().push((s, u, p));
+            Rc::new(move |s, u, p, c| {
+                log.borrow_mut().push([s, u, p, c]);
                 busy.set(true);
             }),
         );
@@ -119,11 +119,7 @@ fn the_sign_in_hands_over_what_was_typed_and_not_twice_while_it_works() {
     r.fire(find(&r, "login-form"), &Event::Submit);
     assert_eq!(
         *tried.borrow(),
-        [(
-            "https://h".to_string(),
-            "ann".to_string(),
-            "secret".to_string()
-        )]
+        [["https://h", "ann", "secret", ""].map(String::from)]
     );
 }
 

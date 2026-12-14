@@ -163,7 +163,8 @@ fn without_a_session_the_form_checks_then_hands_the_password_over_once() {
         [Request::Login {
             server: "https://h.example".into(),
             username: "me".into(),
-            password: "secret".into()
+            password: "secret".into(),
+            code: String::new(),
         }]
     );
     deliver(Msg::LoginFailed(
@@ -187,7 +188,7 @@ fn a_page_does_not_ask_for_a_server() {
         .into_iter()
         .filter(|n| r.tag(*n).as_deref() == Some("input"))
         .collect();
-    assert_eq!(inputs.len(), 2, "user name and password only");
+    assert_eq!(inputs.len(), 3, "user name, password and code only");
     for (input, text) in inputs.iter().zip(["me", "secret"]) {
         r.fire(*input, &Event::Input(text.to_string()));
     }

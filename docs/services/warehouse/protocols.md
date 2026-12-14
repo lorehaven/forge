@@ -39,6 +39,8 @@ docker login ennor.ddns.net
 docker push ennor.ddns.net/forge/rust-builder:latest
 ```
 
+The password is the account's password, or one of its Gatehouse application tokens (`lht_...`, the `app_token` that `warehouse login` saves); the user name must be the token's owner. An account with MFA has to use a token: its password is refused, because docker cannot ask for a code. A token grants what its own scope grants. Disabling the account stops its tokens.
+
 Flow: `GET /v2/` (401 with `WWW-Authenticate: Bearer realm="https://ennor.ddns.net/token",service="warehouse"`), `GET /token?service=warehouse&scope=repository:forge/rust-builder:pull,push` with Basic credentials, then `POST /v2/<name>/blobs/uploads/` (202, `Location`), `PATCH` chunks and/or `PUT ...?digest=sha256:...` (201), `PUT /v2/<name>/manifests/<tag>` (201). Pulls use `GET`/`HEAD` on manifests and blobs (`Range` supported on blobs). `DELETE /v2/<name>/manifests/<digest>` removes a manifest and its tags; `POST /admin/docker/gc` removes blobs no manifest references.
 
 Layout under `STORAGE_PATH`: `blobs/sha256/<hex>`, `manifests/sha256/<hex>`, `<name>/tags/<tag>` (file holding the manifest digest), `<name>/_uploads/<uuid>` (in-flight upload). Blobs and manifests are shared by all repositories; `<name>/_links/<hex>` (empty files) note which repository holds which. A blob GET ignores the repository in the path, except under a [repository grant](permissions.md#repository-grants). Manifest media types stored and negotiated: Docker manifest v2, manifest list v2, OCI manifest v1, OCI index v1. Limits: `MAX_DOCKER_BLOB_BYTES` (default 32 GiB, enforced as bytes arrive, `413`), `MAX_CONCURRENT_UPLOADS` (default 32; `429`).

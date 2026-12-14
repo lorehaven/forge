@@ -2,8 +2,10 @@
 //! login ever challenges for a code - the only code that decrypts the secret.
 
 use crate::crypto::{decrypt, encrypt, realm_cipher};
+use quench_auth::domain::auth::{Role, User};
 use quench_crypto::hmac::{self, Algorithm as Hmac};
 use quench_crypto::totp::{self, Totp};
+use std::borrow::Cow;
 
 const ISSUER: &str = "Forge";
 
@@ -89,4 +91,35 @@ pub fn verify_pending(token: &str) -> Option<String> {
     }
 
     Some(username.to_string())
+}
+
+/// Whether administrators must have a second factor (`GATEHOUSE_REQUIRE_ADMIN_MFA=true`; off unless said).
+#[must_use]
+pub fn admin_mfa_required() -> bool {
+    quench_core::env::is_or("GATEHOUSE_REQUIRE_ADMIN_MFA", false)
+}
+
+/// An administrator who has yet to set up the second factor they need.
+#[must_use]
+pub fn admin_withheld(user: &User) -> bool {
+    admin_mfa_required() && !user.mfa_enabled && user.get_roles().contains(&Role::Admin)
+}
+
+/// The account as tokens are made from it: without the `admin` role while [`admin_withheld`].
+///
+/// Nobody is locked out by the requirement this way: such a person still signs in, as an ordinary user, and can enrol.
+/// The stored account is not changed.
+#[must_use]
+pub fn effective(user: &User) -> Cow<'_, User> {
+    if !admin_withheld(user) {
+        return Cow::Borrowed(user);
+    }
+    let mut roles = user.get_roles();
+    roles.retain(|role| *role != Role::Admin);
+    if roles.is_empty() {
+        roles.push(Role::User);
+    }
+    let mut user = user.clone();
+    user.roles = quench_serde::to_value(&roles);
+    Cow::Owned(user)
 }

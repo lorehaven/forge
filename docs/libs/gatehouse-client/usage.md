@@ -53,6 +53,6 @@ Prints `gatehouse-client: POST https://host/gatehouse/api/v1/auth/refresh -> 200
 
 * Blocking: do not call on a UI thread.
 * The base path `/gatehouse` is fixed inside `login` and `refresh`.
-* Accounts with MFA cannot sign in (`MfaRequired`).
+* For an account with MFA, `login` answers `MfaRequired`: call `login_with_code` with the authenticator's code (`InvalidCode` when it is wrong).
 
 *Unverified:* the snippets on this page were written from the sources and the crate's tests; they were not compiled or run here.

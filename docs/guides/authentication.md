@@ -75,7 +75,7 @@ All through Gatehouse, under its `BASE_PATH` (`/gatehouse`).
 | Refresh | `POST /api/v1/token` `grant_type=refresh_token`, `refresh_token` | New pair (the refresh token rotates). |
 | Machine to machine | `POST /api/v1/token` `grant_type=client_credentials`, `client_id`, `client_secret` | Access token only (empty `refresh_token`), `scope` = `service` (wildcard), `aud` = the client's `allowed_scopes`. |
 | Application token | `POST /api/v1/token` `grant_type=app_token`, `app_token=lht_...` | Access token only. |
-| Password login (apps, CLIs) | `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/userinfo` | Used by `gatehouse-client` (the native apps). A second factor is not supported there: the client reports `MfaRequired`. |
+| Password login (apps, CLIs) | `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/userinfo` | Used by `gatehouse-client` (the native apps). An account with a second factor sends the authenticator's code with the password (`code`); without it the client reports `MfaRequired`. |
 | Browser login | `GET/POST /ui/login`, `/ui/login/mfa`, `POST /ui/refresh` | Sets the two cookies. |
 
 The token endpoint's body is form-encoded. Error texts include `unsupported grant_type '<x>'`, `unknown client`, `invalid client credentials`, `PKCE verification failed`, `invalid, expired or already-used code`.

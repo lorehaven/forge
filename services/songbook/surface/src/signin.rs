@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use quench_ui::prelude::*;
 
-/// What the form hands over: the server, the user name and the password.
-pub type Submit = Rc<dyn Fn(String, String, String)>;
+/// What the form hands over: the server, the user name, the password and the authenticator's code (empty for none).
+pub type Submit = Rc<dyn Fn(String, String, String, String)>;
 
 /// The form. `error` says why the last try failed; `busy` is true while one is being made.
 #[must_use]
@@ -22,7 +22,9 @@ pub fn form(server: &str, error: Signal<String>, busy: &Signal<bool>, submit: Su
             },
             busy.clone(),
             error,
-            Rc::new(move |c: forge_signin::Credentials| submit(c.server, c.username, c.password)),
+            Rc::new(move |c: forge_signin::Credentials| {
+                submit(c.server, c.username, c.password, c.code);
+            }),
         ))
         .into_view()
 }

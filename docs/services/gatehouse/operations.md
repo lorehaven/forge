@@ -64,6 +64,12 @@ A literal administrator reads it at `/ui/admin/audit` (linked from the user list
 
 The table needs migration `auth/0013-audit-log`: apply it (Foundry) before this version of Gatehouse.
 
+## Requiring a second factor for administrators
+
+`GATEHOUSE_REQUIRE_ADMIN_MFA=true` (off by default). An administrator without MFA can still sign in, but every token made for them, application tokens included, leaves out the `admin` role until they enrol; the account page says so. Nothing is stored differently, and turning the setting off restores them. Service accounts are not asked.
+
+Before turning it on: enrol every administrator (an unenrolled one can be enrolled by whoever has the password), and use apps and command line tools that can send a code. A lost authenticator is reset by another administrator (the user's page, "disable MFA"); with no other administrator, only by editing `auth.users`.
+
 ## Failure modes
 
 | Symptom | Cause | Effect |

@@ -9,7 +9,7 @@
 use std::sync::{Mutex, PoisonError};
 
 use crate::store::{Settings, Store};
-use gatehouse_client::{Error, Session, client, login_as};
+use gatehouse_client::{Error, Session, client, login_with_code};
 
 /// The name Gatehouse keeps this app's session under.
 pub const CLIENT: &str = "songbook-android";
@@ -56,9 +56,12 @@ fn refusal(e: &Error) -> Failure {
         Error::EmailUnverified => {
             Failure::Refused("The email address of this account is not confirmed.".into())
         }
-        Error::MfaRequired => Failure::Refused(
-            "This account has a second factor, which this app cannot ask for.".into(),
-        ),
+        Error::MfaRequired => {
+            Failure::Refused("Enter the code from your authenticator app.".into())
+        }
+        Error::InvalidCode => {
+            Failure::Refused("That authenticator code is wrong or has run out.".into())
+        }
         Error::Status(code) => Failure::Refused(format!("The server answered {code}.")),
     }
 }
@@ -161,6 +164,20 @@ impl Auth {
     /// # Errors
     /// [`Failure::Refused`] says why in words; [`Failure::Unreachable`] when the server is not there.
     pub fn login(&self, address: &str, user: &str, password: &str) -> Result<(), Failure> {
+        self.login_with_code(address, user, password, "")
+    }
+
+    /// [`login`](Self::login) for an account that may have a second factor: `code` is empty for none.
+    ///
+    /// # Errors
+    /// As [`login`](Self::login).
+    pub fn login_with_code(
+        &self,
+        address: &str,
+        user: &str,
+        password: &str,
+        code: &str,
+    ) -> Result<(), Failure> {
         let base = normalise(address);
         if user.trim().is_empty() {
             let url = format!("{base}/songbook/api/v1/library/overview");
@@ -182,7 +199,8 @@ impl Auth {
             *lock(&self.session) = None;
             return Ok(());
         }
-        let session = login_as(&base, user.trim(), password, CLIENT).map_err(|e| refusal(&e))?;
+        let session = login_with_code(&base, user.trim(), password, Some(CLIENT), code)
+            .map_err(|e| refusal(&e))?;
         self.store.set_token(session.refresh_token());
         let settings = Settings {
             server: base,

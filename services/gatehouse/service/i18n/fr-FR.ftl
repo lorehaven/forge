@@ -248,6 +248,8 @@ ui_account_ok_mfa_disabled = L'authentification à deux facteurs a été désact
 ui_account_mfa_title = Authentification à deux facteurs
 ui_account_mfa_enabled = L'authentification à deux facteurs est activée sur votre compte.
 ui_account_mfa_disabled = L'authentification à deux facteurs n'est pas activée.
+ui_account_mfa_required = Les administrateurs doivent utiliser la connexion à deux facteurs. Activez-la pour utiliser vos droits d’administrateur.
+ui_account_mfa_sign_in_again = Déconnectez-vous puis reconnectez-vous pour utiliser vos droits d’administrateur.
 ui_account_mfa_enable = Configurer l'authentification à deux facteurs
 ui_account_mfa_disable = Désactiver l'authentification à deux facteurs
 

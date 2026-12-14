@@ -195,7 +195,8 @@ fn the_worker_signs_in_keeps_the_rotating_token_lists_downloads_and_signs_out() 
             Request::Login {
                 server: base.clone(),
                 username: "ann".into(),
-                password: "nope".into()
+                password: "nope".into(),
+                code: String::new(),
             }
         ),
         Msg::LoginFailed("the user name or password is wrong, or the session ended".into())
@@ -207,7 +208,8 @@ fn the_worker_signs_in_keeps_the_rotating_token_lists_downloads_and_signs_out() 
             Request::Login {
                 server: base.clone(),
                 username: "ann".into(),
-                password: "hunter2".into()
+                password: "hunter2".into(),
+                code: String::new(),
             }
         ),
         Msg::LoggedIn
@@ -383,7 +385,8 @@ fn the_worker_reads_the_public_catalogue_and_refuses_what_it_should_not_fetch() 
             Request::Login {
                 server: base,
                 username: "ann".into(),
-                password: "hunter2".into()
+                password: "hunter2".into(),
+                code: String::new(),
             }
         ),
         Msg::LoggedIn

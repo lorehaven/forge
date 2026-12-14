@@ -10,6 +10,8 @@ pub enum Op {
         server: String,
         username: String,
         password: String,
+        /// The authenticator's code; empty for an account without one.
+        code: String,
     },
     /// The lists, the labels and the open tasks.
     Load,

@@ -20,6 +20,9 @@ pub struct LoginRequest {
     /// An installed app (`daybook-android`): it gets one long-lived session of its own, see [`client_ttl_secs`].
     #[serde(default)]
     pub client: Option<String>,
+    /// The authenticator's current code, for an account with MFA. Without it such a sign-in is answered `mfa_required`.
+    #[serde(default)]
+    pub code: Option<String>,
 }
 
 /// How long an app's session lives after its last use (`CLIENT_REFRESH_TTL_SECS`, default 90 days).
@@ -58,8 +61,7 @@ pub struct TokenResponse {
     pub expires_in: i64,
 }
 
-/// No code-entry step here, so `MfaRequired` is a distinct error, not a token
-/// - redeeming it is `ui/pages/auth.rs`'s `/login/mfa`.
+/// Why a sign-in was refused, in one word: `mfa_required` asks the caller to send the same request with `code`.
 #[derive(Serialize)]
 struct LoginError {
     error: &'static str,
@@ -103,7 +105,33 @@ async fn login(
     };
     let user = match outcome {
         AuthOutcome::Success(user) => user,
-        AuthOutcome::MfaRequired { .. } => return LoginError::response("mfa_required"),
+        AuthOutcome::MfaRequired { pending } => {
+            let Some(code) = request
+                .code
+                .as_deref()
+                .map(str::trim)
+                .filter(|code| !code.is_empty())
+            else {
+                return LoginError::response("mfa_required");
+            };
+            match gh_realm::authenticate_mfa(&db, &pending, code).await {
+                Ok(AuthOutcome::Success(user)) => user,
+                Ok(AuthOutcome::Disabled) => return LoginError::response("account_disabled"),
+                Ok(AuthOutcome::Locked) => return LoginError::response("account_locked"),
+                Ok(_) => {
+                    limiter.login_failed(&ip).await;
+                    return LoginError::response("invalid_code");
+                }
+                Err(err) => {
+                    quench_log::error!(
+                        "Failed to check a code for {}: {:?}",
+                        request.username,
+                        err
+                    );
+                    return Response::new(StatusCode::INTERNAL_SERVER_ERROR);
+                }
+            }
+        }
         AuthOutcome::Disabled => return LoginError::response("account_disabled"),
         AuthOutcome::Locked => return LoginError::response("account_locked"),
         AuthOutcome::EmailUnverified => return LoginError::response("email_unverified"),
@@ -433,6 +461,7 @@ pub async fn token_response(
 /// Scope claim: roles, then `service:action` per grant (wildcard roles emit the role alone).
 #[must_use]
 pub fn user_scope(user: &User) -> String {
+    let user = &*crate::mfa::effective(user);
     let mut entries: Vec<String> = user
         .get_roles()
         .iter()
@@ -453,6 +482,7 @@ pub fn user_scope(user: &User) -> String {
 /// Audiences this token is valid for; gatehouse itself is always included (serves login/refresh).
 #[must_use]
 pub fn user_audiences(config: &JwtConfig, user: &User) -> Vec<String> {
+    let user = &*crate::mfa::effective(user);
     if user.has_wildcard() {
         return config.audiences.clone();
     }

@@ -97,6 +97,8 @@ pub enum Request {
         server: String,
         username: String,
         password: String,
+        /// The authenticator's code; empty for an account without one.
+        code: String,
     },
     /// A program that signs in by itself: ends the session.
     SignOut,

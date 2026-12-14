@@ -1,6 +1,8 @@
 use crate::docker_token::{DockerClaims, DockerTokenConfig};
 use crate::routers::docker::access::HELD_ONLY;
-use quench_auth::domain::auth::{Permissions, User, UserDb};
+use quench_auth::domain::auth::{Permissions, Role, User, UserDb};
+use quench_auth::domain::jwt::JwtConfig;
+use quench_auth::domain::realm;
 use quench_core::async_trait;
 use quench_core::time::{Duration, Time};
 use quench_http::prelude::{
@@ -64,11 +66,13 @@ pub async fn handle(
     AuthorizationHeader(authorization): AuthorizationHeader,
     Inject(config): Inject<DockerTokenConfig>,
     Inject(user_db): Inject<UserDb>,
+    Inject(jwt): Inject<JwtConfig>,
     Query(query): Query<TokenQuery>,
     Scopes(scope): Scopes,
 ) -> Response {
     // Validate Basic authentication (or allow anonymous if disabled)
-    let Some((username, user)) = validate_basic(authorization.as_deref(), &config, &user_db).await
+    let Some((username, user)) =
+        validate_basic(authorization.as_deref(), &config, &user_db, &jwt).await
     else {
         return Response::new(StatusCode::UNAUTHORIZED)
             .header("www-authenticate", "Basic realm=\"registry\"");
@@ -224,28 +228,129 @@ impl Grants {
 }
 
 /// Basic auth only - a docker client never carries the realm session cookie.
+///
+/// The password is either the account's own or a Gatehouse application token of that account.
 async fn validate_basic(
     authorization: Option<&str>,
     config: &DockerTokenConfig,
     user_db: &UserDb,
+    jwt: &JwtConfig,
 ) -> Option<(String, Option<User>)> {
     if !config.auth_enabled {
         return Some(("anonymous".to_string(), None));
     }
 
     let encoded = authorization?.strip_prefix("Basic ")?;
-    let user = validate_basic_encoded(encoded, user_db).await?;
+    let (username, secret) = basic_pair(encoded)?;
+    let user = if secret.starts_with(APP_TOKEN_PREFIX) {
+        let Some(gatehouse) = realm::gatehouse_url() else {
+            quench_log::error!("GATEHOUSE_URL is not set: application tokens cannot be checked");
+            return None;
+        };
+        validate_app_token(&gatehouse, &username, &secret, jwt, user_db).await?
+    } else {
+        validate_password(&username, &secret, user_db).await?
+    };
     Some((user.username.clone(), Some(user)))
 }
 
-pub async fn validate_basic_encoded(encoded: &str, user_db: &UserDb) -> Option<User> {
+/// What Gatehouse starts every application token with.
+const APP_TOKEN_PREFIX: &str = "lht_";
+
+fn basic_pair(encoded: &str) -> Option<(String, String)> {
     let decoded = quench_core::base64::STANDARD.decode(encoded).ok()?;
     let creds = String::from_utf8(decoded).ok()?;
-    let (username, password) = creds.split_once(':')?;
+    let (username, secret) = creds.split_once(':')?;
+    Some((username.to_string(), secret.to_string()))
+}
 
-    user_db.validate(username, password).await
+pub async fn validate_basic_encoded(encoded: &str, user_db: &UserDb) -> Option<User> {
+    let (username, password) = basic_pair(encoded)?;
+    validate_password(&username, &password, user_db).await
+}
+
+/// The account's password, where a password is enough.
+///
+/// An account with MFA is refused: docker cannot ask for a code, and Gatehouse would not let the password alone in either.
+/// While `GATEHOUSE_REQUIRE_ADMIN_MFA` is on, an administrator without MFA is no administrator here, as in Gatehouse.
+async fn validate_password(username: &str, password: &str, user_db: &UserDb) -> Option<User> {
+    let mut user = user_db.validate(username, password).await?;
+    if user.mfa_enabled {
+        quench_log::warn!(
+            "docker login for {username} refused: the account has MFA, use an application token as the password"
+        );
+        return None;
+    }
+    if quench_core::env::is_or("GATEHOUSE_REQUIRE_ADMIN_MFA", false) {
+        let mut roles = user.get_roles();
+        if roles.contains(&Role::Admin) {
+            roles.retain(|role| *role != Role::Admin);
+            user.roles = quench_serde::to_value(&roles);
+        }
+    }
+    Some(user)
+}
+
+#[derive(Deserialize)]
+struct Exchanged {
+    access_token: String,
+}
+
+/// An application token, exchanged at Gatehouse, which alone knows whether it still counts and what it may do.
+///
+/// The account that comes back holds what the exchanged token holds, not all its owner holds.
+pub async fn validate_app_token(
+    gatehouse: &str,
+    username: &str,
+    secret: &str,
+    jwt: &JwtConfig,
+    user_db: &UserDb,
+) -> Option<User> {
+    let claims = match exchange(gatehouse, secret).await {
+        Ok(access_token) => jwt.decode_claims(&access_token).await.ok()?,
+        Err(err) => {
+            quench_log::warn!(
+                "docker login for {username} with an application token failed: {err}"
+            );
+            return None;
+        }
+    };
+    // The token must be the named account's: docker is told a name, and logs should be able to believe it.
+    if claims.sub != username {
+        return None;
+    }
+    let mut user = user_db.get_user(username).await?;
+    if user.is_disabled() {
+        return None;
+    }
+    let roles: Vec<Role> = claims
+        .roles()
+        .iter()
+        .filter_map(|entry| Role::parse(entry))
+        .collect();
+    user.roles = quench_serde::to_value(&roles);
+    user.permissions = quench_serde::to_value(&claims.permissions());
+    Some(user)
+}
+
+async fn exchange(gatehouse: &str, secret: &str) -> quench_core::Result<String> {
+    let tls_verify = quench_core::env::is_or("GATEHOUSE_TLS_VERIFY", true);
+    let response = quench_client::transport::Client::builder()
+        .danger_accept_invalid_certs(!tls_verify)
+        .timeout(std::time::Duration::from_secs(10))
+        .build()?
+        .post(format!("{}/api/v1/token", gatehouse.trim_end_matches('/')))
+        .form(&[("grant_type", "app_token"), ("app_token", secret)])
+        .send()
+        .await?;
+    quench_core::ensure!(
+        response.status().is_success(),
+        "gatehouse answered {}",
+        response.status()
+    );
+    Ok(response.json::<Exchanged>().await?.access_token)
 }
 
 pub fn register_routes() {
-    let _ = handle as fn(_, _, _, _, _) -> _;
+    let _ = handle as fn(_, _, _, _, _, _) -> _;
 }

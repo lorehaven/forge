@@ -418,6 +418,7 @@ fn signing_in_keeps_the_server_and_loads() {
         server: " https://x.example/ ".into(),
         username: "me".into(),
         password: "secret".into(),
+        code: String::new(),
     });
     let op = r.fake.answer(Ok(Reply::Done));
     assert!(matches!(op, Op::Login { ref server, .. } if server == "https://x.example"));
@@ -428,6 +429,7 @@ fn signing_in_keeps_the_server_and_loads() {
         server: "x".into(),
         username: "me".into(),
         password: "bad".into(),
+        code: String::new(),
     });
     let _ = r.fake.calls.borrow_mut().remove(0);
     r.fake.answer(Err(NetError::Unauthorized));

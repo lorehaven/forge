@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use daybook_core::Data;
-use daybook_net::{NetError, Session, Store, login};
+use daybook_net::{NetError, Session, Store, login_with_code};
 
 pub use crate::ops::{Op, Reply};
 
@@ -75,8 +75,9 @@ impl Remote {
                 server,
                 username,
                 password,
+                code,
             } => {
-                let session = login(&server, &username, &password)?;
+                let session = login_with_code(&server, &username, &password, &code)?;
                 self.store.set_token(session.refresh_token());
                 let (keep, follow) = (self.store.clone(), self.store.clone());
                 *guard = Some(

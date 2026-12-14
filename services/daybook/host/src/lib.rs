@@ -273,7 +273,8 @@ impl Controller {
                 server,
                 username,
                 password,
-            } => self.login(&server, username, password),
+                code,
+            } => self.login(&server, username, password, code),
             Request::Reload => self.sync(),
             Request::Open(list) => self.remember(|s| s.list = list),
             Request::Save { id, draft } => self.save(id.as_deref(), &draft),
@@ -325,7 +326,7 @@ impl Controller {
         self.store.set_settings(&s.settings);
     }
 
-    fn login(self: &Rc<Self>, server: &str, username: String, password: String) {
+    fn login(self: &Rc<Self>, server: &str, username: String, password: String, code: String) {
         let server = server.trim().trim_end_matches('/').to_string();
         let me = Rc::clone(self);
         let (kept_server, kept_user) = (server.clone(), username.clone());
@@ -334,6 +335,7 @@ impl Controller {
                 server,
                 username,
                 password,
+                code,
             },
             Box::new(move |result| match result {
                 Ok(_) => {

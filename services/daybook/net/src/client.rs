@@ -20,6 +20,7 @@ impl From<gatehouse_client::Error> for NetError {
             E::Network(why) => Self::Network(why),
             E::Unauthorized => Self::Unauthorized,
             E::MfaRequired => Self::MfaRequired,
+            E::InvalidCode => Self::InvalidCode,
             E::Status(code) => Self::Status(code),
             E::AccountLocked => Self::AccountLocked,
             E::AccountDisabled => Self::AccountDisabled,
@@ -48,6 +49,26 @@ pub fn login(base: &str, username: &str, password: &str) -> Result<Session, NetE
     gatehouse_client::trace_var("DAYBOOK_TRACE");
     Ok(Session(gatehouse_client::login_as(
         base, username, password, CLIENT,
+    )?))
+}
+
+/// [`login`] for an account that may have a second factor: `code` is what the authenticator shows, empty for none.
+///
+/// # Errors
+/// [`NetError`].
+pub fn login_with_code(
+    base: &str,
+    username: &str,
+    password: &str,
+    code: &str,
+) -> Result<Session, NetError> {
+    gatehouse_client::trace_var("DAYBOOK_TRACE");
+    Ok(Session(gatehouse_client::login_with_code(
+        base,
+        username,
+        password,
+        Some(CLIENT),
+        code,
     )?))
 }
 

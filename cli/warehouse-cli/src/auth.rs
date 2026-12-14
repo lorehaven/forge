@@ -94,7 +94,10 @@ pub async fn login(request: Login) -> Result<PathBuf> {
             scope,
             expires_in_days: days,
         };
-        let credentials = gatehouse_auth::login(&url, &username, &password, &new)?;
+        let credentials =
+            gatehouse_auth::login_with_code(&url, &username, &password, &new, || {
+                gatehouse_auth::prompt_password("Authenticator code: ")
+            })?;
         gatehouse_auth::save(TOOL, &dir, &credentials)
     })
     .await

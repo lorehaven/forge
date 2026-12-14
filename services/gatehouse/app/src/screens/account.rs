@@ -322,6 +322,11 @@ fn password_panel(env: &Env) -> Element {
 
 /// Whether MFA is on, and the way to flip it.
 fn mfa_panel(env: &Env, account: &Account) -> Element {
+    let notice = account.mfa_notice.as_deref().map(|key| {
+        p().attr("id", "mfa-notice")
+            .class("gh-notice error")
+            .text(env.t.t(key))
+    });
     let body = if account.mfa_enabled {
         div().child(hint(env, "ui_account_mfa_enabled")).child(
             post_form(env.path("/account/mfa/disable"))
@@ -336,7 +341,7 @@ fn mfa_panel(env: &Env, account: &Account) -> Element {
                 .text(env.t.t("ui_account_mfa_enable")),
         )
     };
-    panel(env, "ui_account_mfa_title", body)
+    panel(env, "ui_account_mfa_title", div().child(notice).child(body))
 }
 
 /// Enrolling an authenticator: scan the code (or type the secret), then give the first code it shows. The code is checked

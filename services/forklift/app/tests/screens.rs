@@ -138,6 +138,7 @@ fn without_a_session_the_form_checks_then_hands_the_password_over_once_and_the_n
             server: "https://h.example".into(),
             username: "me".into(),
             password: "secret".into(),
+            code: String::new(),
         }]
     );
 }

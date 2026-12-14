@@ -57,6 +57,19 @@ pub struct LaunchInstanceRequest {
     pub task: Option<String>,
 }
 
+/// The authenticator's code, for an account that asks for one: `WELDER_SWITCHBOARD_CODE`, else typed at the terminal.
+fn mfa_code() -> Result<String> {
+    if let Ok(code) = std::env::var("WELDER_SWITCHBOARD_CODE")
+        && !code.trim().is_empty()
+    {
+        return Ok(code.trim().to_string());
+    }
+    if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        bail!("this account needs an authenticator code: set WELDER_SWITCHBOARD_CODE");
+    }
+    quench_cli::term::prompt_password("Authenticator code: ").context("reading the code")
+}
+
 /// Talks to switchboard-service's vLLM management API so welder can discover
 /// and launch model instances instead of managing `vllm serve` itself.
 #[derive(Clone)]
@@ -94,15 +107,34 @@ impl SwitchboardClient {
             .danger_accept_invalid_certs(!tls_verify)
             .build()
             .context("failed to build the gatehouse login client")?;
-        let response = http
-            .post(format!(
-                "{}/api/v1/auth/login",
-                gatehouse_url.trim_end_matches('/')
-            ))
-            .json(&quench_serde::json!({ "username": username, "password": password }))
-            .send()
-            .await
-            .context("failed to reach gatehouse to log in")?;
+        let url = format!("{}/api/v1/auth/login", gatehouse_url.trim_end_matches('/'));
+        let sign_in = |body: quench_serde::Value| {
+            let (http, url) = (&http, &url);
+            async move {
+                http.post(url.clone())
+                    .json(&body)
+                    .send()
+                    .await
+                    .context("failed to reach gatehouse to log in")
+            }
+        };
+        let mut response =
+            sign_in(quench_serde::json!({ "username": username, "password": password })).await?;
+        if response.status().as_u16() == 401 {
+            if !response
+                .text()
+                .await
+                .unwrap_or_default()
+                .contains("mfa_required")
+            {
+                bail!("gatehouse rejected WELDER_SWITCHBOARD_USERNAME/PASSWORD");
+            }
+            let code = mfa_code()?;
+            response = sign_in(
+                quench_serde::json!({ "username": username, "password": password, "code": code }),
+            )
+            .await?;
+        }
         if !response.status().is_success() {
             bail!("gatehouse rejected WELDER_SWITCHBOARD_USERNAME/PASSWORD");
         }

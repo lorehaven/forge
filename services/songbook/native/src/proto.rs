@@ -77,6 +77,16 @@ impl Brain {
         }
     }
 
+    fn login(&self, r: &Value) -> Result<Value, Failure> {
+        self.auth.login_with_code(
+            text(r, "server"),
+            text(r, "user"),
+            text(r, "password"),
+            text(r, "code"),
+        )?;
+        Ok(json!({}))
+    }
+
     fn run(&self, r: &Value) -> Result<Value, Failure> {
         let to_value =
             |v: &dyn Fn() -> String| quench_serde::json::parse(&v()).unwrap_or(Value::Null);
@@ -92,11 +102,7 @@ impl Brain {
                     "api": if s.server.is_empty() { String::new() } else { self.auth.api() },
                 }))
             }
-            "login" => {
-                self.auth
-                    .login(text(r, "server"), text(r, "user"), text(r, "password"))?;
-                Ok(json!({}))
-            }
+            "login" => self.login(r),
             "sign_out" => {
                 self.auth.sign_out();
                 Ok(json!({}))

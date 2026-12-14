@@ -102,6 +102,7 @@ fn login(c: &Client<Standin, Kept>, password: &str) -> Result<Reply, NetError> {
         server: String::new(),
         username: "me".into(),
         password: password.into(),
+        code: String::new(),
     }))
 }
 

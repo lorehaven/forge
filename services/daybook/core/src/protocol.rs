@@ -12,6 +12,8 @@ pub enum Request {
         server: String,
         username: String,
         password: String,
+        /// The authenticator's code; empty for an account without one.
+        code: String,
     },
     /// Read everything again (pull to refresh).
     Reload,

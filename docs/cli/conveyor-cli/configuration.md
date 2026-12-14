@@ -31,10 +31,10 @@ Unknown keys are ignored (no `deny_unknown_fields`). Environment values that are
 
 ## Authentication flow
 
-If a username is resolved, the CLI needs `gatehouse_url` (`CONVEYOR_USERNAME is set but gatehouse's address is not: pass --gatehouse-url or set GATEHOUSE_URL ...`), posts `{"username","password"}` to `{gatehouse}/api/v1/auth/login` once, and uses the returned `access_token` as a bearer token for every Conveyor call. A rejected login: `gatehouse rejected <user>'s credentials (set CONVEYOR_USERNAME and CONVEYOR_PASSWORD)`. Without a username no token is sent and Conveyor decides whether that is allowed.
+If a username is resolved, the CLI needs `gatehouse_url` (`CONVEYOR_USERNAME is set but gatehouse's address is not: pass --gatehouse-url or set GATEHOUSE_URL ...`), posts `{"username","password"}` to `{gatehouse}/api/v1/auth/login` once, and uses the returned `access_token` as a bearer token for every Conveyor call. A rejected login: `gatehouse rejected <user>'s credentials (set CONVEYOR_USERNAME and CONVEYOR_PASSWORD)`. For an account with MFA it takes the code from `CONVEYOR_CODE`, or asks at the terminal. Without a username no token is sent and Conveyor decides whether that is allowed.
 
 `conveyor-cli` does not use the `gatehouse-auth` application-token secret file (`.<tool>/secret.toml`) that `anvil` and `riveter` use.
 
 ## Environment variables
 
-`CONVEYOR_URL`, `CONVEYOR_USERNAME`, `CONVEYOR_PASSWORD`, `GATEHOUSE_URL`, `CONVEYOR_INSECURE` (as in the table above), `XDG_CONFIG_HOME`, `HOME` (config location). A `.env` file in the working directory is loaded first.
+`CONVEYOR_URL`, `CONVEYOR_USERNAME`, `CONVEYOR_PASSWORD`, `GATEHOUSE_URL`, `CONVEYOR_CODE` (authenticator code, MFA accounts only), `CONVEYOR_INSECURE` (as in the table above), `XDG_CONFIG_HOME`, `HOME` (config location). A `.env` file in the working directory is loaded first.

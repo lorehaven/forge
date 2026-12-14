@@ -199,6 +199,7 @@ async fn revoke_token(
 /// What the exchanged access token carries: the owner's current grants,
 /// narrowed to the token's entries (so a later demotion still applies).
 fn exchange_claims(config: &JwtConfig, user: &User, row: &AppTokenRow) -> (Vec<String>, String) {
+    let user = &*crate::mfa::effective(user);
     let entries = row.entries();
     if entries.is_empty() {
         return (user_audiences(config, user), user_scope(user));
@@ -249,7 +250,12 @@ pub async fn app_token_grant(
     if !row.is_usable(now) {
         return Response::new(StatusCode::UNAUTHORIZED);
     }
-    let Some(user) = users.get_user(&row.username).await else {
+    // Disabling an account stops its tokens too: they are how its tools sign in.
+    let Some(user) = users
+        .get_user(&row.username)
+        .await
+        .filter(|user| !user.is_disabled())
+    else {
         return Response::new(StatusCode::UNAUTHORIZED);
     };
 

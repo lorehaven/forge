@@ -938,6 +938,7 @@ fn login_form(
                 server: c.server,
                 username: c.username,
                 password: c.password,
+                code: c.code,
             });
         }),
     )

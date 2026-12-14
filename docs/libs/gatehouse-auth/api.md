@@ -66,7 +66,7 @@ pub fn login(gatehouse_url: &str, username: &str, password: &str, new: &NewToken
 2. `POST {base}/api/v1/me/tokens` with JSON `{"name","scope","expires_in_days"}` (`scope` is a list of `service:action`; empty is the owner's full access; `expires_in_days` null when `None`). A non-success status is `Gatehouse refused to create the token (<status>): <body>`.
 3. Returns `Credentials { gatehouse_url: base (trailing / removed), app_token: <secret from the created token> }`.
 
-The password is used for this call only and never stored. An account with a second factor cannot complete step 1 in this flow (the login endpoint's response is not handled specially).
+The password is used for this call only and never stored. For an account with a second factor use `login_with_code(url, username, password, new, code)`: `code` is called only when Gatehouse answers `mfa_required`. `login` fails for such an account.
 
 ```rust
 pub fn prompt_password(prompt: &str) -> Result<String>   // no echo, via quench_cli::term

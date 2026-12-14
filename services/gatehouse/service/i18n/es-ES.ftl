@@ -248,6 +248,8 @@ ui_account_ok_mfa_disabled = La autenticación en dos pasos se ha desactivado.
 ui_account_mfa_title = Autenticación en dos pasos
 ui_account_mfa_enabled = La autenticación en dos pasos está activada en tu cuenta.
 ui_account_mfa_disabled = La autenticación en dos pasos no está activada.
+ui_account_mfa_required = Los administradores necesitan el inicio de sesión en dos pasos. Actívalo para usar tus derechos de administrador.
+ui_account_mfa_sign_in_again = Cierra sesión y vuelve a entrar para usar tus derechos de administrador.
 ui_account_mfa_enable = Configurar autenticación en dos pasos
 ui_account_mfa_disable = Desactivar autenticación en dos pasos
 

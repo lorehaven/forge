@@ -1,5 +1,5 @@
 //! The sign-in form every forge app shows: a title, a card with the server (where the app has to ask for it), the
-//! user name and the password, the reason the last try failed, and the button. The password goes to the app once and
+//! user name, the password and (for those who use one) the authenticator's code, the reason the last try failed, and the button. The password goes to the app once and
 //! is not kept here.
 
 use std::fmt::Write as _;
@@ -23,6 +23,8 @@ pub struct Credentials {
     pub server: String,
     pub username: String,
     pub password: String,
+    /// The authenticator's code, for an account that has a second factor; empty otherwise.
+    pub code: String,
 }
 
 /// What the form is for.
@@ -62,8 +64,14 @@ pub fn form(
     };
     let user = Field::new("username", "").rule(rules::required("Enter your user name"));
     let password = Field::new("password", "").rule(rules::required("Enter your password"));
-    let form = Form::new().field(&server).field(&user).field(&password);
+    let code = Field::new("code", "");
+    let form = Form::new()
+        .field(&server)
+        .field(&user)
+        .field(&password)
+        .field(&code);
     let (server_in, user_in, password_in) = (server.clone(), user.clone(), password.clone());
+    let code_in = code.clone();
     let (working, shown_busy) = (busy.clone(), busy);
     let ask_server = options.ask_server;
     div()
@@ -87,6 +95,7 @@ pub fn form(
                     },
                     username: user_in.value().trim().to_string(),
                     password: password_in.value(),
+                    code: code_in.value().trim().to_string(),
                 });
             })
             .attr("id", "login-form")
@@ -94,6 +103,7 @@ pub fn form(
             .child(ask_server.then(|| text_field("Server URL", &server, "url", None)))
             .child(username_field("Username", &user))
             .child(password_field("Password", &password))
+            .child(code_field("Authenticator code (if you use one)", &code))
             .child(
                 p().attr("id", "login-error")
                     .class("fsi-error")
@@ -160,6 +170,27 @@ fn password_field(text: &str, field: &Field) -> Element {
                 .text(text),
         )
         .child(div().class("fsi-password").child(control).child(eye_button))
+        .child(field.error_view().class("q-textfield-error"))
+}
+
+/// The second factor: digits, offered by the keyboard or password manager that knows it is a one-time code.
+fn code_field(text: &str, field: &Field) -> Element {
+    div()
+        .class("q-textfield")
+        .child(
+            label()
+                .attr("for", field.name())
+                .class("q-textfield-label")
+                .text(text),
+        )
+        .child(
+            field
+                .input()
+                .attr("type", "text")
+                .attr("inputmode", "numeric")
+                .attr("autocomplete", "one-time-code")
+                .class("q-textfield-input"),
+        )
         .child(field.error_view().class("q-textfield-error"))
 }
 

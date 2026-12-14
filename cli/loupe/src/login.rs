@@ -64,9 +64,14 @@ pub fn login(
         .ok()
         .filter(|h| !h.is_empty())
         .unwrap_or_else(|| "this machine".to_string());
-    let credentials =
-        gatehouse_auth::login(&url, username.trim(), &password, &new_token(args, &host))
-            .map_err(|e| e.to_string())?;
+    let credentials = gatehouse_auth::login_with_code(
+        &url,
+        username.trim(),
+        &password,
+        &new_token(args, &host),
+        || gatehouse_auth::prompt_password("Authenticator code: "),
+    )
+    .map_err(|e| e.to_string())?;
     std::fs::create_dir_all(config_dir)
         .map_err(|e| format!("cannot create {}: {e}", config_dir.display()))?;
     gatehouse_auth::save(TOOL, config_dir, &credentials).map_err(|e| e.to_string())

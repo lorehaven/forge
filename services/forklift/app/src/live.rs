@@ -21,6 +21,8 @@ pub enum Request {
         server: String,
         username: String,
         password: String,
+        /// The authenticator's code; empty for an account without one.
+        code: String,
     },
     /// Ask the server which storages this account may use.
     ListStorages,
@@ -431,6 +433,7 @@ fn login_form(server: &str, requests: Rc<dyn Fn(Request)>, busy: Signal<bool>) -
                 server: c.server,
                 username: c.username,
                 password: c.password,
+                code: c.code,
             });
         }),
     )
