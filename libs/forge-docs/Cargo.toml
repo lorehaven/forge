@@ -23,7 +23,6 @@ quench-client = { workspace = true }
 quench-convert = { workspace = true }
 quench-core = { workspace = true }
 quench-html = { workspace = true }
-quench-log = { workspace = true }
 quench-pdf = { workspace = true }
 quench-serde = { workspace = true }
 tokio = { workspace = true }

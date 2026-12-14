@@ -390,7 +390,6 @@ dependencies = [
  "quench-convert",
  "quench-core",
  "quench-html",
- "quench-log",
  "quench-pdf",
  "quench-serde",
  "quench-test",
@@ -1382,9 +1381,9 @@ checksum = "4a6c418aaa088a2faa2bc8a6e1b511c0af456ee4f1c965f0751fee8be99abca9"
 
 [[package]]
 name = "quench-http"
-version = "0.1.20"
+version = "0.1.21"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "bfbeba67e8e3fd7d20b935d9da5321d63a3e2e7de522e26be415607dff135ff5"
+checksum = "59cd3d0c0511be8d655865ca4c09557e943172f0dde15966dcd4bbe9ffc58db9"
 dependencies = [
  "quench-core",
  "quench-http-macros",

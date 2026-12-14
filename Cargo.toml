@@ -133,7 +133,7 @@ quench-image = { registry = "ennor", version = "0.1.4" }
 quench-html = { registry = "ennor", version = "0.1.5" }
 quench-markdown-term = { registry = "ennor", version = "0.1.0" }
 quench-fullstack = { registry = "ennor", version = "0.1.18" }
-quench-http = { registry = "ennor", version = "0.1.20" }
+quench-http = { registry = "ennor", version = "0.1.21" }
 quench-k8s = { registry = "ennor", version = "0.1.11" }
 quench-layout = { registry = "ennor", version = "0.1.11" }
 quench-sqlite = { registry = "ennor", version = "0.1.2" }
