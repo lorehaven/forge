@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.PointF
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
@@ -13,9 +14,10 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.WindowInsets
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewStructure
+import android.view.WindowInsets
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
@@ -26,6 +28,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import java.nio.ByteBuffer
+import kotlin.math.abs
 
 /**
  * The screen of an app drawn by its Rust program (see [SurfaceHost]): frames come in and are drawn, touches and
@@ -168,6 +171,8 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
         }
         // One finger: the first one.
         host.touch(action, event.getX(0), event.getY(0))
+        if (action == 0) down.set(event.getX(0), event.getY(0))
+        if (action == 2) reopenKeyboard(event.getX(0), event.getY(0))
         return true
     }
 
@@ -209,8 +214,24 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
 
     // ---- the soft keyboard -------------------------------------------------------------------------------
 
+    /** The program has a text field focused. It says so once: a keyboard closed since then is opened again here. */
+    private var typing = false
+    private val down = PointF()
+
+    /** A tap on the focused field brings back the keyboard: back, a password manager or another app may have closed it. */
+    private fun reopenKeyboard(x: Float, y: Float) {
+        val slop = ViewConfiguration.get(context).scaledTouchSlop
+        if (!typing || abs(x - down.x) > slop || abs(y - down.y) > slop) return
+        val focused = tree.firstOrNull { it.role == 9 && it.flag(1) } ?: return
+        if (!rectOf(focused).contains(x.toInt(), y.toInt())) return
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        requestFocus()
+        imm.showSoftInput(this, 0)
+    }
+
     override fun onKeyboard(show: Boolean) {
         post {
+            typing = show
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             if (show) {
                 requestFocus()
@@ -266,11 +287,21 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
         n.bounds[0].toInt(), n.bounds[1].toInt(), (n.bounds[0] + n.bounds[2]).toInt(), (n.bounds[1] + n.bounds[3]).toInt(),
     )
 
+    /**
+     * The text fields a password manager is offered. Where a form names any (`autocomplete`), only those: a manager
+     * guesses at the others, and takes a server address before the password for the user name.
+     */
+    private fun fillable(): List<Node> {
+        val fields = tree.filter { it.role == 9 }
+        val named = fields.filter { it.autofill.isNotEmpty() && it.autofill != "off" }
+        return named.ifEmpty { fields }
+    }
+
     /** Tells the framework which field the person is in, and that a sign-in form that went away was submitted. */
     private fun syncAutofill() {
         val manager = autofillManager ?: return
         if (!isAttachedToWindow || !manager.isEnabled) return
-        val fields = tree.filter { it.role == 9 }
+        val fields = fillable()
         val focused = fields.firstOrNull { it.flag(1) }
         val focusedId = focused?.id ?: -1
         if (focusedId != autofillFocus) {
@@ -286,7 +317,7 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
 
     override fun onProvideAutofillVirtualStructure(structure: ViewStructure, flags: Int) {
         super.onProvideAutofillVirtualStructure(structure, flags)
-        val fields = tree.filter { it.role == 9 }
+        val fields = fillable()
         structure.setClassName(javaClass.name)
         structure.addChildCount(fields.size)
         val id = autofillId ?: return
