@@ -2269,6 +2269,28 @@ paths:
               description: Where the browser goes next.
               schema:
                 type: string
+  /ui/admin/audit:
+    get:
+      tags:
+      - ui
+      summary: Audit log page
+      description: Any signed-in person gets the shell; the data call is for literal administrators only.
+      security:
+      - bearerAuth: []
+      - sessionCookie: []
+      responses:
+        '200':
+          description: The client page (HTML shell); the screen is drawn in the browser.
+          content:
+            text/html:
+              schema:
+                type: string
+        '302':
+          description: 'No session: to the login page.'
+          headers:
+            Location:
+              schema:
+                type: string
   /ui/admin/users:
     get:
       tags:

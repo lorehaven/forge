@@ -2004,6 +2004,21 @@ Mails a notice if it was on.
 |---|---|---|
 | 302 | `/ui/account?ok=mfa_disabled` or `?err=<key>` Headers: `Location`. |  |
 
+### GET `/ui/admin/audit`
+
+Audit log page
+
+Any signed-in person gets the shell; the data call is for literal administrators only. `?name=` narrows the list to one user.
+
+**Authentication:** `bearerAuth` or `sessionCookie`.
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| 200 | The client page (HTML shell); the screen is drawn in the browser. | `text/html` string |
+| 302 | No session: to the login page. Headers: `Location`. |  |
+
 ### GET `/ui/admin/users`
 
 User administration page
