@@ -79,6 +79,7 @@ const RELEASE_FIELDS: &[&str] = &[
     "packages",
     "commit_message_template",
     "gatehouse_url",
+    "extra_file_types",
 ];
 
 fn join(path: &str, key: &str) -> String {
@@ -240,6 +241,9 @@ pub fn validate_value(root: &Value) -> Vec<ConfigIssue> {
         }
         if let Some(url) = t.get("gatehouse_url") {
             expect_string(url, "release.gatehouse_url", &mut issues);
+        }
+        if let Some(types) = t.get("extra_file_types") {
+            expect_string_array(types, "release.extra_file_types", &mut issues);
         }
     }
 

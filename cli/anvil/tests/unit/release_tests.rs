@@ -3,11 +3,12 @@ use anvil::commands::release::{
     DEFAULT_COMMIT_MESSAGE_TEMPLATE, PackageDependencies, ReleaseKind, ReleasePlanItem,
     build_release_plan, bump_patch, bump_patch_versions, changed_workspace_dependencies,
     collect_package_dependencies, compute_package_layers, ensure_release_tags_absent,
-    get_transitive_dependencies, git_show_file_at_tag, is_docker_package, is_release_relevant_file,
-    latest_package_tag, nothing_to_release_message, package_changed_since_tag, package_tag_name,
-    print_dry_run_plan_with_layers, release_action_label, release_kind, release_order_graph,
-    render_commit_message, resolve_release_targets, resolve_single_package, set_manifest_version,
-    should_install_package, tag_exists, workspace_dependencies_table,
+    get_transitive_dependencies, git_show_file_at_tag, is_docker_package, is_extra_release_file,
+    is_release_relevant_file, latest_package_tag, nothing_to_release_message,
+    package_changed_since_tag, package_tag_name, print_dry_run_plan_with_layers,
+    release_action_label, release_kind, release_order_graph, render_commit_message,
+    resolve_release_targets, resolve_single_package, set_manifest_version, should_install_package,
+    tag_exists, workspace_dependencies_table,
 };
 use anvil::config::{
     Config, DockerConfig, DockerModuleConfig, DockerPackageOverride, InstallConfig,
@@ -122,6 +123,25 @@ fn is_release_relevant_file_accepts_templates_a_tool_embeds() {
         "templates/android/plugins/surface/kotlin/SurfaceHost.kt.tpl"
     ));
     assert!(is_release_relevant_file("templates/Cargo.toml.tpl"));
+}
+
+#[quench_test::test]
+fn extra_file_types_match_an_extension_or_a_whole_name() {
+    let extra = ["kt".to_string(), "gradlew".to_string()];
+    assert!(is_extra_release_file(
+        "templates/shell/SurfaceHost.kt",
+        &extra
+    ));
+    assert!(is_extra_release_file("templates/android/gradlew", &extra));
+    assert!(!is_extra_release_file(
+        "templates/android/gradlew.bat",
+        &extra
+    ));
+    assert!(!is_extra_release_file("README.md", &extra));
+    assert!(!is_extra_release_file(
+        "templates/shell/SurfaceHost.kt",
+        &[]
+    ));
 }
 
 #[quench_test::test]
@@ -354,6 +374,7 @@ fn resolve_release_targets_all_collects_release_and_docker_packages_without_dupl
     });
     let config = Config {
         release: anvil::config::ReleaseConfig {
+            extra_file_types: Vec::new(),
             registry: String::new(),
             packages: vec!["pkg-a".to_string()],
             commit_message_template: None,
@@ -393,6 +414,7 @@ fn resolve_release_targets_all_errors_when_a_configured_package_is_not_a_member(
         json!({ "workspace_root": "/workspace", "workspace_members": [], "packages": [] });
     let config = Config {
         release: anvil::config::ReleaseConfig {
+            extra_file_types: Vec::new(),
             registry: String::new(),
             packages: vec!["ghost-package".to_string()],
             commit_message_template: None,
@@ -569,7 +591,7 @@ fn package_changed_since_tag_is_false_for_head_diffed_against_itself() {
     let metadata = cargo_meta::cargo_metadata().unwrap();
     let root = cargo_meta::workspace_root(&metadata).unwrap();
     let package_dir = root.join("cli/anvil");
-    let changed = package_changed_since_tag(&root, &package_dir, "HEAD").unwrap();
+    let changed = package_changed_since_tag(&root, &package_dir, "HEAD", &[]).unwrap();
     assert!(!changed);
 }
 
@@ -581,7 +603,7 @@ fn package_changed_since_tag_errors_when_the_package_dir_is_outside_the_workspac
     let metadata = cargo_meta::cargo_metadata().unwrap();
     let root = cargo_meta::workspace_root(&metadata).unwrap();
     let outside = std::env::temp_dir();
-    let err = package_changed_since_tag(&root, &outside, "HEAD").unwrap_err();
+    let err = package_changed_since_tag(&root, &outside, "HEAD", &[]).unwrap_err();
     assert!(err.to_string().contains("is not under workspace root"));
 }
 

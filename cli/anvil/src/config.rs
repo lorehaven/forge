@@ -177,6 +177,10 @@ pub struct ReleaseConfig {
     /// for what an unset one falls back to.
     #[serde(default)]
     pub commit_message_template: Option<String>,
+    /// More files whose change makes a package due for release, on top of the built-in extensions: each entry is an
+    /// extension (`kt`) or a whole file name (`gradlew`).
+    #[serde(default)]
+    pub extra_file_types: Vec<String>,
     /// Gatehouse (including its base path) that `anvil login` mints application
     /// tokens at. Not a secret, so it lives here rather than in the secret file.
     #[serde(default)]

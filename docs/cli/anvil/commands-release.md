@@ -48,7 +48,7 @@ Without either flag the package whose directory is the current directory is used
 Anvil collects the targets and all their workspace dependencies (transitively, over every dependency table), sorts them into **layers** (layer 0 depends on nothing in the set; a later layer only on earlier ones; within a layer alphabetical), and decides per package whether it needs a release:
 
 * it has **no tag** `<package>-v*` yet (first release), or
-* a file with a release-relevant extension changed in the package's directory since its latest tag (`rs toml j2 feature ftl yaml yml sh py sql json proto css js html svg tpl`; docs and licences do not count), or a `publish = false` workspace library it depends on changed since that tag, or
+* a file with a release-relevant extension changed in the package's directory since its latest tag (`rs toml j2 feature ftl yaml yml sh py sql json proto css js html svg tpl txt`, and what [`[release] extra_file_types`](configuration.md) adds; docs and licences do not count), or a `publish = false` workspace library it depends on changed since that tag, or
 * a dependency taken with `{ workspace = true }` changed in the root `[workspace.dependencies]` since that tag, or
 * a workspace dependency of it is being released (propagated until stable).
 

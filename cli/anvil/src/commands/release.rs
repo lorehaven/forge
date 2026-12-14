@@ -39,6 +39,17 @@ pub fn is_release_relevant_file(path: &str) -> bool {
         .is_some_and(|ext| RELEASE_RELEVANT_EXTENSIONS.contains(&ext))
 }
 
+/// Whether `path` is one of the files `[release] extra_file_types` adds: by its extension or its whole name.
+#[must_use]
+pub fn is_extra_release_file(path: &str, extra: &[String]) -> bool {
+    let path = Path::new(path);
+    [path.extension(), path.file_name()]
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part.to_str())
+        .any(|part| extra.iter().any(|wanted| wanted == part))
+}
+
 /// A package's dependencies, split by how a change in them would be
 /// detected.
 #[derive(Debug)]
@@ -284,7 +295,12 @@ fn untracked_dependency_changed(
         .iter()
         .filter(|pkg| visited.contains(&pkg.name) && is_untracked(config, pkg))
     {
-        if package_changed_since_tag(workspace_root, &dep.dir, last_tag)? {
+        if package_changed_since_tag(
+            workspace_root,
+            &dep.dir,
+            last_tag,
+            &config.release.extra_file_types,
+        )? {
             return Ok(true);
         }
     }
@@ -337,15 +353,19 @@ pub fn build_release_plan(
         }
 
         if let Some(last_tag) = latest_package_tag(package_name)? {
-            let dir_changed = package_changed_since_tag(&workspace_root, &pkg.dir, &last_tag)?
-                || untracked_dependency_changed(
-                    config,
-                    &workspace,
-                    &workspace_root,
-                    &dep_graph,
-                    package_name,
-                    &last_tag,
-                )?;
+            let dir_changed = package_changed_since_tag(
+                &workspace_root,
+                &pkg.dir,
+                &last_tag,
+                &config.release.extra_file_types,
+            )? || untracked_dependency_changed(
+                config,
+                &workspace,
+                &workspace_root,
+                &dep_graph,
+                package_name,
+                &last_tag,
+            )?;
 
             if !workspace_dep_changes_by_tag.contains_key(&last_tag) {
                 let changed = changed_workspace_dependencies(&workspace_root, &last_tag)?;
@@ -501,6 +521,7 @@ pub fn package_changed_since_tag(
     workspace_root: &Path,
     package_dir: &Path,
     tag: &str,
+    extra_file_types: &[String],
 ) -> Result<bool> {
     let relative_dir = package_dir.strip_prefix(workspace_root).with_context(|| {
         format!(
@@ -526,7 +547,9 @@ pub fn package_changed_since_tag(
     let has_changes = String::from_utf8(output.stdout)
         .context("Invalid UTF-8 in git diff output")?
         .lines()
-        .any(is_release_relevant_file);
+        .any(|file| {
+            is_release_relevant_file(file) || is_extra_release_file(file, extra_file_types)
+        });
     Ok(has_changes)
 }
 

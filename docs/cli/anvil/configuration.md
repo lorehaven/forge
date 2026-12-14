@@ -83,6 +83,7 @@ Add `.anvil/` to `.dockerignore`. Keys not listed below are silently ignored by 
 | `packages` | array of string | `[]` | Packages `release --all` covers (plus all Docker module packages). |
 | `commit_message_template` | string | `release: bump package versions ({summary})` | Placeholders `{summary}`, `{changelog}`, `{count}`. |
 | `gatehouse_url` | string | none | Gatehouse (with base path) used by `login` when `--gatehouse-url` is absent. Not a secret. |
+| `extra_file_types` | array of string | `[]` | More files whose change makes a package due for release: extensions (`kt`) or whole file names (`gradlew`), added to the [built-in ones](commands-release.md). |
 
 ## [artifacts]
 
