@@ -381,6 +381,10 @@ fn serve_command(
 
 #[async_trait]
 impl InstanceBackend for NativeBackend {
+    fn name(&self) -> &'static str {
+        "native"
+    }
+
     async fn list_instances(&self) -> Result<Vec<Instance>, String> {
         let mut instances = Vec::new();
         let records = LAUNCH_RECORDS.read().unwrap().clone();

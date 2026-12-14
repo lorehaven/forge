@@ -143,6 +143,7 @@ fn caps(models: bool, vllm: bool, all: bool) -> Capabilities {
         can_stop: all,
         can_delete_model: all,
         namespace: "native".into(),
+        backend: "native".into(),
         default_engine: "bellows".into(),
     }
 }

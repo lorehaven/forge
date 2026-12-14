@@ -159,6 +159,28 @@ impl Client {
     }
 }
 
+impl Client {
+    /// Says that the account `owner` was deleted: Mailroom removes its mailbox and keeps the name empty until a new account
+    /// signs in. Only Gatehouse's client may; fine to repeat.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`], transient when Mailroom or Gatehouse could not be reached.
+    pub async fn remove_account(&self, owner: &str) -> Result<(), Failure> {
+        match self
+            .http
+            .post::<_, quench_serde::Value>(
+                &format!("/api/v1/accounts/{owner}/remove"),
+                &quench_serde::json!({}),
+            )
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(e) => Err(classify(&e.to_string())),
+        }
+    }
+}
+
 /// Reads the HTTP status out of the client's `HTTP 429 Too Many Requests: ...` message (or a token refusal), and decides
 /// whether a later retry could help. Anything that is not a clear 4xx is treated as transient: the network is the likelier cause.
 #[must_use]

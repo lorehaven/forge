@@ -1,6 +1,6 @@
 //! `/api/v1/admin/...`: the administrator's panel. The gate has already required `mailroom:admin`.
 
-use super::{Caller, done, reply};
+use super::{Caller, MachineCaller, done, reply};
 use crate::admin;
 use crate::app::App;
 use mailroom_core::admin::SettingsInput;
@@ -66,6 +66,20 @@ pub async fn remove_mailbox(
     done(admin::delete_mailbox(&app, &caller.name, &owner).await)
 }
 
+#[post("/api/v1/accounts/{owner}/remove")]
+pub async fn remove_account(
+    Inject(app): Inject<App>,
+    caller: MachineCaller,
+    Path(owner): Path<String>,
+) -> Response {
+    // A body, not 204: the service client reads every answer as JSON.
+    reply(
+        admin::remove_account(&app, &caller.0, &owner)
+            .await
+            .map(|()| quench_serde::json!({})),
+    )
+}
+
 #[get("/api/v1/admin/deliveries")]
 pub async fn deliveries(Inject(app): Inject<App>, Query(q): Query<PageQuery>) -> Response {
     reply(admin::deliveries(&app, q.offset.unwrap_or(0), q.limit.unwrap_or(50)).await)
@@ -84,6 +98,7 @@ pub fn register_routes() {
     let _ = disable as fn(_, _, _) -> _;
     let _ = enable as fn(_, _, _) -> _;
     let _ = remove_mailbox as fn(_, _, _) -> _;
+    let _ = remove_account as fn(_, _, _) -> _;
     let _ = deliveries as fn(_, _) -> _;
     let _ = audit as fn(_, _) -> _;
 }

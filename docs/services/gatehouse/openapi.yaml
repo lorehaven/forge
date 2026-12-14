@@ -749,6 +749,35 @@ paths:
                   - write
         '401':
           description: Missing, invalid or revoked token (empty body).
+  /api/v1/audit:
+    get:
+      tags:
+      - audit
+      summary: The audit log
+      description: Administrative changes, newest first, at most 200. Literal administrators only.
+      security:
+      - bearerAuth: []
+      - sessionCookie: []
+      parameters:
+      - name: name
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Only what this user did, or had done to them.
+      responses:
+        '200':
+          description: The entries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLog'
+        '401':
+          description: Missing, invalid or revoked token.
+        '403':
+          description: Not an administrator (empty body).
+        '500':
+          description: The log cannot be read (empty body).
   /api/v1/me/tokens:
     post:
       tags:
@@ -1094,6 +1123,35 @@ paths:
                 $ref: '#/components/schemas/Problem'
               example:
                 error: ui_admin_forbidden
+  /api/v1/ui/admin/audit:
+    get:
+      tags:
+      - pages
+      summary: The audit log
+      description: Administrative changes, newest first, at most 200. Literal administrators only.
+      security:
+      - bearerAuth: []
+      - sessionCookie: []
+      parameters:
+      - name: name
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Only what this user did, or had done to them.
+      responses:
+        '200':
+          description: The entries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLog'
+        '401':
+          description: Missing, invalid or revoked token.
+        '403':
+          description: Not an administrator (empty body).
+        '500':
+          description: The log cannot be read (empty body).
   /api/v1/ui/admin/users:
     get:
       tags:
@@ -2704,6 +2762,37 @@ paths:
           description: Not available.
 components:
   schemas:
+    AuditLog:
+      type: object
+      required:
+      - name
+      - entries
+      properties:
+        name:
+          type: string
+          description: The name the entries were narrowed to; empty for all.
+        entries:
+          type: array
+          items:
+            type: object
+            required:
+            - at
+            - actor
+            - action
+            - target
+            - detail
+            properties:
+              at:
+                type: string
+              actor:
+                type: string
+              action:
+                type: string
+              target:
+                type: string
+                description: The user acted on; empty for signing key rotation.
+              detail:
+                type: string
     Permissions:
       type: object
       description: 'Grants as `{service: [action, ...]}`. Actions are plain catalog names (`read`) or

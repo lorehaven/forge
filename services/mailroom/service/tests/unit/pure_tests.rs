@@ -63,8 +63,12 @@ fn the_gate_decides_by_path_and_method() {
         Need::Write
     );
     assert_eq!(
-        need(&Method::DELETE, "/mailroom/api/v1/accounts/1", api),
+        need(&Method::DELETE, "/mailroom/api/v1/drafts/1", api),
         Need::Write
+    );
+    assert_eq!(
+        need(&Method::POST, "/mailroom/api/v1/accounts/ann/remove", api),
+        Need::Accounts
     );
     assert_eq!(
         need(&Method::GET, "/mailroom/api/v1/admin/stats", api),

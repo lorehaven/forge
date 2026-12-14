@@ -2,7 +2,7 @@
 //! named bundles, the account's state and what an administrator can do about it). The forms are posted by the browser to
 //! `/ui/admin/users...`, which redirects back here with `?ok=` or `?err=`; the service checks the catalog action each time.
 
-use gatehouse_core::{AdminUser, AdminUserRow, AdminUsers, notice, segment};
+use gatehouse_core::{AdminUser, AdminUserRow, AdminUsers, AuditEntry, AuditLog, notice, segment};
 use quench_ui::prelude::*;
 use quench_ui::router::{RouteContext, link};
 
@@ -68,6 +68,12 @@ fn list(env: &Env, users: &AdminUsers, flash: Option<gatehouse_core::Notice>) ->
         .class("admin-container")
         .child(flash.map(|n| super::notice(env, &n)))
         .child(panel(env, "ui_admin_users_title", rows))
+        .child(users.admin.then(|| {
+            link(&env.path("/admin/audit"))
+                .class("gh-btn")
+                .attr("id", "audit-link")
+                .text(env.t.t("ui_admin_audit_title"))
+        }))
         // Omitted, not disabled, when the action is out of reach entirely.
         .child(users.can_create.then(|| create_panel(env, users.admin)))
 }
@@ -184,6 +190,87 @@ fn create_panel(env: &Env, show_role_select: bool) -> Element {
         .child(hint(env, "ui_admin_new_hint"))
         .child(submit(env, "ui_admin_create"));
     panel(env, "ui_admin_create_title", form)
+}
+
+pub fn admin_audit(env: &Env, state: &State, ctx: &RouteContext) -> View {
+    let name = query(ctx).get("name").unwrap_or_default().to_string();
+    state.audit.set(None);
+    (env.ask)(Request::AdminAudit(name));
+    let (env, log, problem) = (env.clone(), state.audit.clone(), state.problem.clone());
+    View::dynamic(move || {
+        if let Some(view) = refused(&env, problem.get().as_ref()) {
+            return view;
+        }
+        log.get()
+            .map_or_else(|| waiting(&env), |log| audit_list(&env, &log).into_view())
+    })
+}
+
+fn audit_row(env: &Env, entry: &AuditEntry) -> Element {
+    let action = env
+        .t
+        .t(&format!("ui_audit_{}", entry.action.replace('-', "_")));
+    div()
+        .class("gh-user-row")
+        .attr("data-action", entry.action.clone())
+        .child(
+            div()
+                .class("gh-user-main")
+                .child(span().class("gh-username").text(entry.target.clone()))
+                .child(span().class("gh-roles").text(action)),
+        )
+        .child(
+            div()
+                .class("gh-user-grants")
+                .child(span().class("gh-grants").text(entry.detail.clone())),
+        )
+        .child(
+            span()
+                .class("gh-hint")
+                .text(format!("{} \u{b7} {}", entry.actor, entry.at)),
+        )
+}
+
+fn audit_list(env: &Env, log: &AuditLog) -> Element {
+    // A plain GET form: the name ends up in the address, so a search can be bookmarked.
+    let search = form()
+        .attr("method", "get")
+        .attr("action", env.path("/admin/audit"))
+        .class("gh-form")
+        .attr("id", "audit-search")
+        .child(
+            div()
+                .class("gh-field")
+                .child(
+                    label()
+                        .attr("for", "audit-name")
+                        .text(env.t.t("ui_admin_audit_name")),
+                )
+                .child(
+                    input()
+                        .class("gh-input")
+                        .attr("id", "audit-name")
+                        .attr("name", "name")
+                        .attr("type", "text")
+                        .attr("value", log.name.clone()),
+                ),
+        )
+        .child(submit(env, "ui_admin_audit_search"));
+    let mut rows = div().class("gh-rows").attr("id", "audit");
+    if log.entries.is_empty() {
+        rows = rows.child(
+            p().attr("id", "no-audit")
+                .class("fui-empty")
+                .text(env.t.t("ui_admin_audit_empty")),
+        );
+    }
+    for entry in &log.entries {
+        rows = rows.child(audit_row(env, entry));
+    }
+    div()
+        .class("admin-container")
+        .child(panel(env, "ui_admin_audit_title", search))
+        .child(panel(env, "ui_admin_audit_title", rows))
 }
 
 pub fn admin_user(env: &Env, state: &State, ctx: &RouteContext) -> View {

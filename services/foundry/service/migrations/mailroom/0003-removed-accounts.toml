@@ -1,0 +1,14 @@
+[[migrations]]
+id = "0003-removed-accounts"
+author = "mailroom-service"
+since = "0.1.0"
+
+# Accounts Gatehouse deleted. While a name is here nothing makes a mailbox for it; the first sign-in with a token issued after
+# `removed` (seconds) is a new account of the same name, and takes the row away.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.removed_accounts (
+    owner TEXT PRIMARY KEY,
+    removed BIGINT NOT NULL
+);
+"""

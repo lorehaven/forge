@@ -1065,6 +1065,7 @@ components:
       - can_stop
       - can_delete_model
       - namespace
+      - backend
       - default_engine
       properties:
         models_dashboard:
@@ -1082,6 +1083,10 @@ components:
         namespace:
           type: string
           description: '`native`, `mock`, or the Kubernetes namespace (INFERENCE_K8S_NAMESPACE, else the pod''s, else `default`).'
+        backend:
+          type: string
+          description: What runs instances (`native`, `kubernetes`, `mock`), or `unavailable` when the configured one could
+            not be set up.
         default_engine:
           type: string
           description: The engine of a launch that names none (SWITCHBOARD_DEFAULT_ENGINE, default `bellows`); the launch

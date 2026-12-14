@@ -7,8 +7,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gatehouse_core::{
-    Account, AdminUser, AdminUsers, ConfirmEmail, Dashboard, MfaEnrollRequest, MfaEnrollment,
-    UnsubscribeInfo,
+    Account, AdminUser, AdminUsers, AuditLog, ConfirmEmail, Dashboard, MfaEnrollRequest,
+    MfaEnrollment, UnsubscribeInfo,
 };
 use quench_ui::i18n::I18n;
 use quench_ui::prelude::*;
@@ -31,6 +31,8 @@ pub enum Request {
     AdminUsers,
     /// One user, with the catalog.
     AdminUser(String),
+    /// The audit log, narrowed to a name (empty for everything).
+    AdminAudit(String),
     /// The address the confirmation link (this token) would set.
     ConfirmEmail(String),
     /// The kind of notification this unsubscribe link (token) ends.
@@ -53,6 +55,7 @@ pub enum Msg {
     MfaRefused(String),
     AdminUsers(Box<AdminUsers>),
     AdminUser(Box<AdminUser>),
+    AdminAudit(Box<AuditLog>),
     ConfirmEmail(ConfirmEmail),
     UnsubscribeInfo(UnsubscribeInfo),
     /// The subscription is ended.
@@ -160,6 +163,7 @@ pub(crate) struct State {
     pub account: Signal<Option<Account>>,
     pub enrollment: Signal<Option<MfaEnrollment>>,
     pub admin_users: Signal<Option<AdminUsers>>,
+    pub audit: Signal<Option<AuditLog>>,
     pub admin_user: Signal<Option<AdminUser>>,
     pub confirm: Signal<Option<ConfirmEmail>>,
     pub unsubscribe: Signal<Option<UnsubscribeInfo>>,
@@ -211,6 +215,10 @@ fn receive(state: &State, router: &Router, base: &str, m: Msg) {
             state.problem.set(None);
             state.admin_user.set(Some(*user));
         }
+        Msg::AdminAudit(log) => {
+            state.problem.set(None);
+            state.audit.set(Some(*log));
+        }
         Msg::ConfirmEmail(confirm) => state.confirm.set(Some(confirm)),
         Msg::UnsubscribeInfo(info) => state.unsubscribe.set(Some(info)),
         Msg::Unsubscribed => state.unsubscribed.set(true),
@@ -230,6 +238,7 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
         account: create_signal(None),
         enrollment: create_signal(None),
         admin_users: create_signal(None),
+        audit: create_signal(None),
         admin_user: create_signal(None),
         confirm: create_signal(None),
         unsubscribe: create_signal(None),
@@ -298,6 +307,7 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
                 .route(&ui("/admin/users"), screen(screens::admin_users))
                 .route(&ui("/admin/users/"), screen(screens::admin_users))
                 .route(&ui("/admin/users/:username"), screen(screens::admin_user))
+                .route(&ui("/admin/audit"), screen(screens::admin_audit))
                 .not_found({
                     let env = env.clone();
                     move |_| screens::not_found(&env)

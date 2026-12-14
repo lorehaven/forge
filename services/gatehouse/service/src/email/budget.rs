@@ -50,6 +50,11 @@ impl Sender for BudgetedSender {
         self.spend().await?;
         self.inner.send(to, mail).await
     }
+
+    // Not a message: it costs nothing from the budget.
+    async fn forget(&self, username: &str) -> Result<(), SendError> {
+        self.inner.forget(username).await
+    }
 }
 
 impl std::fmt::Debug for BudgetedSender {

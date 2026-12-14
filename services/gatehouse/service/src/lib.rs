@@ -5,6 +5,7 @@
 
 pub mod api;
 pub mod app_tokens;
+pub mod audit;
 pub mod avatar;
 pub mod bootstrap;
 pub mod catalog;

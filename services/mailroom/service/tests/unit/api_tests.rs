@@ -196,6 +196,76 @@ async fn nothing_works_without_signing_in() {
 }
 
 #[quench_test::test]
+async fn a_deleted_account_leaves_no_mailbox_for_the_next_one_of_its_name() {
+    db!();
+    let api = api().await;
+    let old = api.token("ann", "mailroom:write").await;
+    api.env.people(&["ann"]).await;
+    api.env
+        .service_mail("conveyor", &["ann"], "private", "for the first ann")
+        .await
+        .unwrap();
+    let path = "/api/v1/accounts/ann/remove";
+
+    // Only Gatehouse's own machine identity may say so.
+    for (user, scope) in [("conveyor-publish", "service"), ("adam", "mailroom:admin")] {
+        let token = api.token(user, scope).await;
+        let r = api
+            .send_json(Method::POST, path, &token, &Compose::default())
+            .await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{user}");
+    }
+    let gatehouse = api.token("gatehouse-mailroom", "service").await;
+    for _ in 0..2 {
+        let r = api
+            .send_json(Method::POST, path, &gatehouse, &Compose::default())
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    }
+
+    // The deleted account's token does not open a new mailbox, and no service makes one either.
+    assert_eq!(
+        api.get("/api/v1/folders", &old).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let late = api
+        .env
+        .service_mail("conveyor", &["ann"], "late", "after the deletion")
+        .await;
+    assert!(late.is_err(), "{late:?}");
+    assert!(
+        api.env
+            .app
+            .store
+            .mailbox_get("ann")
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // A token issued afterwards is a new account: an empty mailbox, open to services again.
+    let mut claims = Claims::for_audiences(
+        "ann".into(),
+        vec!["mailroom".into()],
+        "mailroom:write".into(),
+        None,
+        900,
+    );
+    claims.iat += 5;
+    let new = api.jwt.encode_claims(&claims).await.unwrap();
+    assert_eq!(
+        api.get("/api/v1/folders", &new).await.status,
+        StatusCode::OK
+    );
+    assert!(api.env.folder("ann", "inbox").await.is_empty());
+    api.env
+        .service_mail("conveyor", &["ann"], "hello", "to the second ann")
+        .await
+        .unwrap();
+    assert_eq!(api.env.folder("ann", "inbox").await.len(), 1);
+}
+
+#[quench_test::test]
 async fn each_grant_opens_only_its_own_doors() {
     db!();
     let api = api().await;

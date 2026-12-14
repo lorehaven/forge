@@ -141,6 +141,41 @@ pub async fn delete_mailbox(app: &App, actor: &str, owner: &str) -> Result<()> {
     app.store.audit(actor, "delete-mailbox", owner, "").await
 }
 
+/// Gatehouse deleted the account `owner`: its mailbox goes, and nothing makes a new one until somebody signs in under that
+/// name with a token issued from now on. Fine to repeat, and for a name that never had a mailbox.
+///
+/// # Errors
+///
+/// A database failure.
+pub async fn remove_account(app: &App, actor: &str, owner: &str) -> Result<()> {
+    // First, so that a delivery arriving now does not put a mailbox back.
+    app.store.account_removed(owner, now()).await?;
+    let had = app.store.mailbox_delete(owner).await?;
+    app.store
+        .audit(
+            actor,
+            "remove-account",
+            owner,
+            if had { "mailbox deleted" } else { "no mailbox" },
+        )
+        .await
+}
+
+/// Lets a person's token in: one issued before their name's account was deleted is refused, a later one is a new account.
+///
+/// # Errors
+///
+/// [`Error::Forbidden`] for a token of the deleted account.
+pub async fn admit(app: &App, owner: &str, issued: i64) -> Result<()> {
+    let Some(removed) = app.store.account_removed_at(owner).await? else {
+        return Ok(());
+    };
+    if issued <= removed {
+        return Err(Error::Forbidden);
+    }
+    app.store.account_returned(owner).await
+}
+
 /// What the services delivered, newest first.
 ///
 /// # Errors

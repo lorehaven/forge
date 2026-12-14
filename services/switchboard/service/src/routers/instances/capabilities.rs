@@ -1,13 +1,14 @@
 //! What the signed-in person may do and what the service has switched on: the client reads it once to decide which
 //! screens and buttons to show (the old pages decided this on the server, per request).
 
-use crate::routers::instances::backend::ManagementMode;
+use crate::routers::instances::backend::{InstanceBackend, ManagementMode};
 use crate::routers::instances::setting;
 use crate::routers::models::mod_impl::{OptionalClaims, can};
 use crate::routers::{inference_management_enabled, models_dashboard_enabled};
 use quench_auth::domain::jwt::JwtConfig;
 use quench_http::prelude::{Inject, Json, get};
 use quench_serde::Serialize;
+use std::sync::Arc;
 
 // Plain yes/no answers the client reads one by one: not a state machine.
 #[allow(clippy::struct_excessive_bools)]
@@ -22,6 +23,9 @@ pub struct Capabilities {
     pub can_delete_model: bool,
     /// Where instances run (`native`, `mock`, or the Kubernetes namespace): the launch form's namespace.
     pub namespace: String,
+    /// What is running instances: `native`, `kubernetes`, `mock`, or `unavailable` when the configured one could not be
+    /// set up (launches then fail with the reason).
+    pub backend: String,
     /// The engine a launch runs on when it names none (`SWITCHBOARD_DEFAULT_ENGINE`): the launch form's choice.
     pub default_engine: String,
 }
@@ -47,6 +51,7 @@ pub fn instance_namespace() -> String {
 pub async fn get_capabilities(
     OptionalClaims(claims): OptionalClaims,
     Inject(config): Inject<JwtConfig>,
+    Inject(backend): Inject<Arc<dyn InstanceBackend>>,
 ) -> Json<Capabilities> {
     Json(Capabilities {
         models_dashboard: models_dashboard_enabled(),
@@ -55,6 +60,7 @@ pub async fn get_capabilities(
         can_stop: can(claims.as_ref(), &config, "stop"),
         can_delete_model: can(claims.as_ref(), &config, "delete-model"),
         namespace: instance_namespace(),
+        backend: backend.name().to_string(),
         default_engine: crate::routers::instances::default_engine()
             .name()
             .to_string(),
@@ -68,6 +74,7 @@ pub async fn get_capabilities(
 pub async fn get_capabilities_legacy(
     claims: OptionalClaims,
     Inject(config): Inject<JwtConfig>,
+    backend: Inject<Arc<dyn InstanceBackend>>,
 ) -> Json<Capabilities> {
-    get_capabilities(claims, Inject(config)).await
+    get_capabilities(claims, Inject(config), backend).await
 }

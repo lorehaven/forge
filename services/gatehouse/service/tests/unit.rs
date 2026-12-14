@@ -1,6 +1,8 @@
 // The custom harness does not set `cfg(test)`, so clippy no longer treats these files as test code.
 #![allow(clippy::wildcard_imports)]
 
+#[path = "unit/account_removal_tests.rs"]
+mod account_removal_tests;
 #[path = "unit/api_app_tokens_tests.rs"]
 mod api_app_tokens_tests;
 #[path = "unit/api_auth_tests.rs"]
@@ -15,6 +17,8 @@ mod api_pages_tests;
 mod api_test_tokens_tests;
 #[path = "unit/api_users_tests.rs"]
 mod api_users_tests;
+#[path = "unit/audit_tests.rs"]
+mod audit_tests;
 #[path = "unit/bootstrap_tests.rs"]
 mod bootstrap_tests;
 #[path = "unit/catalog_tests.rs"]

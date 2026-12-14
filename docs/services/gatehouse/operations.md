@@ -56,6 +56,14 @@ Fixed windows counted in the cache store (shared by replicas; a store error coun
 
 The client address is `X-Real-IP`, else the last entry of `X-Forwarded-For` if it parses as an IP address, else the shared bucket `unknown`. It is only as trustworthy as the proxy that sets the headers (ingress-nginx with `externalTrafficPolicy: Local` overwrites them); every per-address limit is therefore backed by a per-account or per-address one. Limits are not configurable.
 
+## Audit log
+
+Every administrative change made through the JSON API or the admin pages is recorded: `user-create`, `user-invite`, `invite-resend`, `user-update`, `permissions-replace`, `template-apply`, `user-delete`, `user-disable`, `user-enable`, `user-unlock`, `mfa-disable`, `signing-keys-rotate`. The entry names who did it, whom it concerned and, for a change of access, the roles and grants before and after (`roles: user -> admin; granted warehouse:read; revoked sage:read`). Passwords are never recorded, only that one was set. What people do to their own account is not an entry.
+
+A literal administrator reads it at `/ui/admin/audit` (linked from the user list) or `GET /api/v1/audit?name=`, newest first, 200 at a time. Each entry is also a log line starting `audit:`. If the table cannot be written, the change still stands, the failure is logged and that line is what remains.
+
+The table needs migration `auth/0013-audit-log`: apply it (Foundry) before this version of Gatehouse.
+
 ## Failure modes
 
 | Symptom | Cause | Effect |

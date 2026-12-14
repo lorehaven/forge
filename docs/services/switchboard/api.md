@@ -64,6 +64,7 @@ Example `200`:
   "can_stop": true,
   "can_delete_model": false,
   "namespace": "native",
+  "backend": "native",
   "default_engine": "bellows"
 }
 ```
@@ -752,6 +753,7 @@ Example `200`:
 | can_stop | boolean | yes |  |
 | can_delete_model | boolean | yes |  |
 | namespace | string | yes | `native`, `mock`, or the Kubernetes namespace (INFERENCE_K8S_NAMESPACE, else the pod's, else `default`). |
+| backend | string | yes | What runs instances: `native`, `kubernetes`, `mock`, or `unavailable` when the configured one could not be set up. |
 | default_engine | string | yes | The engine of a launch that names none (SWITCHBOARD_DEFAULT_ENGINE, default `bellows`); the launch form starts on it. |
 
 ### Instance

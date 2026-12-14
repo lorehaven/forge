@@ -54,14 +54,17 @@ The four Gatehouse messages that carry a link granting something (verification, 
 mailbox would let whoever holds a live session of that account (a stolen cookie, XSS elsewhere in the estate) set a new password
 and keep the account. They are written to Gatehouse's log (`visit <link> to ...`) for the administrator to hand over. Those
 lines contain single-use tokens: anyone who can read Gatehouse's log can take over the account the token belongs to. The
-administrator can already do that, but **log aggregation extends the audience** (the observability overlay ships logs to Loki): keep
-`visit ` lines out of that pipeline, or accept the wider audience while a link is live. `GATEHOUSE_LOG_ACCOUNT_LINKS=false`
-turns them off, and then these four messages fail with an error. This is the largest residual risk of the design.
+administrator can already do that. So that log aggregation does not widen the audience, the observability overlay replaces every
+`token=...` with `token=[redacted]` before a line reaches Loki; read the link with `kubectl logs deploy/gatehouse`. Another log
+pipeline has to do the same. `GATEHOUSE_LOG_ACCOUNT_LINKS=false`
+turns them off, and then these four messages fail with an error. Whoever can read the pod's own log is the residual risk.
 
 ## Residual risks (accepted, with the reason)
 
-- **Mailbox identity is the user name.** A new Gatehouse user with the name of a deleted one would inherit that mailbox. Delete
-  the mailbox in the panel when deleting the user (the runbook says so).
+- **Mailbox identity is the user name.** Deleting a user in Gatehouse removes the mailbox first (`POST
+  /api/v1/accounts/{name}/remove`, Gatehouse's machine client alone) and is refused if Mailroom cannot do it. The name then has
+  no mailbox until someone signs in with a token issued after the deletion, so neither a leftover token nor a late service
+  message brings the old one back. A user removed by editing Gatehouse's database bypasses this.
 - **Anyone with a grant can list user names** (`/people` completes names; writing to a missing name says "has no mailbox"). A
   home estate's user list is not secret; a public one would need an allow-list.
 - **A mailbox can be filled by others**: any person with `write` may send up to their hourly limit of 1 MB messages to a victim
@@ -87,11 +90,11 @@ no gate bypass, no CSRF or XSS path, and these problems. "Fixed" means code and 
 |---|---|---|
 | 1 | Mailroom lower-cased the user name, Gatehouse's names are case-sensitive: a user `Alice` with a grant would read `alice`'s inbox, reset links included | **Fixed**: the owner is the exact name; a name with capitals has no mailbox; a service must name recipients exactly |
 | 2 | A reset link in the account's own mailbox turns a hijacked session into permanent takeover | **Fixed**: the four link messages are never delivered to a mailbox (log hand-over only) |
-| 3 | Links logged at info level are shipped to Loki | **Mitigated, documented**: this is the cost of hand-over; see above and the runbook. Opt-out `GATEHOUSE_LOG_ACCOUNT_LINKS=false` |
+| 3 | Links logged at info level are shipped to Loki | **Fixed**: the observability overlay redacts `token=` before anything reaches Loki; a link is read with `kubectl logs`. Opt-out of logging them at all: `GATEHOUSE_LOG_ACCOUNT_LINKS=false` |
 | 4 | CPU/memory DoS by unbounded recipient and attachment lists before validation; 60 MB of uploads read before the cap check | **Fixed**: ≤50 recipients and ≤10 attachment ids checked first; attachment size is summed in SQL before any bytes are read |
 | 5 | The sender's `sent` copy bypassed the quota; the quota check was not atomic | **Fixed**: the author's mailbox is checked; every mailbox is locked and rechecked inside the transaction (test: five parallel deliveries into a 1 MB mailbox deliver exactly two) |
 | 6 | Mailbox bombing; budgets counted calls, not recipients; a retry was charged | **Partly fixed**: limits count recipients and a retry is not charged. **Accepted**: no block list, no priority for Gatehouse, no cap on mailboxes a service may create |
-| 7 | Mailbox identity reuse after a user is deleted | **Open, documented**: delete the mailbox with the user (runbook). Gatehouse does not tell Mailroom |
+| 7 | Mailbox identity reuse after a user is deleted | **Fixed**: Gatehouse has Mailroom remove the mailbox before it deletes the user; the name stays empty until a newer token signs in |
 | 8 | A Gatehouse user named `alice@ennor.ddns.net` injects Gatehouse-authored mail into `alice` | **Fixed**: a service's recipient list takes names only, no addresses |
 | 9 | A person named like a service could send as it | **Fixed**: service names are reserved and have no mailbox |
 | 10 | `/people` enumerates mailboxes | **Mitigated**: an empty prefix lists nothing. Accepted for a home estate |

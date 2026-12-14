@@ -9,11 +9,13 @@ pub mod native;
 pub mod reaper;
 pub mod stop;
 pub mod types;
+pub mod unavailable;
 
 use crate::routers::instances::backend::{InstanceBackend, ManagementMode};
 use crate::routers::instances::kubernetes::KubernetesBackend;
 use crate::routers::instances::mock::MockBackend;
 use crate::routers::instances::native::NativeBackend;
+use crate::routers::instances::unavailable::UnavailableBackend;
 use quench_auth::domain::jwt::JwtConfig;
 use quench_auth::http::middleware::auth::Auth;
 use quench_http::prelude::{Endpoint, OnPathPrefix, wrap};
@@ -25,6 +27,8 @@ pub use types::*;
 
 // Initialization
 
+/// The configured backend. Never another one in its place: when it cannot be set up, everything about instances fails and
+/// says why.
 #[must_use]
 pub fn init_backend() -> Arc<dyn InstanceBackend> {
     let mode = ManagementMode::from_env();
@@ -36,11 +40,9 @@ pub fn init_backend() -> Arc<dyn InstanceBackend> {
         ManagementMode::Kubernetes => match KubernetesBackend::new() {
             Ok(e) => Arc::new(e),
             Err(err) => {
-                quench_log::error!(
-                    "Failed to initialize the Kubernetes backend: {}. Falling back to Native.",
-                    err
-                );
-                Arc::new(NativeBackend)
+                let reason = format!("the Kubernetes backend cannot be set up: {err}");
+                quench_log::error!("{reason}. No instance can be launched until this is fixed.");
+                Arc::new(UnavailableBackend::new(reason))
             }
         },
     }
@@ -74,12 +76,12 @@ pub fn register_routes() {
     let _ = list::list_instances_alias as fn(_) -> _;
     let _ = launch::launch_instance as fn(_, _, _, _) -> _;
     let _ = launch::launch_instance_form as fn(_, _, _, _) -> _;
-    let _ = capabilities::get_capabilities as fn(_, _) -> _;
+    let _ = capabilities::get_capabilities as fn(_, _, _) -> _;
     let _ = stop::stop_instance as fn(_, _, _, _) -> _;
     let _ = list::list_instances_canonical_legacy as fn(_) -> _;
     let _ = list::list_instances_alias_legacy as fn(_) -> _;
     let _ = launch::launch_instance_legacy as fn(_, _, _, _) -> _;
     let _ = launch::launch_instance_form_legacy as fn(_, _, _, _) -> _;
-    let _ = capabilities::get_capabilities_legacy as fn(_, _) -> _;
+    let _ = capabilities::get_capabilities_legacy as fn(_, _, _) -> _;
     let _ = stop::stop_instance_legacy as fn(_, _, _, _) -> _;
 }

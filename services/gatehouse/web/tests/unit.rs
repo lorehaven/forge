@@ -63,6 +63,12 @@ fn the_reads_go_to_the_page_api_and_come_back_as_messages() {
             "AdminUsers",
         ),
         (
+            Request::AdminAudit("ola k".into()),
+            "/api/v1/ui/admin/audit?name=ola%20k",
+            r#"{"name":"ola k","entries":[]}"#,
+            "AdminAudit",
+        ),
+        (
             Request::AdminUser("ola k".into()),
             "/api/v1/ui/admin/users/ola%20k",
             USER,

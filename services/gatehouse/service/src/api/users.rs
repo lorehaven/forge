@@ -1,6 +1,7 @@
 //! Realm user administration API - JSON surface over [`crate::realm`]; each route needs a catalog action.
 
 use crate::PublicBase;
+use crate::audit;
 use crate::catalog::PermissionCatalog;
 use crate::email::{Mail, Sender};
 use crate::invites;
@@ -274,6 +275,19 @@ async fn create_user(
 
     match created {
         Ok(user) => {
+            let action = if request.invite {
+                "user-invite"
+            } else {
+                "user-create"
+            };
+            audit::record(
+                &db,
+                &actor.0.sub,
+                action,
+                &user.username,
+                &audit::changes(None, &user),
+            )
+            .await;
             let mut view = UserView::from(&user);
             if request.invite {
                 let sent = invites::send_invite(&tokens, &**mailer, &base, &user, None).await;
@@ -300,6 +314,7 @@ async fn update_user(
     Inject(mailer): Inject<Arc<dyn Sender>>,
 ) -> Response {
     let password_changed = request.password.is_some();
+    let before = realm::get(&db, &username).await.ok();
     let changes = UserChanges {
         password: request.password,
         roles: request.roles,
@@ -319,6 +334,18 @@ async fn update_user(
     .await
     {
         Ok(user) => {
+            let mut detail = audit::changes(before.as_ref(), &user);
+            if password_changed {
+                detail = ["password set", &detail].join("; ");
+            }
+            audit::record(
+                &db,
+                &actor.0.sub,
+                "user-update",
+                &username,
+                detail.trim_end_matches("; "),
+            )
+            .await;
             if password_changed {
                 notices::notify(&**mailer, &user, &Mail::PasswordChanged, None).await;
             }
@@ -337,6 +364,7 @@ async fn replace_permissions(
     Inject(db): Inject<Db>,
     Inject(sessions): Inject<SessionDb>,
 ) -> Response {
+    let before = realm::get(&db, &username).await.ok();
     match realm::replace_permissions(
         &db,
         &catalog,
@@ -347,7 +375,11 @@ async fn replace_permissions(
     )
     .await
     {
-        Ok(user) => json_ok(&UserView::from(&user)),
+        Ok(user) => {
+            let detail = audit::changes(before.as_ref(), &user);
+            audit::record(&db, &actor.0.sub, "permissions-replace", &username, &detail).await;
+            json_ok(&UserView::from(&user))
+        }
         Err(err) => problem(&err),
     }
 }
@@ -361,6 +393,7 @@ async fn apply_template(
     Inject(db): Inject<Db>,
     Inject(sessions): Inject<SessionDb>,
 ) -> Response {
+    let before = realm::get(&db, &username).await.ok();
     match realm::apply_template(
         &db,
         &catalog,
@@ -371,7 +404,22 @@ async fn apply_template(
     )
     .await
     {
-        Ok(user) => json_ok(&UserView::from(&user)),
+        Ok(user) => {
+            let detail = format!(
+                "template {}; {}",
+                request.template,
+                audit::changes(before.as_ref(), &user)
+            );
+            audit::record(
+                &db,
+                &actor.0.sub,
+                "template-apply",
+                &username,
+                detail.trim_end_matches("; "),
+            )
+            .await;
+            json_ok(&UserView::from(&user))
+        }
         Err(err) => problem(&err),
     }
 }
@@ -382,9 +430,21 @@ async fn delete_user(
     Path(username): Path<String>,
     Inject(db): Inject<Db>,
     Inject(sessions): Inject<SessionDb>,
+    Inject(mailer): Inject<Arc<dyn Sender>>,
 ) -> Response {
-    match realm::delete(&db, &sessions, &actor.0.sub, &username).await {
-        Ok(()) => Response::new(StatusCode::NO_CONTENT),
+    match realm::delete(
+        &db,
+        &sessions,
+        mailer.as_ref().as_ref(),
+        &actor.0.sub,
+        &username,
+    )
+    .await
+    {
+        Ok(()) => {
+            audit::record(&db, &actor.0.sub, "user-delete", &username, "").await;
+            Response::new(StatusCode::NO_CONTENT)
+        }
         Err(err) => problem(&err),
     }
 }
@@ -446,7 +506,7 @@ pub fn register_routes() {
     let _ = update_user as fn(_, _, _, _, _, _, _) -> _;
     let _ = replace_permissions as fn(_, _, _, _, _, _) -> _;
     let _ = apply_template as fn(_, _, _, _, _, _) -> _;
-    let _ = delete_user as fn(_, _, _, _) -> _;
+    let _ = delete_user as fn(_, _, _, _, _) -> _;
     let _ = me as fn(_, _, _) -> _;
 }
 

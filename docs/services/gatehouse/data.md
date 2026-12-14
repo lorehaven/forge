@@ -23,6 +23,7 @@ Gatehouse does not migrate its own schema. Foundry applies the catalog modules `
 | `0010-user-locale` | 0.2.1 | `timezone`, `preferred_locale` |
 | `0011-notification-prefs` | 0.2.2 | `notification_prefs` and its index |
 | `0012-app-tokens` | 0.2.3 | `app_tokens` and its index |
+| `0013-audit-log` | 0.2.4 | `audit_log` and its index |
 
 ## Tables
 
@@ -64,6 +65,10 @@ Gatehouse does not migrate its own schema. Foundry applies the catalog modules `
 ### `auth.app_tokens`
 
 `token_hash` TEXT primary key (SHA-256 hex of the secret); `id` TEXT not null unique; `username` TEXT not null references `users` on delete cascade; `name` TEXT not null; `scope` TEXT not null default `''` (space-separated `service:action`); `created_at` TIMESTAMPTZ not null default `now()`; `expires_at`, `last_used_at`, `revoked_at` TIMESTAMPTZ null. Index `app_tokens_username` on `username`.
+
+### `auth.audit_log`
+
+`id` TEXT primary key; `at` TIMESTAMPTZ not null default `now()`; `actor`, `action`, `target` TEXT not null; `detail` TEXT not null default `''`. Index `audit_log_at` on `at DESC`. No foreign key: an entry outlives the account it is about. Gatehouse only inserts; nothing prunes the table.
 
 ## Cache store
 

@@ -704,6 +704,29 @@ Example `200` response:
 }
 ```
 
+## audit
+
+### GET `/api/v1/audit`
+
+The audit log, newest first, at most 200 entries. See [Audit log](operations.md#audit-log).
+
+**Authentication:** `bearerAuth` or `sessionCookie`. **Role:** `admin`.
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | query | string | no | Only what this user did, or had done to them. |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| 200 | `{"name": "", "entries": [{"at", "actor", "action", "target", "detail"}]}` | `application/json` |
+| 401 | Missing, invalid or revoked token. |  |
+| 403 | Not an administrator (empty body). |  |
+| 500 | The log cannot be read (empty body). |  |
+
+`GET /api/v1/ui/admin/audit` answers the same for the admin page.
+
 ## app-tokens
 
 A person's long-lived application tokens for command-line tools.

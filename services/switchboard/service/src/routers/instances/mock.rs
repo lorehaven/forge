@@ -13,6 +13,10 @@ pub struct MockBackend;
 
 #[async_trait]
 impl InstanceBackend for MockBackend {
+    fn name(&self) -> &'static str {
+        "mock"
+    }
+
     async fn list_instances(&self) -> Result<Vec<Instance>, String> {
         Ok(MOCK_INSTANCES.read().unwrap().values().cloned().collect())
     }

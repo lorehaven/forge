@@ -2,6 +2,7 @@
 //! Mutations go through [`crate::realm`], shared with the JSON API.
 
 use crate::PublicBase;
+use crate::audit;
 use crate::catalog::PermissionCatalog;
 use crate::email::{Mail, Sender};
 use crate::invites;
@@ -86,6 +87,12 @@ pub async fn users_page(who: ActorOrRedirect) -> Response {
 
 #[get("/ui/admin/users/")]
 pub async fn users_page_slash(who: ActorOrRedirect) -> Response {
+    page(who)
+}
+
+/// The audit log, drawn by the client from `GET /api/v1/ui/admin/audit` (which checks for an administrator).
+#[get("/ui/admin/audit")]
+pub async fn audit_page(who: ActorOrRedirect) -> Response {
     page(who)
 }
 
@@ -178,6 +185,19 @@ pub async fn create_user(
     match created {
         // Straight to the editor - granting access is the obvious next step.
         Ok(user) => {
+            let action = if email.is_some() {
+                "user-invite"
+            } else {
+                "user-create"
+            };
+            audit::record(
+                &db,
+                &actor.sub,
+                action,
+                &user.username,
+                &audit::changes(None, &user),
+            )
+            .await;
             let outcome = if email.is_some() {
                 invite_outcome(&tokens, &**mailer, &base, &user).await
             } else {
@@ -219,9 +239,10 @@ pub async fn resend_invite(
     Inject(mailer): Inject<Arc<dyn Sender>>,
     Inject(base): Inject<PublicBase>,
 ) -> Response {
-    if let Err(response) = actor.claims() {
-        return response;
-    }
+    let actor = match actor.claims() {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
     let user = match realm::get(&db, &username).await {
         Ok(user) => user,
         Err(err) => return back_to_list(&err),
@@ -233,6 +254,9 @@ pub async fn resend_invite(
         return back_to_edit(&username, &RealmError::AlreadyConfirmed);
     }
     let outcome = invite_outcome(&tokens, &**mailer, &base, &user).await;
+    if outcome == "invited" {
+        audit::record(&db, &actor.sub, "invite-resend", &username, "").await;
+    }
     redirect(&format!(
         "/admin/users/{}?ok={outcome}",
         quench_serde::urlencoded::percent_encode(&username)
@@ -258,10 +282,11 @@ pub async fn save_user(
     let actor_is_admin = actor.has_role(Role::Admin.as_str());
 
     // Read before writing so a resource-scoped grant (no checkbox for it) survives.
-    let existing_permissions = match realm::get(&db, &username).await {
-        Ok(user) => user.get_permissions(),
+    let before = match realm::get(&db, &username).await {
+        Ok(user) => user,
         Err(err) => return back_to_list(&err),
     };
+    let existing_permissions = before.get_permissions();
 
     let changes = UserChanges {
         // Empty box means "leave it alone", not "set an empty password".
@@ -298,6 +323,18 @@ pub async fn save_user(
     .await
     {
         Ok(user) => {
+            let mut detail = audit::changes(Some(&before), &user);
+            if password_changed {
+                detail = ["password set", &detail].join("; ");
+            }
+            audit::record(
+                &db,
+                &actor.sub,
+                "user-update",
+                &username,
+                detail.trim_end_matches("; "),
+            )
+            .await;
             if password_changed {
                 notices::notify(&**mailer, &user, &Mail::PasswordChanged, None).await;
             }
@@ -333,6 +370,7 @@ pub async fn apply_template(
         Err(response) => return response,
     };
 
+    let before = realm::get(&db, &username).await.ok();
     match realm::apply_template(
         &db,
         &catalog,
@@ -343,10 +381,25 @@ pub async fn apply_template(
     )
     .await
     {
-        Ok(_) => redirect(&format!(
-            "/admin/users/{}?ok=saved",
-            quench_serde::urlencoded::percent_encode(&username)
-        )),
+        Ok(user) => {
+            let detail = format!(
+                "template {}; {}",
+                form.template,
+                audit::changes(before.as_ref(), &user)
+            );
+            audit::record(
+                &db,
+                &actor.sub,
+                "template-apply",
+                &username,
+                detail.trim_end_matches("; "),
+            )
+            .await;
+            redirect(&format!(
+                "/admin/users/{}?ok=saved",
+                quench_serde::urlencoded::percent_encode(&username)
+            ))
+        }
         Err(err) => redirect(&format!(
             "/admin/users/{}?err={}",
             quench_serde::urlencoded::percent_encode(&username),
@@ -361,14 +414,26 @@ pub async fn delete_user(
     Path(username): Path<String>,
     Inject(db): Inject<Db>,
     Inject(sessions): Inject<SessionDb>,
+    Inject(mailer): Inject<Arc<dyn Sender>>,
 ) -> Response {
     let actor = match actor.claims() {
         Ok(actor) => actor,
         Err(response) => return response,
     };
 
-    match realm::delete(&db, &sessions, &actor.sub, &username).await {
-        Ok(()) => redirect("/admin/users?ok=deleted"),
+    match realm::delete(
+        &db,
+        &sessions,
+        mailer.as_ref().as_ref(),
+        &actor.sub,
+        &username,
+    )
+    .await
+    {
+        Ok(()) => {
+            audit::record(&db, &actor.sub, "user-delete", &username, "").await;
+            redirect("/admin/users?ok=deleted")
+        }
         Err(err) => redirect(&format!(
             "/admin/users/{}?err={}",
             quench_serde::urlencoded::percent_encode(&username),
@@ -394,10 +459,13 @@ pub async fn disable_user(
     }
 
     match realm::set_disabled(&db, &username, true).await {
-        Ok(_) => redirect(&format!(
-            "/admin/users/{}?ok=saved",
-            quench_serde::urlencoded::percent_encode(&username)
-        )),
+        Ok(_) => {
+            audit::record(&db, &actor.sub, "user-disable", &username, "").await;
+            redirect(&format!(
+                "/admin/users/{}?ok=saved",
+                quench_serde::urlencoded::percent_encode(&username)
+            ))
+        }
         Err(err) => back_to_edit(&username, &err),
     }
 }
@@ -408,15 +476,19 @@ pub async fn enable_user(
     Path(username): Path<String>,
     Inject(db): Inject<Db>,
 ) -> Response {
-    if let Err(response) = actor.claims() {
-        return response;
-    }
+    let actor = match actor.claims() {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
 
     match realm::set_disabled(&db, &username, false).await {
-        Ok(_) => redirect(&format!(
-            "/admin/users/{}?ok=saved",
-            quench_serde::urlencoded::percent_encode(&username)
-        )),
+        Ok(_) => {
+            audit::record(&db, &actor.sub, "user-enable", &username, "").await;
+            redirect(&format!(
+                "/admin/users/{}?ok=saved",
+                quench_serde::urlencoded::percent_encode(&username)
+            ))
+        }
         Err(err) => back_to_edit(&username, &err),
     }
 }
@@ -427,15 +499,19 @@ pub async fn unlock_user(
     Path(username): Path<String>,
     Inject(db): Inject<Db>,
 ) -> Response {
-    if let Err(response) = actor.claims() {
-        return response;
-    }
+    let actor = match actor.claims() {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
 
     match realm::unlock(&db, &username).await {
-        Ok(_) => redirect(&format!(
-            "/admin/users/{}?ok=saved",
-            quench_serde::urlencoded::percent_encode(&username)
-        )),
+        Ok(_) => {
+            audit::record(&db, &actor.sub, "user-unlock", &username, "").await;
+            redirect(&format!(
+                "/admin/users/{}?ok=saved",
+                quench_serde::urlencoded::percent_encode(&username)
+            ))
+        }
         Err(err) => back_to_edit(&username, &err),
     }
 }
@@ -448,9 +524,10 @@ pub async fn disable_user_mfa(
     Inject(db): Inject<Db>,
     Inject(mailer): Inject<Arc<dyn Sender>>,
 ) -> Response {
-    if let Err(response) = actor.claims() {
-        return response;
-    }
+    let actor = match actor.claims() {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
 
     // Only worth a notice if it was actually on.
     let was_on = realm::get(&db, &username)
@@ -459,6 +536,7 @@ pub async fn disable_user_mfa(
     match realm::disable_mfa(&db, &username).await {
         Ok(()) => {
             if was_on {
+                audit::record(&db, &actor.sub, "mfa-disable", &username, "").await;
                 notices::notify_username(&**mailer, &db, &username, &Mail::MfaDisabled, None).await;
             }
             redirect(&format!(
@@ -557,12 +635,13 @@ fn back_to_edit(username: &str, err: &RealmError) -> Response {
 pub fn register_routes() {
     let _ = users_page as fn(_) -> _;
     let _ = users_page_slash as fn(_) -> _;
+    let _ = audit_page as fn(_) -> _;
     let _ = edit_user as fn(_, _) -> _;
     let _ = create_user as fn(_, _, _, _, _, _, _) -> _;
     let _ = resend_invite as fn(_, _, _, _, _, _) -> _;
     let _ = save_user as fn(_, _, _, _, _, _, _) -> _;
     let _ = apply_template as fn(_, _, _, _, _, _) -> _;
-    let _ = delete_user as fn(_, _, _, _) -> _;
+    let _ = delete_user as fn(_, _, _, _, _) -> _;
     let _ = disable_user as fn(_, _, _) -> _;
     let _ = enable_user as fn(_, _, _) -> _;
     let _ = unlock_user as fn(_, _, _) -> _;

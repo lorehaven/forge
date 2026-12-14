@@ -50,7 +50,10 @@ async fn rotate_succeeds_for_the_dev_bypass_actor() {
         .await
         .expect("dev bypass claims");
 
-    let resp = rotate(Inject(keys), claims).await;
+    let db = quench_db::prelude::Db::connect("")
+        .await
+        .expect("in-memory db");
+    let resp = rotate(Inject(keys), claims, Inject(std::sync::Arc::new(db))).await;
     assert_ne!(resp.status(), StatusCode::UNAUTHORIZED);
     assert_ne!(resp.status(), StatusCode::FORBIDDEN);
 }

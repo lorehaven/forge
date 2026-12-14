@@ -34,6 +34,9 @@ pub struct Capabilities {
     pub can_delete_model: bool,
     /// Where instances run (`native`, `mock`, a Kubernetes namespace).
     pub namespace: String,
+    /// What runs instances (`native`, `kubernetes`, `mock`, `unavailable`); empty from an older service.
+    #[serde(default)]
+    pub backend: String,
     /// The engine a launch runs on when it names none (`bellows` or `vllm`); empty from an older service.
     #[serde(default)]
     pub default_engine: String,

@@ -43,6 +43,10 @@ struct RecordingEngine {
 
 #[async_trait]
 impl InstanceBackend for RecordingEngine {
+    fn name(&self) -> &'static str {
+        "stub"
+    }
+
     async fn list_instances(&self) -> Result<Vec<Instance>, String> {
         if self.fail_list {
             return Err("backend unreachable".to_string());

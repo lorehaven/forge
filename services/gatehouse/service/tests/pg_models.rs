@@ -6,6 +6,7 @@
 #![allow(clippy::wildcard_imports)]
 
 use gatehouse_service::app_tokens::AppTokenRow;
+use gatehouse_service::audit;
 use gatehouse_service::clients::ClientRow;
 use gatehouse_service::codes::AuthorizationCodeRow;
 use gatehouse_service::notify::prefs::PrefRow;
@@ -26,6 +27,12 @@ async fn the_gatehouse_rows_round_trip_through_postgres() {
     .await
     .expect("seed a user");
     let now = Time::from_unix(Time::now().timestamp());
+
+    audit::record(&db, &user, "user-unlock", &user, "granted sage:read").await;
+    let entries = audit::recent(&db, Some(&user)).await.expect("audit");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].detail, "granted sage:read");
+    assert!(entries[0].at >= now);
 
     let clients = db.repository::<ClientRow>();
     let client = ClientRow {

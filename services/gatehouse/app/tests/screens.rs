@@ -6,9 +6,9 @@ use std::rc::Rc;
 
 use gatehouse_app::{Gatehouse, Msg, Request, Setup, gatehouse};
 use gatehouse_core::{
-    Account, AdminUser, AdminUserRow, AdminUsers, CatalogService, ConfirmEmail, Dashboard, Grant,
-    MfaEnrollRequest, MfaEnrollment, ResourceChoice, ResourceKind, ServiceCard, Subscription,
-    UnsubscribeInfo,
+    Account, AdminUser, AdminUserRow, AdminUsers, AuditEntry, AuditLog, CatalogService,
+    ConfirmEmail, Dashboard, Grant, MfaEnrollRequest, MfaEnrollment, ResourceChoice, ResourceKind,
+    ServiceCard, Subscription, UnsubscribeInfo,
 };
 use quench_ui::Event;
 use quench_ui::prelude::*;
@@ -735,6 +735,41 @@ fn the_create_form_is_only_for_those_who_may_create_and_only_an_admin_picks_role
     let l = live("/gatehouse/ui/admin/users");
     l.send(Msg::AdminUsers(Box::new(users(true, true))));
     assert!(present(&l.r, "new-role"));
+    assert_no_raw_keys(&l);
+}
+
+#[quench_test::test]
+fn the_audit_log_lists_who_did_what_and_can_be_narrowed_by_name() {
+    let l = live("/gatehouse/ui/admin/audit?name=ola");
+    assert_eq!(l.asked(), [Request::AdminAudit("ola".into())]);
+    let entry = |action: &str, detail: &str| AuditEntry {
+        at: "2026-12-14 10:00:00 UTC".into(),
+        actor: "root".into(),
+        action: action.into(),
+        target: "ola".into(),
+        detail: detail.into(),
+    };
+    l.send(Msg::AdminAudit(Box::new(AuditLog {
+        name: "ola".into(),
+        entries: vec![
+            entry("permissions-replace", "granted sage:read"),
+            entry("user-create", "roles: user"),
+        ],
+    })));
+    let text = l.text();
+    assert!(
+        text.contains("granted sage:read") && text.contains("root"),
+        "{text}"
+    );
+    let search = find(&l.r, "form", ("id", "audit-search"));
+    assert_eq!(
+        l.r.attr(search, "action").as_deref(),
+        Some("/gatehouse/ui/admin/audit")
+    );
+    assert_eq!(
+        l.attr("input", "audit-name", "value").as_deref(),
+        Some("ola")
+    );
     assert_no_raw_keys(&l);
 }
 

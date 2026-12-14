@@ -234,15 +234,16 @@ pub async fn deliver(app: &App, author: &Author, letter: &Letter) -> Result<Outc
             refused.push(((*name).to_string(), "has no mailbox here".into()));
             continue;
         }
-        let mailbox = if author.owner.is_some() {
-            app.store.mailbox_get(name).await?
-        } else {
-            Some(
-                app.store
-                    .mailbox_ensure(name, &app.address_of(name), stamp)
-                    .await?,
-            )
-        };
+        let mailbox =
+            if author.owner.is_some() || app.store.account_removed_at(name).await?.is_some() {
+                app.store.mailbox_get(name).await?
+            } else {
+                Some(
+                    app.store
+                        .mailbox_ensure(name, &app.address_of(name), stamp)
+                        .await?,
+                )
+            };
         match mailbox {
             None => refused.push(((*name).to_string(), "has no mailbox here".into())),
             Some(mb) => {

@@ -6,6 +6,7 @@
 //! Behind the same session as the pages: the cookie or a bearer token. The administration checks the same catalog actions the
 //! JSON user API does.
 
+use crate::api::audit::{self, AuditQuery};
 use crate::api::users::SubjectClaims;
 use crate::catalog::PermissionCatalog;
 use crate::directory;
@@ -283,6 +284,22 @@ async fn admin_users(actor: PageClaims, Inject(db): Inject<Db>) -> Response {
     })
 }
 
+/// The audit log, for a literal administrator.
+#[get("/api/v1/ui/admin/audit")]
+async fn admin_audit(
+    actor: PageClaims,
+    Query(query): Query<AuditQuery>,
+    Inject(db): Inject<Db>,
+) -> Response {
+    if !actor.0.has_role(Role::Admin.as_str()) {
+        return Response::new(StatusCode::FORBIDDEN);
+    }
+    match audit::log(&db, query.name).await {
+        Ok(log) => ok(&log),
+        Err(response) => response,
+    }
+}
+
 /// One user with the permission catalog, and which of its actions the person may take.
 #[get("/api/v1/ui/admin/users/{username}")]
 async fn admin_user(
@@ -381,6 +398,7 @@ pub fn register_routes() {
     let _ = mfa_secret as fn(_) -> _;
     let _ = mfa_enable as fn(_, _, _, _, _) -> _;
     let _ = admin_users as fn(_, _) -> _;
+    let _ = admin_audit as fn(_, _, _) -> _;
     let _ = admin_user as fn(_, _, _, _, _) -> _;
     let _ = confirm_email as fn(_, _) -> _;
     let _ = unsubscribe as fn(_, _) -> _;

@@ -81,6 +81,19 @@ impl MailroomSender {
 
 #[async_trait]
 impl Sender for MailroomSender {
+    async fn forget(&self, username: &str) -> Result<(), SendError> {
+        // Mailroom gives no mailbox to a name that is not lower-case, so there is none to remove - and its lower-case form
+        // may be somebody else's.
+        if username != username.to_ascii_lowercase() {
+            return Ok(());
+        }
+        match tokio::time::timeout(OVERALL, self.client.remove_account(username)).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(failure)) => Err(SendError::new(failure.message, failure.transient)),
+            Err(_) => Err(SendError::transient("timed out asking Mailroom")),
+        }
+    }
+
     async fn send(&self, to: &Recipient<'_>, mail: &Mail<'_>) -> Result<(), SendError> {
         if carries_a_link(mail) {
             if !self.log_links {

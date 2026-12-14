@@ -368,6 +368,20 @@ paths:
       responses:
         '204': {description: Gone.}
         '404': {description: No such upload of the caller's.}
+  /api/v1/accounts/{owner}/remove:
+    post:
+      tags: [admin]
+      operationId: removeAccount
+      summary: An account was deleted
+      description: >-
+        For Gatehouse's machine client (`gatehouse-mailroom`) alone. Removes the mailbox and keeps the name empty until someone
+        signs in with a token issued afterwards. Fine to repeat.
+      parameters:
+        - {name: owner, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 'Removed, or there was no mailbox: `{}`.'}
+        '401': {description: Not signed in.}
+        '403': {description: Any other caller.}
   /api/v1/admin/mailboxes/{owner}:
     delete:
       tags: [admin]

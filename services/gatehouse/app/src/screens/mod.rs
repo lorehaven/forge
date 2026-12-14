@@ -16,7 +16,7 @@ use quench_ui::router::{RouteContext, Router, link};
 use crate::live::{Problem, Request};
 
 pub(crate) use account::{account, mfa_enroll};
-pub(crate) use admin::{admin_user, admin_users};
+pub(crate) use admin::{admin_audit, admin_user, admin_users};
 pub(crate) use home::home;
 pub(crate) use public::{
     accept_invite, confirm_email, forgot_password, login, login_mfa, register, resend,

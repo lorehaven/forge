@@ -166,6 +166,12 @@ impl<'a> Mail<'a> {
 pub trait Sender: Send + Sync {
     async fn send(&self, to: &Recipient<'_>, mail: &Mail<'_>) -> Result<(), SendError>;
 
+    /// The account `username` is about to be deleted: a sender that keeps something of theirs removes it, so that a later
+    /// account of the same name does not get it. An error stops the deletion.
+    async fn forget(&self, _username: &str) -> Result<(), SendError> {
+        Ok(())
+    }
+
     async fn send_verification(&self, to: &Recipient<'_>, link: &str) -> Result<(), SendError> {
         self.send(to, &Mail::Verification { link }).await
     }

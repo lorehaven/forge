@@ -2,6 +2,7 @@
 //! so the two surfaces can't disagree about which edits are allowed.
 
 use crate::catalog::PermissionCatalog;
+use crate::email::Sender;
 use quench_auth::prelude::{Actions, Permissions, Role, SessionDb, User};
 use quench_db::prelude::{Crud, Db, Repository};
 use std::sync::Arc;
@@ -35,6 +36,8 @@ pub enum RealmError {
     InviteNeedsEmail,
     /// Nothing to send: the address on file is already confirmed.
     AlreadyConfirmed,
+    /// Mailroom could not remove the mailbox, so the account was kept.
+    MailboxKept,
     Internal,
 }
 
@@ -59,6 +62,7 @@ impl RealmError {
             | Self::SelfDelete
             | Self::SelfDisable => StatusCode::CONFLICT,
             Self::RolesRequireAdmin => StatusCode::FORBIDDEN,
+            Self::MailboxKept => StatusCode::BAD_GATEWAY,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -89,6 +93,10 @@ impl RealmError {
             Self::EmailInvalid => "that is not a valid email address".to_string(),
             Self::InviteNeedsEmail => "an invitation needs an email address".to_string(),
             Self::AlreadyConfirmed => "the email address is already confirmed".to_string(),
+            Self::MailboxKept => {
+                "Mailroom could not remove the mailbox, so the account was not deleted - try again"
+                    .to_string()
+            }
             Self::Internal => "the change could not be saved".to_string(),
         }
     }
@@ -115,6 +123,7 @@ impl RealmError {
             Self::EmailInvalid => "ui_register_error_email_invalid",
             Self::InviteNeedsEmail => "ui_admin_error_invite_needs_email",
             Self::AlreadyConfirmed => "ui_admin_error_already_confirmed",
+            Self::MailboxKept => "ui_admin_error_mailbox_kept",
             Self::Internal => "ui_admin_error_internal",
         }
     }
@@ -588,6 +597,7 @@ pub async fn reset_password(
 pub async fn delete(
     db: &Db,
     sessions: &Arc<SessionDb>,
+    mail: &dyn Sender,
     actor: &str,
     username: &str,
 ) -> RealmResult<()> {
@@ -600,6 +610,12 @@ pub async fn delete(
 
     if user.get_roles().contains(&Role::Admin) && last_admin(&repo, username).await? {
         return Err(RealmError::LastAdmin);
+    }
+
+    // The mailbox first: were the account gone and the mailbox not, the next user of this name would inherit it.
+    if let Err(err) = mail.forget(username).await {
+        quench_log::error!("not deleting {username}: their mailbox was not removed: {err}");
+        return Err(RealmError::MailboxKept);
     }
 
     repo.delete(username)

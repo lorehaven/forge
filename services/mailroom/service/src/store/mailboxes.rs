@@ -142,6 +142,39 @@ impl Store {
     }
 }
 
+impl Store {
+    /// Notes that the account `owner` was deleted at `now`.
+    pub async fn account_removed(&self, owner: &str, now: i64) -> Result<()> {
+        self.pool
+            .execute(
+                "INSERT INTO removed_accounts (owner, removed) VALUES ($1, $2) \
+                 ON CONFLICT (owner) DO UPDATE SET removed = EXCLUDED.removed",
+                &[&owner, &now],
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// When the account `owner` was deleted, if it has not signed in anew since.
+    pub async fn account_removed_at(&self, owner: &str) -> Result<Option<i64>> {
+        let row = self
+            .pool
+            .query_opt(
+                "SELECT removed FROM removed_accounts WHERE owner = $1",
+                &[&owner],
+            )
+            .await?;
+        row.map(|r| Ok(r.get("removed")?)).transpose()
+    }
+
+    pub async fn account_returned(&self, owner: &str) -> Result<()> {
+        self.pool
+            .execute("DELETE FROM removed_accounts WHERE owner = $1", &[&owner])
+            .await?;
+        Ok(())
+    }
+}
+
 /// `word%` with LIKE's own characters escaped.
 #[must_use]
 pub fn like_prefix(word: &str) -> String {

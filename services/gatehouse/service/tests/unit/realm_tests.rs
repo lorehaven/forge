@@ -1,4 +1,5 @@
 use gatehouse_service::catalog::PermissionCatalog;
+use gatehouse_service::email::LoggingSender;
 use gatehouse_service::realm::*;
 use quench_auth::prelude::{Permissions, Role, SessionDb, User};
 use quench_cache::CacheStore;
@@ -675,7 +676,9 @@ async fn delete_rejects_deleting_yourself() {
     let sessions = sessions();
     seed_user(&db, "alice", "password", vec![]).await;
 
-    let error = delete(&db, &sessions, "alice", "alice").await.unwrap_err();
+    let error = delete(&db, &sessions, &LoggingSender, "alice", "alice")
+        .await
+        .unwrap_err();
     assert!(matches!(error, RealmError::SelfDelete));
 }
 
@@ -685,7 +688,7 @@ async fn delete_rejects_deleting_the_last_admin() {
     let sessions = sessions();
     seed_user(&db, "alice", "password", vec![Role::Admin]).await;
 
-    let error = delete(&db, &sessions, "someone-else", "alice")
+    let error = delete(&db, &sessions, &LoggingSender, "someone-else", "alice")
         .await
         .unwrap_err();
     assert!(matches!(error, RealmError::LastAdmin));
@@ -701,7 +704,7 @@ async fn delete_removes_the_user_and_ends_their_sessions() {
         .await
         .expect("create session");
 
-    delete(&db, &sessions, "an-admin", "alice")
+    delete(&db, &sessions, &LoggingSender, "an-admin", "alice")
         .await
         .expect("delete");
 

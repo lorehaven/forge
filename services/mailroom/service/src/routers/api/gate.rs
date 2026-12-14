@@ -5,6 +5,7 @@
 //! * `/send` is for machine identities (the estate's services) and for an explicit grant of `mailroom:send`; a machine
 //!   identity can do nothing else here;
 //! * `/admin/...` needs `mailroom:admin`;
+//! * `/accounts/...` is how Gatehouse says an account is gone, and is for its machine identity alone;
 //! * anything else that only reads needs any grant of `mailroom`, and anything that changes something needs `write`.
 //!
 //! [`SameOrigin`] sits before it and refuses a state-changing request that carries a session cookie from another site.
@@ -21,7 +22,11 @@ pub enum Need {
     Write,
     Admin,
     Send,
+    Accounts,
 }
+
+/// The machine client Gatehouse signs in to Mailroom as.
+const GATEHOUSE_CLIENT: &str = "gatehouse-mailroom";
 
 /// What `method` on `path` needs, with the API under `api_prefix` (`/mailroom/api/v1`).
 #[must_use]
@@ -35,6 +40,8 @@ pub fn need(method: &Method, path: &str, api_prefix: &str) -> Need {
     };
     if under("/admin") {
         Need::Admin
+    } else if under("/accounts") {
+        Need::Accounts
     } else if under("/send") {
         Need::Send
     } else if matches!(*method, Method::GET | Method::HEAD) {
@@ -59,6 +66,7 @@ pub fn meets(claims: &Claims, service: &str, need: Need) -> bool {
     };
     match need {
         Need::Send => machine || explicit("send"),
+        Need::Accounts => machine && claims.sub == GATEHOUSE_CLIENT,
         _ if machine => false,
         Need::Admin => claims.can(service, "admin"),
         Need::Write => claims.can(service, "write") || claims.can(service, "admin"),

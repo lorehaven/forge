@@ -850,6 +850,10 @@ impl KubernetesBackend {
 
 #[async_trait]
 impl InstanceBackend for KubernetesBackend {
+    fn name(&self) -> &'static str {
+        "kubernetes"
+    }
+
     async fn list_instances(&self) -> Result<Vec<Instance>, String> {
         let pods = self.client.api(&ApiResource::pod());
         let lp = ListParams::default().labels(MANAGED_SELECTOR);

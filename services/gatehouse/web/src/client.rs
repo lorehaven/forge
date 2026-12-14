@@ -6,8 +6,8 @@ use std::pin::Pin;
 
 use gatehouse_app::{Msg, Request};
 use gatehouse_core::{
-    Account, AdminUser, AdminUsers, ConfirmEmail, Dashboard, MfaEnrollment, UnsubscribeInfo,
-    segment,
+    Account, AdminUser, AdminUsers, AuditLog, ConfirmEmail, Dashboard, MfaEnrollment,
+    UnsubscribeInfo, segment,
 };
 use quench_serde::json;
 use quench_serde::{Deserialize, Serialize};
@@ -194,6 +194,13 @@ impl<T: Transport> Client<T> {
                 self.read(
                     format!("/api/v1/ui/admin/users/{}", segment(&name)),
                     |u: AdminUser| Msg::AdminUser(Box::new(u)),
+                )
+                .await
+            }
+            Request::AdminAudit(name) => {
+                self.read(
+                    format!("/api/v1/ui/admin/audit?name={}", segment(&name)),
+                    |log: AuditLog| Msg::AdminAudit(Box::new(log)),
                 )
                 .await
             }

@@ -68,6 +68,10 @@ struct FailingEngine;
 
 #[quench_core::async_trait]
 impl switchboard_service::routers::instances::backend::InstanceBackend for FailingEngine {
+    fn name(&self) -> &'static str {
+        "stub"
+    }
+
     async fn list_instances(
         &self,
     ) -> Result<Vec<switchboard_service::routers::instances::types::Instance>, String> {

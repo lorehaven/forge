@@ -1,0 +1,25 @@
+[[migrations]]
+id = "0013-audit-log"
+author = "gatehouse-service"
+since = "0.2.4"
+
+# Who did what to whom in the realm: user lifecycle, roles and grants, account
+# recovery, signing key rotation. Names, not foreign keys - an entry outlives the
+# account it is about. Gatehouse only ever inserts.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.audit_log (
+    id     TEXT PRIMARY KEY,
+    at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actor  TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT ''
+);
+"""
+
+[[migrations.changes]]
+sql = """
+CREATE INDEX IF NOT EXISTS audit_log_at
+    ON ${schema}.audit_log (at DESC);
+"""

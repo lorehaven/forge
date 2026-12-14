@@ -17,6 +17,10 @@ struct StubEngine {
 
 #[async_trait]
 impl InstanceBackend for StubEngine {
+    fn name(&self) -> &'static str {
+        "stub"
+    }
+
     async fn list_instances(&self) -> Result<Vec<Instance>, String> {
         unimplemented!()
     }

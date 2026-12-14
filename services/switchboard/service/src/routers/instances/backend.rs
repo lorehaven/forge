@@ -28,6 +28,9 @@ impl ManagementMode {
 
 #[async_trait]
 pub trait InstanceBackend: Send + Sync {
+    /// The backend that is actually running instances, as `/capabilities` reports it.
+    fn name(&self) -> &'static str;
+
     async fn list_instances(&self) -> Result<Vec<Instance>, String>;
     async fn launch_instance(&self, req: LaunchRequest) -> Result<Instance, String>;
     async fn stop_instance(&self, id: String) -> Result<(), String>;

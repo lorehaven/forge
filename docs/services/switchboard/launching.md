@@ -9,7 +9,7 @@ Sources: `service/src/routers/instances/{backend,native,kubernetes,mock,types,la
 
 ## Backends
 
-`INFERENCE_MANAGEMENT_MODE` (case-insensitive): `kubernetes` or `k8s` selects Kubernetes, `mock` the mock, anything else (including unset) `native`. If the Kubernetes client cannot be created (`Client::infer`), the service logs `Failed to initialize the Kubernetes backend: ... Falling back to Native.` and runs native. The backend is created once at start (`Initializing instance management in <mode> mode`). The trait `InstanceBackend` has `list_instances`, `launch_instance`, `stop_instance` and `restore_next` (default: nothing to restore).
+`INFERENCE_MANAGEMENT_MODE` (case-insensitive): `kubernetes` or `k8s` selects Kubernetes, `mock` the mock, anything else (including unset) `native`. **The configured backend is never replaced by another one.** If the Kubernetes client cannot be created (`Client::infer`), the service logs the reason and starts with an `unavailable` backend: listing, launching and stopping fail with that reason, the models registry keeps working, and `/api/v1/inference/capabilities` reports `"backend": "unavailable"`. Fix the service account or kubeconfig and restart. The same field otherwise names what is running instances: `native`, `kubernetes` or `mock`. The backend is created once at start (`Initializing instance management in <mode> mode`). The trait `InstanceBackend` has `list_instances`, `launch_instance`, `stop_instance` and `restore_next` (default: nothing to restore).
 
 ### Inference engine
 

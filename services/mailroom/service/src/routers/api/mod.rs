@@ -1,5 +1,6 @@
 //! Mailroom's HTTP API; everything under `/api/v1` sits behind the realm's `Auth` and, after it, the gate.
 
+use crate::app::App;
 use crate::error::Error;
 use quench_auth::domain::jwt::{Claims, JwtConfig};
 use quench_auth::http::middleware::auth::Auth;
@@ -61,6 +62,21 @@ pub struct Caller {
     pub write: bool,
 }
 
+/// The machine identity calling; the gate has already checked it is one that may.
+#[derive(Debug)]
+pub struct MachineCaller(pub String);
+
+#[async_trait]
+impl FromRequest for MachineCaller {
+    async fn from_request(req: &mut Request) -> Result<Self, HttpError> {
+        Ok(Self(
+            req.extensions()
+                .get::<Claims>()
+                .map_or_else(|| "dev".into(), |claims| claims.sub.clone()),
+        ))
+    }
+}
+
 #[async_trait]
 impl FromRequest for Caller {
     async fn from_request(req: &mut Request) -> Result<Self, HttpError> {
@@ -80,6 +96,21 @@ impl FromRequest for Caller {
             .get::<Claims>()
             .cloned()
             .ok_or_else(|| HttpError::status(StatusCode::UNAUTHORIZED, "sign in first"))?;
+        if !claims.has_role("service") {
+            let app = req
+                .container()
+                .get::<App>()
+                .map_err(|e| HttpError::status(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            let issued = i64::try_from(claims.iat).unwrap_or(i64::MAX);
+            crate::admin::admit(&app, &claims.sub, issued)
+                .await
+                .map_err(|e| match e {
+                    Error::Forbidden => {
+                        HttpError::status(StatusCode::UNAUTHORIZED, "sign in again")
+                    }
+                    e => HttpError::status(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+                })?;
+        }
         let service = &config.service_name;
         Ok(Self {
             admin: claims.can(service, "admin"),

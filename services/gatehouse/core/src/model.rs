@@ -139,6 +139,25 @@ pub struct AdminUsers {
     pub users: Vec<AdminUserRow>,
 }
 
+/// One administrative action, as the audit log page shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditEntry {
+    pub at: String,
+    pub actor: String,
+    /// `user-create`, `permissions-replace`, `signing-keys-rotate`...
+    pub action: String,
+    /// The user acted on; empty for the realm as a whole.
+    pub target: String,
+    pub detail: String,
+}
+
+/// The audit log, newest first, and the name it was narrowed to (empty for everything).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditLog {
+    pub name: String,
+    pub entries: Vec<AuditEntry>,
+}
+
 /// A service of the permission catalog and the actions that can be granted on it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogService {
