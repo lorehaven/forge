@@ -30,6 +30,9 @@ Feature: Crates Registry API
     Then response status should be 200
     When PUT request is sent to "/api/v1/crates/test-crate-random-unique-xyz-789/1.0.0/unyank" with token for crates
     Then response status should be 200
+    When GET request is sent to "/api/v1/crates/test-crate-random-unique-xyz-789"
+    Then response status should be 200
+    And response should contain "max_version"
 
   Scenario: Manage crate owners
     Given I hold a token scoped "user warehouse:write"

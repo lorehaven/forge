@@ -1,3 +1,4 @@
+use gatehouse_service::catalog::PermissionCatalog;
 use gatehouse_service::directory::parse_listing;
 
 #[quench_test::test]
@@ -9,6 +10,14 @@ fn warehouse_lists_the_fixed_storages_and_the_dynamic_ones_with_their_owner() {
     // Sorted by what is read; a fixed storage has no owner to show.
     assert_eq!(labels, ["backup (admin)", "media", "photos (ola)"]);
     assert_eq!(found[1].id, "media");
+}
+
+#[quench_test::test]
+fn gatehouse_offers_repository_grants_where_the_catalog_declares_them() {
+    let catalog = PermissionCatalog::load_from("config/permissions.toml").unwrap();
+    assert!(catalog.is_known_action("warehouse", "repository:team-a/app:read"));
+    assert!(catalog.is_known_action("warehouse", "repository:team-a/app:write"));
+    assert!(!catalog.is_known_action("warehouse", "repository:team-a/app:delete"));
 }
 
 #[quench_test::test]

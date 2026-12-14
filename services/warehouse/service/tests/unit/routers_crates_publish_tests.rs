@@ -407,3 +407,51 @@ async fn a_yank_does_not_lose_a_publish_running_beside_it() {
     assert_eq!(list_versions("busy").len(), 20);
     assert!(list_versions("busy")[0].yanked);
 }
+
+// ── Metadata ─────────────────────────────────────────────────────────────────
+
+async fn metadata_of(app: &App, name: &str) -> (StatusCode, Value) {
+    let path = format!("/api/v1/crates/{name}");
+    send(app, Method::GET, &path, Vec::new(), writer("anyone")).await
+}
+
+#[quench_test::test]
+async fn metadata_lists_the_versions_newest_first_and_skips_yanked_ones_for_the_max() {
+    let _storage = WithStorageRoot::new();
+    let app = app().await;
+    for vers in ["1.2.0", "1.10.0", "2.0.0"] {
+        publish_as(&app, "my-crate", vers, writer("ann")).await;
+    }
+    yank(&app, "my-crate", "2.0.0", writer("ann")).await;
+
+    // Found under either spelling, and named as it was published.
+    let (status, body) = metadata_of(&app, "My_Crate").await;
+    assert_eq!(status, StatusCode::OK, "{body:?}");
+    assert_eq!(body["crate"]["name"].as_str(), Some("my-crate"));
+    assert_eq!(body["crate"]["max_version"].as_str(), Some("1.10.0"));
+    let versions = body["versions"].as_array().unwrap();
+    let nums: Vec<&str> = versions.iter().filter_map(|v| v["num"].as_str()).collect();
+    assert_eq!(nums, ["2.0.0", "1.10.0", "1.2.0"]);
+    assert_eq!(versions[0]["yanked"].as_bool(), Some(true));
+    assert_eq!(
+        versions[0]["checksum"].as_str(),
+        Some(list_versions("my-crate")[2].cksum.as_str())
+    );
+    assert_eq!(
+        versions[0]["crate_size"].as_u64(),
+        Some(crate_of("my-crate", "2.0.0").len() as u64)
+    );
+}
+
+#[quench_test::test]
+async fn metadata_of_a_crate_that_was_never_published_is_not_found() {
+    let _storage = WithStorageRoot::new();
+    let app = app().await;
+    for name in ["nothing-here", "..", "index"] {
+        assert_eq!(
+            metadata_of(&app, name).await.0,
+            StatusCode::NOT_FOUND,
+            "{name}"
+        );
+    }
+}

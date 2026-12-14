@@ -141,6 +141,48 @@ Example `500` response:
 }
 ```
 
+### GET `/api/v1/crates/{name}`
+
+Crate metadata
+
+Auth: writes need `warehouse:write` (Auth + RequireWrite); reads need nothing unless `CRATES_REQUIRE_AUTH_FOR_READS=true`, then any valid realm identity. The name is matched ignoring case and `-`/`_`. Versions come newest first; `max_version` is the highest that is not yanked, or the highest of all when every one is.
+
+**Authentication:** none (public).
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | Crate name: 1 to 64 of ASCII letters, digits, `-`, `_`. |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| 200 | The crate and its versions. | `application/json` object |
+| 404 | Unknown crate or invalid name. | `application/json` [CargoErrors](#schema-cargoerrors) |
+
+Example `200` response:
+
+```json
+{
+  "crate": {
+    "name": "my-crate",
+    "max_version": "1.0.0",
+    "bins": [],
+    "categories": []
+  },
+  "versions": [
+    {
+      "num": "1.0.0",
+      "yanked": false,
+      "checksum": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "crate_size": 1024,
+      "features": {},
+      "rust_version": null
+    }
+  ]
+}
+```
+
 ### GET `/api/v1/crates/{name}/{version}/download`
 
 Download a `.crate`
@@ -577,7 +619,7 @@ Docker Registry HTTP API v2 and its token endpoint. Served at the **server root*
 
 Registry check
 
-Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
+Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Under a [repository grant](permissions.md#repository-grants) the request also has to stay within what the repository holds.
 
 **Authentication:** `dockerBearer`.
 
@@ -650,7 +692,7 @@ Example `401` response:
 
 List repositories
 
-Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
+Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Under a [repository grant](permissions.md#repository-grants) the request also has to stay within what the repository holds.
 
 **Authentication:** `dockerBearer`.
 
@@ -694,7 +736,7 @@ Example `401` response:
 
 List tags
 
-Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
+Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Under a [repository grant](permissions.md#repository-grants) the request also has to stay within what the repository holds.
 
 **Authentication:** `dockerBearer`.
 
@@ -770,7 +812,7 @@ Example `404` response:
 
 Start a blob upload
 
-Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. With `mount` (a digest) and `from` both present and the blob already stored, answers 201 without an upload (blobs are global, not per repository).
+Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Under a [repository grant](permissions.md#repository-grants) the request also has to stay within what the repository holds. With `mount` (a digest) and `from` both present and the blob already stored, answers 201 without an upload (blobs are global). Under a repository grant the mount also needs pull on `from`, which must hold the blob.
 
 **Authentication:** `dockerBearer`.
 
@@ -851,7 +893,7 @@ Example `500` response:
 
 Upload status
 
-Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
+Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Under a [repository grant](permissions.md#repository-grants) the request also has to stay within what the repository holds.
 
 **Authentication:** `dockerBearer`.
 
@@ -900,7 +942,7 @@ Example `404` response:
 
 Upload a chunk
 
-Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Appends the body (streamed) to the upload; the total is capped by `MAX_DOCKER_BLOB_BYTES`.
+Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Under a [repository grant](permissions.md#repository-grants) the request also has to stay within what the repository holds. Appends the body (streamed) to the upload; the total is capped by `MAX_DOCKER_BLOB_BYTES`.
 
 **Authentication:** `dockerBearer`.
 
@@ -998,7 +1040,7 @@ Example `500` response:
 
 Complete a blob upload
 
-Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Appends the body (may be empty), hashes the whole upload from disk and, if it equals `digest`, moves it to `blobs/sha256/<hex>`. If that blob already exists the upload is discarded and 201 is returned.
+Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Under a [repository grant](permissions.md#repository-grants) the request also has to stay within what the repository holds. Appends the body (may be empty), hashes the whole upload from disk and, if it equals `digest`, moves it to `blobs/sha256/<hex>`. If that blob already exists the upload is discarded and 201 is returned.
 
 **Authentication:** `dockerBearer`.
 
@@ -1097,7 +1139,7 @@ Example `500` response:
 
 Cancel a blob upload
 
-Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
+Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Under a [repository grant](permissions.md#repository-grants) the request also has to stay within what the repository holds.
 
 **Authentication:** `dockerBearer`.
 
@@ -1161,7 +1203,7 @@ Example `500` response:
 
 Fetch a blob
 
-Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. The repository name is ignored (blobs are global). Supports `Range: bytes=a-b` (206) and, when `ENABLE_REDIRECT=true`, answers 307 to `<BLOB_REDIRECT_BASE>/blobs/sha256/<hex>`.
+Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Under a [repository grant](permissions.md#repository-grants) the request also has to stay within what the repository holds. The repository name is ignored (blobs are global), except under a repository grant. Supports `Range: bytes=a-b` (206) and, when `ENABLE_REDIRECT=true`, answers 307 to `<BLOB_REDIRECT_BASE>/blobs/sha256/<hex>`.
 
 **Authentication:** `dockerBearer`.
 
@@ -1228,7 +1270,7 @@ Example `416` response:
 
 Blob exists
 
-Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
+Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Under a [repository grant](permissions.md#repository-grants) the request also has to stay within what the repository holds.
 
 **Authentication:** `dockerBearer`.
 
@@ -1277,7 +1319,7 @@ Example `404` response:
 
 Put a manifest
 
-Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Accepts `application/vnd.docker.distribution.manifest.v2+json`, `...manifest.list.v2+json`, `application/vnd.oci.image.manifest.v1+json`, `...image.index.v1+json` (415 otherwise; a missing Content-Type is accepted). `schemaVersion` must be 2. Descriptors with a zero or missing `size` get it filled from the stored blob/manifest (400 `manifest references missing content` when absent). The manifest is stored under its SHA-256; a tag reference writes `tags/<tag>`.
+Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Under a [repository grant](permissions.md#repository-grants) the request also has to stay within what the repository holds. Accepts `application/vnd.docker.distribution.manifest.v2+json`, `...manifest.list.v2+json`, `application/vnd.oci.image.manifest.v1+json`, `...image.index.v1+json` (415 otherwise; a missing Content-Type is accepted). `schemaVersion` must be 2. Descriptors with a zero or missing `size` get it filled from the stored blob/manifest (400 `manifest references missing content` when absent). The manifest is stored under its SHA-256; a tag reference writes `tags/<tag>`.
 
 **Authentication:** `dockerBearer`.
 
@@ -1349,7 +1391,7 @@ Example `500` response:
 
 Get a manifest
 
-Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
+Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Under a [repository grant](permissions.md#repository-grants) the request also has to stay within what the repository holds.
 
 **Authentication:** `dockerBearer`.
 
@@ -1399,7 +1441,7 @@ Example `404` response:
 
 Manifest exists
 
-Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
+Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Under a [repository grant](permissions.md#repository-grants) the request also has to stay within what the repository holds.
 
 **Authentication:** `dockerBearer`.
 
@@ -1433,7 +1475,7 @@ Example `404` response:
 
 Delete a manifest
 
-Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Only by digest; also removes every tag file of the repository that points at it. Blobs stay until GC.
+Unless `SERVICE_AUTH_ENABLED` is false, a request without a valid token gets 401 with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`; the token's `scope` must contain `repository:<name>:pull` (GET/HEAD) or `:push` (POST/PATCH/PUT/DELETE) for the repository in the path (`*` as repository or action matches all). `/v2/` is not scope-checked; `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull. Under a [repository grant](permissions.md#repository-grants) the request also has to stay within what the repository holds. Only by digest; also removes every tag file of the repository that points at it. Blobs stay until GC.
 
 **Authentication:** `dockerBearer`.
 
@@ -1512,7 +1554,7 @@ Example `500` response:
 
 Issue a registry token
 
-Basic-auth with realm credentials (or anonymous when `SERVICE_AUTH_ENABLED` is false). `service` must equal `SERVICE_NAME`. The token (10 minutes) carries `scope` exactly as requested (default `docker`): **the requested scope is not checked against the user's grants** (see the report).
+Basic-auth with realm credentials (or anonymous when `SERVICE_AUTH_ENABLED` is false). `service` must equal `SERVICE_NAME`. The token (10 minutes) carries the requested `scope` narrowed to the user's grants: `pull` needs `warehouse:read` or `warehouse:write`, other actions need `warehouse:write`, or for one repository `warehouse:repository:<name>:read` or `:write` ([permissions](permissions.md#repository-grants)). No scope asked means the catalog; `docker` when that leaves nothing.
 
 **Authentication:** `dockerBasic`.
 
@@ -1573,6 +1615,32 @@ Example `200` response:
   {
     "name": "phone",
     "owner": "alice"
+  }
+]
+```
+
+### GET `/api/v1/repositories`
+
+Docker repository names
+
+The names of the Docker repositories that have tags, for gatehouse's permission editor to offer repository grants from (the registry protocol takes its own tokens, not a realm token). Needs the blanket `warehouse:read` grant (or auth off).
+
+**Authentication:** `bearerAuth`. **Permission:** `warehouse:read`.
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| 200 | One entry per repository. | `application/json` array of `{"name": string}` |
+| 401 | Missing or invalid token. |  |
+| 403 | Lacks the blanket `warehouse:read`. | `application/json` [Error](#schema-error) |
+
+Example `200` response:
+
+```json
+[
+  {
+    "name": "forge/warehouse/warehouse"
   }
 ]
 ```

@@ -5,11 +5,11 @@ grand_parent: Services
 nav_order: 6
 ---
 
-Warehouse's catalog entry in Gatehouse (`config/permissions.toml`): actions `read`, `write`; `resource_types = ["storage"]`. Templates: `viewer` grants `warehouse:read`, `editor` grants `read` and `write`.
+Warehouse's catalog entry in Gatehouse (`config/permissions.toml`): actions `read`, `write`; `resource_types = ["storage", "repository"]`. Templates: `viewer` grants `warehouse:read`, `editor` grants `read` and `write`.
 
 ## What is actually enforced
 
-The code checks **only the `write` action** (and a wildcard role) for the blanket grant, plus audience membership, plus the per-storage rule for dynamic storages. `warehouse:read` is never tested by a handler: a token has `warehouse` in its audience when its holder has any grant on warehouse (or a wildcard role), and that is all reading needs.
+The code checks **only the `write` action** (and a wildcard role) for the blanket grant, plus audience membership, plus the per-storage and per-repository rules. Apart from those, the registry token and the two listings for Gatehouse (`/api/v1/storages`, `/api/v1/repositories`), no handler tests `warehouse:read`: a token has `warehouse` in its audience when its holder has any grant on warehouse (or a wildcard role), and that is all reading needs.
 
 | Area | Read | Write |
 |---|---|---|
@@ -60,11 +60,23 @@ Applies to the `path` query of `GET|HEAD|PUT|DELETE /api/v1/files/{storage}/file
 ## Docker authorisation in detail
 
 1. Client calls `/v2/...` without a token: `401` with `WWW-Authenticate: Bearer realm="<SERVICE_REALM>",service="<SERVICE_NAME>"`.
-2. Client calls `GET /token?service=<SERVICE_NAME>&scope=repository:<repo>:pull,push` with Basic credentials; the realm user must exist and the password match (`UserDb::validate`). The issued token's `scope` is the request narrowed to the user's grants: `pull` needs `warehouse:read` or `warehouse:write`, every other action (`push`, `delete`, `*`) needs `warehouse:write`; entries left with no action are dropped (a user with no warehouse grant gets an empty scope and can reach nothing). `registry:catalog:*` is granted to whoever may pull. With auth off the scope is as requested. No scope at all gives `registry:catalog:*` to whoever may pull and `docker` to anyone else.
+2. Client calls `GET /token?service=<SERVICE_NAME>&scope=repository:<repo>:pull,push` with Basic credentials; the realm user must exist and the password match (`UserDb::validate`). The issued token's `scope` is the request narrowed to the user's grants: `pull` needs `warehouse:read` or `warehouse:write`, every other action (`push`, `delete`, `*`) needs `warehouse:write`, or the [repository grant](#repository-grants) for that one repository; entries left with no action are dropped (a user with no warehouse grant gets an empty scope and can reach nothing). `registry:catalog:*` is granted to whoever holds the blanket grant; someone with repository grants alone gets their repositories in its place. With auth off the scope is as requested. No scope at all is read as a request for the catalog (`docker` when that leaves nothing).
 3. `WarehouseAuth` checks, for `/v2/<repo>/(blobs|manifests|tags/list)...`, that some scope entry has type `repository`, repository equal to the path's (or `*`) and an action list containing the needed action (`pull` for GET/HEAD, `push` for POST/PATCH/PUT/DELETE) or `*`. `/v2/` and paths with no repository are not scope-checked. `/v2/_catalog` lists every repository to a token with `registry:catalog:*`, and otherwise only those its scope may pull.
 4. Failed authentications are counted per client (first `X-Forwarded-For` entry, else `unknown`): after `MAX_AUTH_FAILURES_PER_MINUTE` (default 30) within `AUTH_FAILURE_WINDOW_SECONDS` (default 60), answer `429` (`DENIED`, `too many authentication attempts`); a success clears the count. In-process only.
 
 Consequence: a realm user can pull or push only if their warehouse grants allow it.
+
+## Repository grants
+
+`warehouse:repository:<name>:read` pulls one Docker repository, `warehouse:repository:<name>:write` also pushes to it and deletes from it, for someone without the blanket grant (or with `warehouse:read` alone, to let them push to one repository). The name is exact: no prefixes and no `*`. They apply to the registry protocol only, not to the management API or page.
+
+Blobs and manifests are stored once for all repositories, so what such a grant allows is also limited to what the repository **holds**: what was uploaded, mounted or pushed through it (noted in `<name>/_links/<hex>`), and everything its tags reach. The token marks these actions with a `held-only:<name>:<actions>` entry, and `WarehouseAuth` then:
+
+* answers 404 for a blob or manifest the repository does not hold, as if it were not in the registry;
+* mounts a blob from another repository only if the token may pull that one and it holds the blob (otherwise an ordinary upload starts);
+* refuses a manifest that names content the repository does not hold (400 `MANIFEST_BLOB_UNKNOWN`);
+* requires the bytes to be sent when completing an upload, even for a blob already stored;
+* on a manifest delete, keeps the stored manifest if another repository holds it.
 
 ## Crate ownership
 

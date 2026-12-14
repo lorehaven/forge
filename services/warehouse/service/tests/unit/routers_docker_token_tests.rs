@@ -219,3 +219,25 @@ fn granted_scope_without_a_user_or_scope_keeps_the_old_behaviour() {
     assert_eq!(granted_scope(Some(ASKED), None), ASKED);
     assert_eq!(granted_scope(None, Some(&user_with(&[]))), "docker");
 }
+
+#[quench_test::test]
+async fn every_scope_parameter_counts_as_a_cross_repository_mount_sends_two() {
+    let user_db = user_db_with("alice", "correct-horse").await;
+    let config = config(false);
+    let (app, container) = app(config.clone(), user_db).await;
+    let req = support::raw_req(
+        Method::GET,
+        "/token?service=warehouse&scope=repository%3Aa%3Apull%2Cpush&scope=repository:b:pull",
+        &[],
+        b"",
+        &container,
+    );
+    let resp = app.call(req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = support::json_body(resp).await;
+    let body: TokenResponseForTest = quench_serde::from_value(&body).unwrap();
+    assert_eq!(
+        config.decode(&body.token).unwrap().scope,
+        "repository:a:pull,push repository:b:pull"
+    );
+}

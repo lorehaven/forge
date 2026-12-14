@@ -1,5 +1,6 @@
 use crate::domain::docker_error;
-use crate::routers::docker::{blob_exists, repository_path, validate_digest};
+use crate::routers::docker::access::Token;
+use crate::routers::docker::{blob_exists, holdings, repository_path, validate_digest};
 use quench_core::uuid::Uuid;
 use quench_http::prelude::{Path, Query, Response, http::StatusCode, post};
 use quench_serde::Deserialize;
@@ -12,7 +13,11 @@ pub struct MountQuery {
 }
 
 #[post("/v2/{name:.*}/blobs/uploads/")]
-pub async fn handle(Path(name): Path<String>, Query(query): Query<MountQuery>) -> Response {
+pub async fn handle(
+    Path(name): Path<String>,
+    Query(query): Query<MountQuery>,
+    token: Token,
+) -> Response {
     if repository_path(&name).is_none() {
         return error::response(
             StatusCode::BAD_REQUEST,
@@ -21,7 +26,7 @@ pub async fn handle(Path(name): Path<String>, Query(query): Query<MountQuery>) -
         );
     }
 
-    if let (Some(digest), Some(_)) = (&query.mount, &query.from) {
+    if let (Some(digest), Some(from)) = (&query.mount, &query.from) {
         if !validate_digest(digest) {
             return error::response(
                 StatusCode::BAD_REQUEST,
@@ -30,7 +35,11 @@ pub async fn handle(Path(name): Path<String>, Query(query): Query<MountQuery>) -
             );
         }
 
-        if blob_exists(digest).await {
+        // Refused quietly: the client then uploads the blob, as it would if it were not in the registry.
+        let may_mount = !token.held_only(&name, "push")
+            || token.may_pull(from) && holdings::holds(from, digest).await;
+        if may_mount && blob_exists(digest).await {
+            holdings::record(&name, digest).await;
             return Response::new(StatusCode::CREATED)
                 .header("location", format!("/v2/{name}/blobs/{digest}"))
                 .header("docker-content-digest", digest);
@@ -77,5 +86,5 @@ async fn start_regular_upload(name: String) -> Response {
 }
 
 pub fn register_routes() {
-    let _ = handle as fn(_, _) -> _;
+    let _ = handle as fn(_, _, _) -> _;
 }

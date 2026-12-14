@@ -26,6 +26,7 @@ cargo publish --registry ennor
 * Index files are at the crates.io layout: `1/a`, `2/ab`, `3/a/abc`, `ab/cd/abcd...` (names lower-cased). One JSON line per version: `name`, `vers`, `deps` (`name`, `req`, `features`, `optional`, `default_features`, `target`, `kind`, `registry`?, `package`?), `cksum` (SHA-256 of the tarball), `features`, `features2`?, `yanked`, `links`?, `rust_version`?, `v: 1`.
 * Publish (`PUT /api/v1/crates/new`) carries Cargo's framing: `u32 LE` length of the metadata JSON, the JSON, `u32 LE` length of the `.crate`, the tarball. A version can be published once (`409`); there is no overwrite. The tarball must match its metadata, and names that differ only in case or `-`/`_` are one name.
 * Yank: `DELETE /api/v1/crates/{name}/{version}/yank`, unyank `PUT .../unyank`; both rewrite the index line's `yanked`.
+* Metadata (`GET /api/v1/crates/{name}`) lists a crate's versions, newest first, with `yanked`, checksum, size, features and `rust_version`; `max_version` is the highest that is not yanked.
 * Owners (`GET|PUT|DELETE /api/v1/crates/{name}/owners`) are stored in `<name>/owners.json`; who may do what with an owned crate is in [permissions](permissions.md#crate-ownership).
 * Search (`GET /api/v1/crates?q=`) scans the storage directory.
 
@@ -40,7 +41,7 @@ docker push ennor.ddns.net/forge/rust-builder:latest
 
 Flow: `GET /v2/` (401 with `WWW-Authenticate: Bearer realm="https://ennor.ddns.net/token",service="warehouse"`), `GET /token?service=warehouse&scope=repository:forge/rust-builder:pull,push` with Basic credentials, then `POST /v2/<name>/blobs/uploads/` (202, `Location`), `PATCH` chunks and/or `PUT ...?digest=sha256:...` (201), `PUT /v2/<name>/manifests/<tag>` (201). Pulls use `GET`/`HEAD` on manifests and blobs (`Range` supported on blobs). `DELETE /v2/<name>/manifests/<digest>` removes a manifest and its tags; `POST /admin/docker/gc` removes blobs no manifest references.
 
-Layout under `STORAGE_PATH`: `blobs/sha256/<hex>`, `manifests/sha256/<hex>`, `<name>/tags/<tag>` (file holding the manifest digest), `<name>/_uploads/<uuid>` (in-flight upload). Blobs and manifests are shared by all repositories; a blob GET ignores the repository in the path. Manifest media types stored and negotiated: Docker manifest v2, manifest list v2, OCI manifest v1, OCI index v1. Limits: `MAX_DOCKER_BLOB_BYTES` (default 32 GiB, enforced as bytes arrive, `413`), `MAX_CONCURRENT_UPLOADS` (default 32; `429`).
+Layout under `STORAGE_PATH`: `blobs/sha256/<hex>`, `manifests/sha256/<hex>`, `<name>/tags/<tag>` (file holding the manifest digest), `<name>/_uploads/<uuid>` (in-flight upload). Blobs and manifests are shared by all repositories; `<name>/_links/<hex>` (empty files) note which repository holds which. A blob GET ignores the repository in the path, except under a [repository grant](permissions.md#repository-grants). Manifest media types stored and negotiated: Docker manifest v2, manifest list v2, OCI manifest v1, OCI index v1. Limits: `MAX_DOCKER_BLOB_BYTES` (default 32 GiB, enforced as bytes arrive, `413`), `MAX_CONCURRENT_UPLOADS` (default 32; `429`).
 
 ## Files
 

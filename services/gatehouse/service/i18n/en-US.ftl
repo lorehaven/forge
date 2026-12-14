@@ -147,6 +147,7 @@ ui_admin_access_done = Done
 ui_admin_access_close = Close
 ui_admin_access_save_hint = Changes are saved with the Save button below the list.
 ui_admin_resource_storage = Storages
+ui_admin_resource_repository = Repositories
 ui_admin_resource_project = Projects
 ui_admin_resource_target = Targets
 ui_admin_resource_tree = Trees

@@ -147,6 +147,7 @@ ui_admin_access_done = Terminé
 ui_admin_access_close = Fermer
 ui_admin_access_save_hint = Les modifications sont enregistrées avec le bouton Enregistrer sous la liste.
 ui_admin_resource_storage = Espaces de stockage
+ui_admin_resource_repository = Dépôts
 ui_admin_resource_project = Projets
 ui_admin_resource_target = Cibles
 ui_admin_resource_tree = Arbres

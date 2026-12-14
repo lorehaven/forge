@@ -147,6 +147,7 @@ ui_admin_access_done = Gotowe
 ui_admin_access_close = Zamknij
 ui_admin_access_save_hint = Zmiany zapisuje przycisk Zapisz pod listą.
 ui_admin_resource_storage = Magazyny
+ui_admin_resource_repository = Repozytoria
 ui_admin_resource_project = Projekty
 ui_admin_resource_target = Cele
 ui_admin_resource_tree = Drzewa

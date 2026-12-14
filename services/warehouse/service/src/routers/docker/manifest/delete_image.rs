@@ -1,10 +1,11 @@
 use crate::domain::docker_error;
-use crate::routers::docker::{manifest_path, repository_path, validate_digest};
+use crate::routers::docker::access::Token;
+use crate::routers::docker::{holdings, manifest_path, repository_path, validate_digest};
 use quench_http::prelude::{Path, Response, delete, http::StatusCode};
 use quench_starter::http::domain::error;
 
 #[delete("/v2/{name:.+}/manifests/{reference}")]
-pub async fn handle(Path((name, reference)): Path<(String, String)>) -> Response {
+pub async fn handle(Path((name, reference)): Path<(String, String)>, token: Token) -> Response {
     // Must delete by digest only
     if !validate_digest(&reference) {
         return error::response(
@@ -37,8 +38,14 @@ pub async fn handle(Path((name, reference)): Path<(String, String)>) -> Response
         );
     }
 
+    holdings::forget(&name, &reference).await;
+
+    // Someone trusted with this repository alone takes the manifest away from it, not from the others that have it.
+    let shared =
+        token.held_only(&name, "push") && holdings::held_elsewhere(&name, &reference).await;
+
     // Remove manifest file
-    if tokio::fs::remove_file(&manifest_path).await.is_err() {
+    if !shared && tokio::fs::remove_file(&manifest_path).await.is_err() {
         return error::response(
             StatusCode::INTERNAL_SERVER_ERROR,
             error::UNSUPPORTED,
@@ -62,5 +69,5 @@ pub async fn handle(Path((name, reference)): Path<(String, String)>) -> Response
 }
 
 pub fn register_routes() {
-    let _ = handle as fn(_) -> _;
+    let _ = handle as fn(_, _) -> _;
 }

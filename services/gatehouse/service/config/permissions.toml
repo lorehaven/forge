@@ -36,7 +36,9 @@ actions = ["read", "write"]
 # holds" - see `warehouse:storage:<name>:<action>` in quench-auth. A
 # storage's owner already has full access without a grant, so this is for
 # sharing with someone who isn't the owner.
-resource_types = ["storage"]
+# A repository grant (`warehouse:repository:<name>:read` pulls, `:write` also
+# pushes) opens one docker repository to someone without the blanket grant.
+resource_types = ["storage", "repository"]
 
 # Lectern shows the documentation books to anyone, so there is nothing to grant: `public` puts its card in front of
 # every signed-in person, and `actions` stays empty (no row in the permission editor).

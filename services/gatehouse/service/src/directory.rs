@@ -44,13 +44,20 @@ enum Label {
 }
 
 /// What each service lists. A scoped type with no row here still gets its held grants shown; it just offers no list.
-const SOURCES: [Source; 5] = [
+const SOURCES: [Source; 6] = [
     Source {
         service: "warehouse",
         resource_type: "storage",
         path: "/api/v1/storages",
         id: Field::Name,
         label: Label::NameAndOwner,
+    },
+    Source {
+        service: "warehouse",
+        resource_type: "repository",
+        path: "/api/v1/repositories",
+        id: Field::Name,
+        label: Label::Name,
     },
     Source {
         service: "workbench",

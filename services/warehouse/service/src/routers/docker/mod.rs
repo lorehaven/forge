@@ -1,13 +1,18 @@
 use crate::routers::docker_storage_root;
+use quench_auth::domain::jwt::JwtConfig;
+use quench_auth::http::middleware::auth::Auth;
 use quench_core::async_trait;
 use quench_core::stream::StreamExt;
 use quench_http::body::InboundBody;
-use quench_http::prelude::{FromRequest, HttpError, Request};
+use quench_http::prelude::{Endpoint, FromRequest, HttpError, OnPathPrefix, Request, wrap};
 use quench_serde::Deserialize;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 
+pub mod access;
 pub mod blob;
+pub mod holdings;
 pub mod manifest;
 pub mod registry;
 pub mod token;
@@ -76,6 +81,10 @@ pub async fn append_body_to_upload(
 
 #[must_use]
 pub fn upload_path(name: &str, uuid: &str) -> Option<PathBuf> {
+    // One plain file name: a decoded `/` or `..` would reach outside the uploads directory.
+    if !validate_tag_reference(uuid) {
+        return None;
+    }
     let repo = repository_path(name)?;
     Some(repo.join("_uploads").join(uuid))
 }
@@ -157,6 +166,18 @@ pub fn validate_tag_reference(reference: &str) -> bool {
 #[derive(Debug, Deserialize)]
 pub struct DigestQuery {
     digest: String,
+}
+
+/// Puts the caller's identity on the one docker route that takes a realm token; the registry protocol has its own
+/// ([`crate::middleware::auth::WarehouseAuth`]).
+pub fn wrap_auth(
+    app: Arc<dyn Endpoint>,
+    jwt_config: JwtConfig,
+    base_path: &str,
+) -> Arc<dyn Endpoint> {
+    let repositories: &'static str =
+        Box::leak(format!("{base_path}/api/v1/repositories").into_boxed_str());
+    wrap(app, OnPathPrefix::new(repositories, Auth::new(jwt_config)))
 }
 
 pub fn register_routes() {

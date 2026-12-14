@@ -1,4 +1,7 @@
 use crate::docker_token::DockerTokenConfig;
+use crate::domain::docker_error;
+use crate::routers::docker::access::held_only;
+use crate::routers::docker::holdings;
 use quench_core::async_trait;
 use quench_http::prelude::http::{Method, StatusCode};
 use quench_http::prelude::{Endpoint, Middleware, Request, Response};
@@ -74,10 +77,15 @@ impl Middleware for WarehouseAuth {
 
         clear_auth_failures(&req);
 
-        if let Some((repository, action)) = repository_action(&req)
-            && !scope_allows(&claims.scope, &repository, action)
-        {
-            return denied();
+        if let Some((repository, action)) = repository_action(&req) {
+            if !scope_allows(&claims.scope, &repository, action) {
+                return denied();
+            }
+            if held_only(&claims.scope, &repository, action)
+                && let Some(refusal) = outside_holdings(&req, &repository).await
+            {
+                return refusal;
+            }
         }
 
         // For handlers that answer with less than everything, as the catalog does.
@@ -122,15 +130,38 @@ pub fn repository_action(req: &Request) -> Option<(String, &'static str)> {
         return None;
     }
 
-    for marker in ["/blobs/", "/manifests/", "/tags/list"] {
-        if let Some((repo, _)) = rest.split_once(marker)
-            && !repo.is_empty()
-        {
-            return Some((repo.to_string(), action));
-        }
-    }
+    // The routes take the longest repository name they can, so the last marker is the one that ends it.
+    ["/blobs/", "/manifests/", "/tags/list"]
+        .iter()
+        .filter_map(|marker| rest.rfind(marker))
+        .max()
+        .filter(|&end| end > 0)
+        .map(|end| (rest[..end].to_string(), action))
+}
 
-    None
+/// The refusal, if a request limited to what `repository` holds asks for a digest it does not.
+async fn outside_holdings(req: &Request, repository: &str) -> Option<Response> {
+    let path = req.uri().path();
+    // The limit is checked on the path as sent, and nothing a registry client sends there is encoded.
+    if path.contains('%') {
+        return Some(denied());
+    }
+    let (rest, last) = path.rsplit_once('/')?;
+    if !last.starts_with("sha256:") {
+        return None;
+    }
+    let (code, message) = if rest.ends_with("/blobs") {
+        (docker_error::BLOB_UNKNOWN, "blob unknown to registry")
+    } else if rest.ends_with("/manifests") {
+        (docker_error::MANIFEST_UNKNOWN, "manifest unknown")
+    } else {
+        return None;
+    };
+    if holdings::holds(repository, last).await {
+        return None;
+    }
+    // As if it were not there: a push then uploads it, which is how the repository comes to hold it.
+    Some(error::response(StatusCode::NOT_FOUND, code, message))
 }
 
 #[must_use]

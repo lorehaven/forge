@@ -147,6 +147,7 @@ ui_admin_access_done = Fertig
 ui_admin_access_close = Schließen
 ui_admin_access_save_hint = Änderungen werden mit „Speichern“ unter der Liste übernommen.
 ui_admin_resource_storage = Speicher
+ui_admin_resource_repository = Repositorys
 ui_admin_resource_project = Projekte
 ui_admin_resource_target = Ziele
 ui_admin_resource_tree = Stammbäume

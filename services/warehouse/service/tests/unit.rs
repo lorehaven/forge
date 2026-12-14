@@ -96,6 +96,10 @@ mod routers_docker_registry_check_tests;
 mod routers_docker_registry_storage_tests;
 #[path = "unit/routers_docker_registry_tags_tests.rs"]
 mod routers_docker_registry_tags_tests;
+#[path = "unit/routers_docker_repositories_tests.rs"]
+mod routers_docker_repositories_tests;
+#[path = "unit/routers_docker_repository_grants_tests.rs"]
+mod routers_docker_repository_grants_tests;
 #[path = "unit/routers_docker_token_tests.rs"]
 mod routers_docker_token_tests;
 #[path = "unit/routers_files_authz_tests.rs"]

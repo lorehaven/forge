@@ -107,7 +107,7 @@ fn collect_repositories(dir: &Path, prefix: &str, repos: &mut Vec<String>) {
             if prefix.is_empty()
                 && matches!(
                     entry.file_name().to_str(),
-                    Some("blobs" | "manifests" | "_uploads")
+                    Some("blobs" | "manifests" | "_uploads" | "_links")
                 )
             {
                 continue;
