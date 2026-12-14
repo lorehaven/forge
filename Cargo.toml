@@ -112,11 +112,11 @@ forge-web = { path = "libs/forge-web" }
 mail-html = { path = "libs/mail-html" }
 mailroom-client = { path = "libs/mailroom-client" }
 libc = { version = "0.2" }
-quench-android-surface = { registry = "ennor", version = "0.1.15" }
-quench-desktop-native = { registry = "ennor", version = "0.1.17" }
+quench-android-surface = { registry = "ennor", version = "0.1.16" }
+quench-desktop-native = { registry = "ennor", version = "0.1.18" }
 quench-style = { registry = "ennor", version = "0.1.5" }
 quench-ui = { registry = "ennor", version = "0.1.9" }
-quench-ui-native = { registry = "ennor", version = "0.1.15" }
+quench-ui-native = { registry = "ennor", version = "0.1.16" }
 quench-ui-web = { registry = "ennor", version = "0.1.13" }
 quench-archive = { registry = "ennor", version = "0.1.5" }
 quench-args = { registry = "ennor", version = "0.1.5" }

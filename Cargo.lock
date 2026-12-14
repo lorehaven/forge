@@ -187,7 +187,7 @@ dependencies = [
 
 [[package]]
 name = "daybook-desktop"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "daybook-app",
  "daybook-core",
@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "forklift-desktop"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "forklift-app",
  "forklift-core",
@@ -867,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "hoist-desktop"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "hoist-app",
  "hoist-core",
@@ -923,7 +923,7 @@ dependencies = [
 
 [[package]]
 name = "klaxon-surface"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "klaxon-app",
  "klaxon-core",
@@ -1156,9 +1156,9 @@ dependencies = [
 
 [[package]]
 name = "quench-android-surface"
-version = "0.1.15"
+version = "0.1.16"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "b22b2870bf27e1ed98dfbcb5443b1c6ec9c75d15f967c1cfd8b898d0a5948882"
+checksum = "6bd4606325e33ab09aaf25c6b9f065e4d79431db0e38ecd568647837e946aa33"
 dependencies = [
  "quench-raster",
  "quench-serde",
@@ -1315,18 +1315,18 @@ dependencies = [
 
 [[package]]
 name = "quench-desktop-atspi"
-version = "0.1.15"
+version = "0.1.16"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "85813baf4553c9370ca0468189416e0858bedf5f9da3eddf6070aa8d4cbfab27"
+checksum = "741df376f180636544dc1155b9ed05354b5f9190c8cdb0b1dad34864e5111429"
 dependencies = [
  "quench-ui-native",
 ]
 
 [[package]]
 name = "quench-desktop-native"
-version = "0.1.17"
+version = "0.1.18"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "878c3c1768373b3c37be27b44740308d6297a82f3c941d158d752c5a9540bff5"
+checksum = "c575c7af5eab2e8683094db31e6e7eb2b179c58ed96d8e7b1da959dadaaefc5b"
 dependencies = [
  "quench-desktop-atspi",
  "quench-desktop-wayland",
@@ -1737,9 +1737,9 @@ checksum = "1cdadc84d4bda68d19c7298fa17115211e0eadd04b4e6c7fe227f2e5df32fd4b"
 
 [[package]]
 name = "quench-ui-native"
-version = "0.1.15"
+version = "0.1.16"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "f2494194cda9043cfbdcf561eb68d498b79eae80cadbc854749d8b525f266ed8"
+checksum = "923b7e269fea31ba8e1c9f2160d603aa1208356eb17c6ef2cc721385c415daa3"
 dependencies = [
  "quench-core",
  "quench-css",
@@ -1963,7 +1963,7 @@ dependencies = [
 
 [[package]]
 name = "sage-surface"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "forge-shell",
  "quench-android-surface",
@@ -2081,7 +2081,7 @@ dependencies = [
 
 [[package]]
 name = "songbook-player"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "quench-serde",
  "quench-test",

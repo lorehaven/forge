@@ -1,5 +1,7 @@
 package dev.quench.shell
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,8 +11,13 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.text.format.DateFormat
 import android.util.SparseArray
+import android.view.ActionMode
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
+import android.view.Menu
+import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -28,6 +35,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import java.nio.ByteBuffer
+import java.util.Calendar
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -171,8 +180,17 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
         }
         // One finger: the first one.
         host.touch(action, event.getX(0), event.getY(0))
-        if (action == 0) down.set(event.getX(0), event.getY(0))
-        if (action == 2) reopenKeyboard(event.getX(0), event.getY(0))
+        if (action == 0) {
+            down.set(event.getX(0), event.getY(0))
+            editMenu?.finish()
+        }
+        if (action == 2) {
+            showPicker(event.getX(0), event.getY(0))
+            reopenKeyboard(event.getX(0), event.getY(0))
+            if (event.eventTime - event.downTime >= ViewConfiguration.getLongPressTimeout()) {
+                showEditMenu(event.getX(0), event.getY(0))
+            }
+        }
         return true
     }
 
@@ -212,6 +230,178 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
         return true
     }
 
+    // ---- cut, copy and paste ------------------------------------------------------------------------------
+
+    private var editMenu: ActionMode? = null
+
+    /**
+     * The system's floating menu, after a long press on a text field (the program has selected the word there). Its
+     * entries are the program's own shortcuts.
+     */
+    private fun showEditMenu(x: Float, y: Float) {
+        val slop = ViewConfiguration.get(context).scaledTouchSlop
+        if (abs(x - down.x) > slop || abs(y - down.y) > slop) return
+        val field = tree.firstOrNull { typed(it) && rectOf(it).contains(x.toInt(), y.toInt()) } ?: return
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        editMenu = startActionMode(
+            object : ActionMode.Callback2() {
+                override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean = true
+
+                override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+                    menu.clear()
+                    // Nothing selected would copy nothing over the clipboard; a password is not for copying.
+                    if (imeCursor != imeAnchor && !field.flag(14)) {
+                        menu.add(Menu.NONE, android.R.id.cut, 0, android.R.string.cut)
+                        menu.add(Menu.NONE, android.R.id.copy, 1, android.R.string.copy)
+                    }
+                    if (clipboardManager.hasPrimaryClip()) {
+                        menu.add(Menu.NONE, android.R.id.paste, 2, android.R.string.paste)
+                    }
+                    menu.add(Menu.NONE, android.R.id.selectAll, 3, android.R.string.selectAll)
+                    return true
+                }
+
+                override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                    when (item.itemId) {
+                        android.R.id.cut -> shortcut("x")
+                        android.R.id.copy -> shortcut("c")
+                        android.R.id.paste -> {
+                            sendClipboard()
+                            shortcut("v")
+                        }
+                        android.R.id.selectAll -> {
+                            shortcut("a")
+                            // The menu stays, with what can be done to the selection once the program has made it.
+                            postDelayed({ editMenu?.invalidate() }, 100)
+                            return true
+                        }
+                    }
+                    mode.finish()
+                    return true
+                }
+
+                override fun onDestroyActionMode(mode: ActionMode) {
+                    editMenu = null
+                }
+
+                override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
+                    outRect.set(rectOf(field))
+                }
+            },
+            ActionMode.TYPE_FLOATING,
+        )
+    }
+
+    /** Ctrl and a letter, as a hardware keyboard would send them. */
+    private fun shortcut(letter: String) {
+        host.key(true, 2, letter)
+        host.key(false, 2, letter)
+    }
+
+    /** A long press on other text: the system's menu with "copy" alone. */
+    override fun onSelectable(text: String, rect: FloatArray) {
+        post {
+            val bounds = Rect(
+                rect[0].toInt(), rect[1].toInt(), (rect[0] + rect[2]).toInt(), (rect[1] + rect[3]).toInt(),
+            )
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            editMenu = startActionMode(
+                object : ActionMode.Callback2() {
+                    override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                        menu.add(Menu.NONE, android.R.id.copy, 0, android.R.string.copy)
+                        return true
+                    }
+
+                    override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
+
+                    override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                        clipboardManager.setPrimaryClip(ClipData.newPlainText("", text))
+                        mode.finish()
+                        return true
+                    }
+
+                    override fun onDestroyActionMode(mode: ActionMode) {
+                        editMenu = null
+                    }
+
+                    override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
+                        outRect.set(bounds)
+                    }
+                },
+                ActionMode.TYPE_FLOATING,
+            )
+        }
+    }
+
+    // ---- date and time ------------------------------------------------------------------------------------
+
+    /** A tap on a date or time field opens the system's picker; what is picked goes to the program. */
+    private fun showPicker(x: Float, y: Float) {
+        val slop = ViewConfiguration.get(context).scaledTouchSlop
+        if (abs(x - down.x) > slop || abs(y - down.y) > slop) return
+        val field = tree.firstOrNull {
+            (it.kind.startsWith("date:") || it.kind.startsWith("time:")) && !it.flag(2) && !it.flag(10) &&
+                rectOf(it).contains(x.toInt(), y.toInt())
+        } ?: return
+        val value = field.kind.substringAfter(':')
+        val now = Calendar.getInstance()
+        if (field.kind.startsWith("date:")) {
+            val parts = value.split('-').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 3 }
+            DatePickerDialog(
+                context,
+                { _, year, month, day -> host.autofill(field.id, "%04d-%02d-%02d".format(Locale.ROOT, year, month + 1, day)) },
+                parts?.get(0) ?: now.get(Calendar.YEAR),
+                parts?.let { it[1] - 1 } ?: now.get(Calendar.MONTH),
+                parts?.get(2) ?: now.get(Calendar.DAY_OF_MONTH),
+            ).show()
+        } else {
+            val parts = value.split(':').mapNotNull { it.toIntOrNull() }.takeIf { it.size >= 2 }
+            TimePickerDialog(
+                context,
+                { _, hour, minute -> host.autofill(field.id, "%02d:%02d".format(Locale.ROOT, hour, minute)) },
+                parts?.get(0) ?: now.get(Calendar.HOUR_OF_DAY),
+                parts?.get(1) ?: now.get(Calendar.MINUTE),
+                DateFormat.is24HourFormat(context),
+            ).show()
+        }
+    }
+
+    // ---- what the keyboard is told about the field ---------------------------------------------------------
+
+    /** A node text is typed into (a select, a date and a time are text boxes to accessibility only). */
+    private fun typed(n: Node): Boolean =
+        n.role == 9 && n.kind != "select" && !n.kind.startsWith("date:") && !n.kind.startsWith("time:")
+
+    private fun focusedField(): Node? = tree.firstOrNull { typed(it) && it.flag(1) }
+
+    /** The single-line field after the focused one, for the keyboard's "next". */
+    private fun nextField(): Node? {
+        val fields = tree.filter { typed(it) && !it.flag(2) }
+        val at = fields.indexOfFirst { it.flag(1) }
+        return if (at < 0) null else fields.getOrNull(at + 1)?.takeIf { it.kind != "textarea" }
+    }
+
+    /** The keyboard to show: digits for a code or a number, hidden text for a password, and so on. */
+    private fun inputTypeOf(field: Node?): Int {
+        val kind = field?.kind ?: ""
+        val digits = kind == "numeric" || kind == "number" || kind == "decimal" || field?.autofill == "one-time-code"
+        val plain = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        return when {
+            field != null && field.flag(14) ->
+                if (digits) InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            kind == "number" -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or
+                InputType.TYPE_NUMBER_FLAG_SIGNED
+            kind == "decimal" -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            digits -> InputType.TYPE_CLASS_NUMBER
+            kind == "tel" -> InputType.TYPE_CLASS_PHONE
+            kind == "email" -> plain or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            kind == "url" -> plain or InputType.TYPE_TEXT_VARIATION_URI
+            kind == "textarea" -> plain or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            else -> plain
+        }
+    }
+
     // ---- the soft keyboard -------------------------------------------------------------------------------
 
     /** The program has a text field focused. It says so once: a keyboard closed since then is opened again here. */
@@ -222,7 +412,7 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
     private fun reopenKeyboard(x: Float, y: Float) {
         val slop = ViewConfiguration.get(context).scaledTouchSlop
         if (!typing || abs(x - down.x) > slop || abs(y - down.y) > slop) return
-        val focused = tree.firstOrNull { it.role == 9 && it.flag(1) } ?: return
+        val focused = focusedField() ?: return
         if (!rectOf(focused).contains(x.toInt(), y.toInt())) return
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         requestFocus()
@@ -232,6 +422,7 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
     override fun onKeyboard(show: Boolean) {
         post {
             typing = show
+            if (!show) editMenu?.finish()
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             if (show) {
                 requestFocus()
@@ -292,7 +483,7 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
      * guesses at the others, and takes a server address before the password for the user name.
      */
     private fun fillable(): List<Node> {
-        val fields = tree.filter { it.role == 9 }
+        val fields = tree.filter(::typed)
         val named = fields.filter { it.autofill.isNotEmpty() && it.autofill != "off" }
         return named.ifEmpty { fields }
     }
@@ -353,8 +544,16 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
         // No suggestions or autocorrect: a keyboard that "fixes" a user name, or adds a space after a suggestion, makes a
         // sign-in fail for no reason anyone can see, and the page draws its own text.
-        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        outAttrs.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_FULLSCREEN or
+        val field = focusedField()
+        outAttrs.inputType = inputTypeOf(field)
+        val action = when {
+            // Enter is a new line there.
+            field?.kind == "textarea" -> EditorInfo.IME_FLAG_NO_ENTER_ACTION
+            field?.kind == "search" -> EditorInfo.IME_ACTION_SEARCH
+            nextField() != null -> EditorInfo.IME_ACTION_NEXT
+            else -> EditorInfo.IME_ACTION_DONE
+        }
+        outAttrs.imeOptions = action or EditorInfo.IME_FLAG_NO_FULLSCREEN or
             EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         outAttrs.initialSelStart = imeAnchor
         outAttrs.initialSelEnd = imeCursor
@@ -394,6 +593,11 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
         }
 
         override fun performEditorAction(actionCode: Int): Boolean {
+            val next = if (actionCode == EditorInfo.IME_ACTION_NEXT) nextField() else null
+            if (next != null) {
+                host.access(next.id, ACCESS_FOCUS)
+                return true
+            }
             host.key(true, 0, "Enter")
             host.key(false, 0, "Enter")
             return true
@@ -431,13 +635,22 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
         val range: FloatArray?,
     ) {
         val children = ArrayList<Int>()
+
+        /** `number`, `email`, `select`, `textarea`, `date:2026-12-14` and the like, or empty. */
+        var kind = ""
         fun flag(bit: Int) = (flags and (1 shl bit)) != 0
     }
 
     override fun onTree(bytes: ByteArray) {
         val parsed = parseTree(bytes)
         post {
+            val before = focusedField()?.id
             tree = parsed
+            // Focus went to another field with the keyboard up: it is told what this one takes.
+            if (typing && focusedField()?.id != before) {
+                composing = null
+                (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).restartInput(this)
+            }
             syncAutofill()
             if (isAttachedToWindow) sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
         }
@@ -466,6 +679,15 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
             val autofill = text()
             val range = if (b.get().toInt() != 0) FloatArray(3) { b.float } else null
             nodes.add(Node(id, parent, role, flags, level, bounds, name, value, description, autofill, range))
+        }
+        // What kind of value some nodes take, after them (not sent by an older program).
+        if (b.hasRemaining()) {
+            val kinds = HashMap<Int, String>()
+            repeat(b.int) {
+                val id = b.int
+                kinds[id] = text()
+            }
+            nodes.forEach { it.kind = kinds[it.id] ?: "" }
         }
         val byId = nodes.associateBy { it.id }
         for (n in nodes) byId[n.parent]?.children?.add(n.id)
@@ -594,6 +816,9 @@ class QuenchSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.
     }
 
     private companion object {
+        /** [SurfaceHost.access]'s code for moving focus to a node. */
+        const val ACCESS_FOCUS = 1
+
         /** Set in the key character map's result for a dead key (an accent that waits for a letter). */
         const val KeyCharacterMapCombining = 0x80000000.toInt()
     }

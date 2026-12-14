@@ -27,6 +27,9 @@ class SurfaceHost(private val context: Context, private val listener: Listener) 
         fun onClipboard(text: String)
         /** A call to a plugin: the JSON envelope `{"id","plugin","method","args"}`. */
         fun onCall(json: String)
+
+        /** A long press on text that is not in a field: what it says, and where it is (`x y w h`). */
+        fun onSelectable(text: String, rect: FloatArray)
         fun onExit()
         fun onClosed(reason: String)
     }
@@ -117,6 +120,12 @@ class SurfaceHost(private val context: Context, private val listener: Listener) 
                     val tree = ByteArray(length - 1)
                     input.readFully(tree)
                     listener.onTree(tree)
+                }
+                9 -> {
+                    val bytes = ByteArray(input.readInt())
+                    input.readFully(bytes)
+                    val rect = FloatArray(4) { input.readFloat() }
+                    listener.onSelectable(String(bytes, Charsets.UTF_8), rect)
                 }
                 5 -> listener.onBackHandled()
                 6 -> {
