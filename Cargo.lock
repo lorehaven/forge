@@ -2081,7 +2081,7 @@ dependencies = [
 
 [[package]]
 name = "songbook-player"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "quench-serde",
  "quench-test",
