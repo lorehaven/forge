@@ -404,7 +404,10 @@ fn a_watched_command_is_heard_while_it_runs_and_ticks_while_it_is_silent() {
     let mut complaints = Vec::new();
     let mut ticks = 0;
     let ended = run_watched(
-        Command::new("sh").args(["-c", "echo one; echo oops >&2; sleep 0.3; echo two; exit 3"]),
+        // Its own directory: the config tests move the process into ones they delete, and a shell started there complains.
+        Command::new("sh")
+            .current_dir("/")
+            .args(["-c", "echo one; echo oops >&2; sleep 0.3; echo two; exit 3"]),
         std::time::Duration::from_millis(50),
         |said| match said {
             Said::Line(line) => lines.push(line.to_string()),

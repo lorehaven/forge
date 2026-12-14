@@ -113,8 +113,8 @@ fn the_workers_stop_for_a_restart_and_start_again_when_it_fails() {
         }
     };
     here.restart_as("/nowhere/pulley".into());
-    wait_for(&|| here.is_parked());
-    assert!(pulley::daemon::idle());
+    // As `restart_after_update` waits: the idle flag is process-wide, so another test's sync may still be running.
+    wait_for(&|| here.is_parked() && pulley::daemon::idle());
     here.resume();
     wait_for(&|| !here.is_parked());
 }
