@@ -142,7 +142,6 @@ fn load_uses_defaults_when_nothing_is_configured() {
         "SAGE_DEFAULT_MODELS",
         "SAGE_SUPPORTED_MODELS",
         "SAGE_SEARCH_PROVIDER",
-        "SAGE_STOP_MODELS_ON_SHUTDOWN",
         "BRAVE_SEARCH_API_KEY",
         "SERPAPI_API_KEY",
     ] {

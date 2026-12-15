@@ -58,10 +58,6 @@ pub struct Service {
 }
 
 impl Service {
-    pub fn pid(&self) -> Option<u32> {
-        self.child.id()
-    }
-
     pub async fn stop(mut self) {
         let _ = self.child.kill().await;
     }
@@ -477,9 +473,7 @@ impl Fixture {
             .env("SWITCHBOARD_TLS_VERIFY", "false")
             .env("SAGE_CAPABILITY_PROFILE", "web_assistant")
             .env("SAGE_DEFAULT_MODELS", r#"[{"name":"test-model"}]"#)
-            .env("SAGE_SUPPORTED_MODELS", "*")
-            // Exercise the graceful default-model teardown on shutdown.
-            .env("SAGE_STOP_MODELS_ON_SHUTDOWN", "true");
+            .env("SAGE_SUPPORTED_MODELS", "*");
 
         // Files and the conversations' history are kept in it; without one the files API answers 501.
         Self::use_database(&mut command, "sage");

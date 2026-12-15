@@ -69,18 +69,6 @@ impl Endpoint for Switchboard {
             return Response::text(StatusCode::UNAUTHORIZED, "Unauthorized");
         }
 
-        // Graceful stop of an instance: DELETE /inference/instances/{id}. The real
-        // switchboard responds with an HTML fragment; record the id so the
-        // shutdown scenario can assert sage asked for the stop.
-        if req.method() == Method::DELETE
-            && path.starts_with("/switchboard/api/v1/inference/instances/")
-        {
-            let id = path.rsplit('/').next().unwrap_or_default().to_string();
-            crate::steps::sage::shutdown::record_deleted_instance(id);
-
-            return Response::html(StatusCode::OK, "<div></div>");
-        }
-
         if path == "/switchboard/api/v1/inference/instances" && req.method() == Method::GET {
             return Response::json(
                 StatusCode::OK,

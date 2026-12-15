@@ -116,7 +116,7 @@ Service selection (`selected_targets`): `--service` names win; otherwise every s
 1. Unless `--no-spawn`, **gatehouse is always started first** and waited for at `http://127.0.0.1:5443/gatehouse/ui/login`, even when `@gatehouse` is not selected: `ForgeWorld::new()` mints test JWTs from gatehouse's `POST /api/v1/test/token`, enabled by `GATEHOUSE_TEST_MODE=true`.
 2. The other selected services are started. Each binary is built with `cargo build -p <name>` and run from `target/debug` (not `cargo run`, so killing the runner cannot leave a service holding the port).
 3. Readiness: each service is polled every 500 ms up to 60 times (`/ui/login` for sage and gatehouse, `/health` for the others). A service that does not answer yields a warning, not a failure.
-4. One pass per service (`Runner::<ForgeWorld>`), filtered so a scenario whose service was not started is skipped. Sage's feature named `Graceful shutdown` kills the process under test, so it runs separately after the rest of sage's pass.
+4. One pass per service (`Runner::<ForgeWorld>`), filtered so a scenario whose service was not started is skipped.
 5. All services are stopped and the summary is printed:
 
 ```text

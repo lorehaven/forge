@@ -138,14 +138,6 @@ async fn main() {
         .collect();
     services::wait_until_ready(&health_urls).await;
 
-    // The sage shutdown scenario terminates the service under test, so it
-    // cannot share a concurrent run with anything else - it goes last, alone.
-    if let Some(sage) = running.iter().find(|s| s.target == Target::Sage)
-        && let Some(pid) = sage.pid()
-    {
-        steps::sage::shutdown::set_sage_pid(pid);
-    }
-
     let features_path = std::path::Path::new(manifest_dir).join("features");
 
     // Scenarios tagged `@postgres` need the database the services were given (`FORGE_BDD_DATABASE_URL`).
@@ -162,26 +154,13 @@ async fn main() {
                 .options(opts.bdd.clone())
                 .title(&format!("forge-bdd-{}", target.tag()))
                 .filter(move |feature, _rule, scenario| {
-                    feature.name != SHUTDOWN_FEATURE
-                        && matches_selection(&[target], feature, Some(scenario))
+                    matches_selection(&[target], feature, Some(scenario))
                         && (database || !has_tag(feature, scenario, "postgres"))
                         && (!database || !has_tag(feature, scenario, "memory"))
                 })
                 .run(features_path.clone())
                 .await;
-            results.push(SuiteResult::collect(target, "scenarios", &summary));
-
-            // The sage shutdown scenario terminates the service under test, so
-            // it runs after the rest of sage's suite, on its own.
-            if target == Target::Sage && !opts.no_spawn {
-                let summary = Runner::<ForgeWorld>::new()
-                    .options(opts.bdd.clone())
-                    .title("forge-bdd-sage-shutdown")
-                    .filter(|feature, _rule, _scenario| feature.name == SHUTDOWN_FEATURE)
-                    .run(features_path.clone())
-                    .await;
-                results.push(SuiteResult::collect(target, "shutdown", &summary));
-            }
+            results.push(SuiteResult::collect(target, &summary));
         }
 
         results
@@ -213,21 +192,17 @@ async fn main() {
     }
 }
 
-const SHUTDOWN_FEATURE: &str = "Graceful shutdown";
-
-/// What one pass of one suite did.
+/// What one suite did.
 struct SuiteResult {
     target: Target,
-    pass: &'static str,
     scenarios: Stats,
     steps: Stats,
 }
 
 impl SuiteResult {
-    const fn collect(target: Target, pass: &'static str, summary: &Summary) -> Self {
+    const fn collect(target: Target, summary: &Summary) -> Self {
         Self {
             target,
-            pass,
             scenarios: summary.scenarios,
             steps: summary.steps,
         }
@@ -250,15 +225,9 @@ fn print_summary(results: &[SuiteResult]) -> bool {
     );
 
     for result in results {
-        let name = if result.pass == "scenarios" {
-            result.target.tag().to_string()
-        } else {
-            format!("{} ({})", result.target.tag(), result.pass)
-        };
-
         println!(
             "{:<14} {:>21}   {:>21}   {}",
-            name,
+            result.target.tag(),
             counts(&result.scenarios),
             counts(&result.steps),
             if result.failed() { "FAILED" } else { "ok" },
