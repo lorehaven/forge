@@ -43,6 +43,8 @@ mod email_tests;
 mod invite_tests;
 #[path = "unit/keys_tests.rs"]
 mod keys_tests;
+#[path = "unit/link_flow_tests.rs"]
+mod link_flow_tests;
 #[path = "unit/links_tests.rs"]
 mod links_tests;
 #[path = "unit/mfa_tests.rs"]

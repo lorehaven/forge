@@ -1000,18 +1000,20 @@ fn choice_icon(
         .into_view()
 }
 
+/// The open conversation's title and the day, for a file of it.
+fn title_and_date(state: &State) -> (String, String) {
+    let id = state.active.with_untracked(|a| a.id.clone());
+    let title = state
+        .convs
+        .with_untracked(|l| l.iter().find(|c| c.id == id).map(|c| c.title.clone()))
+        .unwrap_or_default();
+    (title, sage_core::date_of((state.now_ms)()))
+}
+
 /// Saves the conversation as a markdown file.
 fn export_markdown(env: &Env, state: &State) {
     let active = state.active.get_untracked();
-    let title = state
-        .convs
-        .with_untracked(|l| {
-            l.iter()
-                .find(|c| c.id == active.id)
-                .map(|c| c.title.clone())
-        })
-        .unwrap_or_default();
-    let date = sage_core::date_of((state.now_ms)());
+    let (title, date) = title_and_date(state);
     let labels = sage_core::export::Labels {
         you: env.t.t("ui_chat_user_label"),
         sage: env.t.t("ui_chat_ai_label"),
@@ -1027,17 +1029,30 @@ fn export_markdown(env: &Env, state: &State) {
     );
 }
 
-/// The export menu (markdown file, PDF through the browser's print) and the title only a printed page shows.
-/// The export menu of a page: Markdown as a download, and the browser's print.
-fn export_menu(env: &Env, markdown: Rc<dyn Fn()>) -> Element {
+/// Saves the conversation as a JSON file.
+fn export_json(state: &State) {
+    let active = state.active.get_untracked();
+    let (title, date) = title_and_date(state);
+    let text = sage_core::export::json(&title, &date, &active.messages);
+    quench_ui::platform::download(
+        &sage_core::export::file_name(&title, &date, "json"),
+        "application/json",
+        text.as_bytes(),
+    );
+}
+
+/// The export menu of a page: Markdown and JSON as downloads, and the browser's print (with the title only a printed
+/// page shows).
+fn export_menu(env: &Env, markdown: Rc<dyn Fn()>, json: Rc<dyn Fn()>) -> Element {
     let (markdown_label, pdf_label) = (env.t.t("ui_export_markdown"), env.t.t("ui_export_pdf"));
+    let json_label = env.t.t("ui_export_json");
     super::menu(
         env,
         "sg-menu-trigger sg-export-trigger",
         &env.t.t("ui_export_menu"),
         "⤓",
         move |_| {
-            let markdown = Rc::clone(&markdown);
+            let (markdown, json) = (Rc::clone(&markdown), Rc::clone(&json));
             vec![
                 button()
                     .attr("type", "button")
@@ -1045,6 +1060,12 @@ fn export_menu(env: &Env, markdown: Rc<dyn Fn()>) -> Element {
                     .class("fui-dropdown-item")
                     .on_click(move || markdown())
                     .text(markdown_label.clone()),
+                button()
+                    .attr("type", "button")
+                    .attr("id", "export-json")
+                    .class("fui-dropdown-item")
+                    .on_click(move || json())
+                    .text(json_label.clone()),
                 button()
                     .attr("type", "button")
                     .attr("id", "export-pdf")
@@ -1076,6 +1097,10 @@ fn export_tools(env: &Env, state: &State) -> View {
             let (env, state) = (env.clone(), state.clone());
             Rc::new(move || export_markdown(&env, &state))
         };
+        let json: Rc<dyn Fn()> = {
+            let state = state.clone();
+            Rc::new(move || export_json(&state))
+        };
         let share = {
             let (env, state) = (env.clone(), state.clone());
             move || {
@@ -1097,7 +1122,7 @@ fn export_tools(env: &Env, state: &State) -> View {
                         .on_click(share)
                         .text("⇪"),
                 )
-                .child(export_menu(&env, markdown.clone()))
+                .child(export_menu(&env, markdown.clone(), json.clone()))
                 .into_view(),
         ])
     })

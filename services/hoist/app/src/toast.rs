@@ -57,6 +57,32 @@ pub fn toast(message: &Signal<String>) -> View {
     )
 }
 
+/// The bar over the app while the registry cannot be reached, with the way to ask it again. The person stays signed in
+/// and what was listed stays.
+#[must_use]
+pub fn offline(offline: &Signal<bool>, again: &Rc<dyn Fn()>) -> View {
+    let (when, again) = (offline.clone(), Rc::clone(again));
+    View::show(
+        move || when.get(),
+        move || {
+            let again = Rc::clone(&again);
+            div()
+                .attr("id", "offline")
+                .attr("role", "status")
+                .attr("class", "fa-offline hoist-offline")
+                .child(span().text("The registry is not reachable."))
+                .child(
+                    button()
+                        .attr("type", "button")
+                        .attr("id", "offline-retry")
+                        .text("Try again")
+                        .on_click(move || again()),
+                )
+                .into_view()
+        },
+    )
+}
+
 /// `busy`, kept up for at least `min_ms` once it has come on, so that quick work still shows the loader. With
 /// `min_ms` of 0 it is `busy` itself.
 #[must_use]

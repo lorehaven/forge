@@ -326,3 +326,50 @@ fn summary_with_an_empty_selection_still_succeeds() {
     let estate = estate_in(dir.path(), CATALOG);
     summary(&estate, &[]).unwrap();
 }
+
+fn parsed(text: &str) -> quench_serde::Value {
+    quench_serde::json::from_str(text).unwrap()
+}
+
+#[quench_test::test]
+fn list_as_json_names_containers_services_and_tasks() {
+    let dir = quench_core::tmp::TempDir::new().unwrap();
+    let estate = estate_in(dir.path(), CATALOG);
+
+    let list = parsed(&list_json(&estate).unwrap());
+
+    let services = list["services"].as_array().unwrap();
+    assert!(
+        services
+            .iter()
+            .any(|s| s["name"].as_str() == Some("auth") && s["url"].as_str().is_some()),
+        "{services:?}"
+    );
+    assert_eq!(list["tasks"][0]["name"].as_str(), Some("migrate"));
+    assert_eq!(list["tasks"][0]["role"].as_str(), Some("migrate"));
+    assert!(list["containers"].as_array().is_some());
+}
+
+#[quench_test::test]
+fn status_as_json_says_what_is_not_running() {
+    let dir = quench_core::tmp::TempDir::new().unwrap();
+    let estate = estate_in(dir.path(), CATALOG);
+
+    let status = parsed(&status_json(&estate).unwrap());
+
+    for service in status["services"].as_array().unwrap() {
+        assert_eq!(service["running"].as_bool(), Some(false), "{service:?}");
+    }
+}
+
+#[quench_test::test]
+fn env_as_json_holds_the_variables_as_an_object() {
+    let dir = quench_core::tmp::TempDir::new().unwrap();
+    let estate = estate_in(dir.path(), CATALOG);
+
+    let env = parsed(&env_json(&estate, "web").unwrap());
+
+    assert_eq!(env["name"].as_str(), Some("web"));
+    assert!(env["env"].as_object().is_some(), "{env:?}");
+    assert!(env_json(&estate, "no-such-service").is_err());
+}

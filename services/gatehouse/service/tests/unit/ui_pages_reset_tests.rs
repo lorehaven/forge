@@ -4,7 +4,9 @@ use gatehouse_service::realm;
 use gatehouse_service::test_support::RecordingSender;
 use gatehouse_service::tokens::VerificationTokens;
 use gatehouse_service::ui::locale::BrowserLocale;
-use gatehouse_service::ui::pages::reset::{ResetPasswordForm, reset_password_submit};
+use gatehouse_service::ui::pages::reset::{
+    ResetPasswordForm, reset_password_submit, reset_subject,
+};
 use quench_auth::domain::auth::{Permissions, Role};
 use quench_auth::domain::session::SessionDb;
 use quench_cache::CacheStore;
@@ -179,7 +181,7 @@ async fn reset_password_submit_changes_the_password_for_a_valid_token() {
     let token = tokens
         .issue(
             gatehouse_service::tokens::PURPOSE_RESET_PASSWORD,
-            "alice",
+            &reset_subject(&realm::get(&db, "alice").await.expect("alice")),
             3600,
         )
         .await
@@ -461,7 +463,7 @@ async fn redeem_a_reset(
     let token = tokens
         .issue(
             gatehouse_service::tokens::PURPOSE_RESET_PASSWORD,
-            "alice",
+            &reset_subject(&realm::get(db, "alice").await.expect("alice")),
             3600,
         )
         .await

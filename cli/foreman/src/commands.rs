@@ -2,6 +2,7 @@
 
 use forge_tui::console;
 use quench_core::{Context, Result, bail};
+use quench_serde::{Value, json};
 
 use crate::config::Role;
 use crate::docker;
@@ -27,6 +28,8 @@ pub fn start(estate: &Estate, names: &[String]) -> Result<()> {
         ui::info("selection", selection.join(", "));
     }
 
+    // Said before anything is started, not half way through.
+    crate::doctor::require_for_start(estate)?;
     estate.ensure_dirs()?;
 
     for container in &estate.config.containers {
@@ -122,6 +125,39 @@ pub fn status(estate: &Estate) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// `status` for a script: every container and service, running or not.
+///
+/// # Errors
+/// A service's settings cannot be resolved.
+pub fn status_json(estate: &Estate) -> Result<String> {
+    let containers: Vec<Value> = estate
+        .config
+        .containers
+        .iter()
+        .map(|container| {
+            json!({
+                "name": container.name.as_str(),
+                "running": docker::is_running(container),
+                "address": container.address.as_deref(),
+            })
+        })
+        .collect();
+    let mut listed = Vec::new();
+    for name in estate.service_names() {
+        let pid = services::pid(estate, &name);
+        let url = estate.resolve(&name)?.url();
+        listed.push(json!({
+            "name": name.as_str(),
+            "running": pid.is_some(),
+            "pid": pid,
+            "url": url.as_str(),
+        }));
+    }
+    Ok(quench_serde::json::to_string_pretty(
+        &json!({ "containers": containers, "services": listed }),
+    ))
 }
 
 pub fn logs(estate: &Estate, name: &str) -> Result<()> {
@@ -278,6 +314,71 @@ pub fn list(estate: &Estate) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// `list` for a script.
+///
+/// # Errors
+/// A service's settings cannot be resolved.
+pub fn list_json(estate: &Estate) -> Result<String> {
+    let containers: Vec<Value> = estate
+        .config
+        .containers
+        .iter()
+        .map(|c| json!({ "name": c.name.as_str(), "image": c.image.as_str() }))
+        .collect();
+    let mut listed = Vec::new();
+    for name in estate.service_names() {
+        let url = estate.resolve(&name)?.url();
+        let needs = &estate.service(&name)?.needs;
+        listed.push(json!({ "name": name.as_str(), "url": url.as_str(), "needs": needs }));
+    }
+    let tasks: Vec<Value> = estate
+        .config
+        .tasks
+        .iter()
+        .map(|(name, task)| {
+            let role = match task.role {
+                Role::Migrate => "migrate",
+                Role::Reset => "reset",
+                Role::Manual => "manual",
+            };
+            json!({ "name": name.as_str(), "role": role })
+        })
+        .collect();
+    let config = estate.config_path.display().to_string();
+    Ok(quench_serde::json::to_string_pretty(&json!({
+        "config": config.as_str(),
+        "containers": containers,
+        "services": listed,
+        "tasks": tasks,
+    })))
+}
+
+/// `env` for a script. Like the text form it shows every value, secrets among them.
+///
+/// # Errors
+/// An unknown service, or settings that cannot be resolved.
+pub fn env_json(estate: &Estate, name: &str) -> Result<String> {
+    let service = estate.resolve(name)?;
+    let variables: quench_serde::Map = service
+        .env
+        .iter()
+        .map(|(key, value)| (key.clone(), Value::from(value.as_str())))
+        .collect();
+    let binary = service.binary.display().to_string();
+    let workdir = service.workdir.display().to_string();
+    let health = service.health_url();
+    Ok(quench_serde::json::to_string_pretty(&json!({
+        "name": name,
+        "binary": binary.as_str(),
+        "workdir": workdir.as_str(),
+        "build": &service.build,
+        "health": health.as_str(),
+        "notes": &service.notes,
+        "unset": &service.unset,
+        "env": Value::Object(variables),
+    })))
 }
 
 /// What one service would actually be started with.

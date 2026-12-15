@@ -157,6 +157,28 @@ health       http://localhost:8081/web/health
   API_URL=http://localhost:8080/api
 ```
 
+## doctor
+
+```
+foreman doctor
+```
+
+Says, for each program foreman runs itself (`docker`, `curl`, `sh`, `pgrep`, `tail`), where it is or that it is not on `PATH`, and whether the docker daemon answers. It needs no `foreman.toml`. Exit code 1 when something is wrong.
+
+`start` makes the part of this check it depends on (`curl`, `sh`, and `docker` when the config has containers) before it starts anything.
+
+## JSON output
+
+`foreman status --json`, `foreman list --json` and `foreman env <SERVICE> --json` print one JSON document and nothing else:
+
+| Command | Fields |
+| --- | --- |
+| `status` | `containers` (`name`, `running`, `address`), `services` (`name`, `running`, `pid`, `url`) |
+| `list` | `config`, `containers` (`name`, `image`), `services` (`name`, `url`, `needs`), `tasks` (`name`, `role`: `migrate`, `reset` or `manual`) |
+| `env` | `name`, `binary`, `workdir`, `build`, `health`, `notes`, `unset`, `env` |
+
+`env` shows every value, secrets among them, as the text form does.
+
 ## init
 
 ```text

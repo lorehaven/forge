@@ -1,6 +1,6 @@
 use crate::support::MemorySource;
 use lectern_service::library::Library;
-use lectern_service::site::Site;
+use lectern_service::site::{Site, THEME_SCRIPT_HASH};
 use quench_core::bytes::Bytes;
 use quench_http::body::InboundBody;
 use quench_http::di::ContainerBuilder;
@@ -434,4 +434,51 @@ async fn the_frame_script_is_served() {
         body.contains("history.replaceState") && body.contains("book-frame"),
         "{body}"
     );
+}
+
+#[quench_test::test]
+async fn a_books_files_run_no_script_but_their_own_and_the_theme() {
+    let (site, _) = site("/").await;
+    for path in [
+        "/forge/",
+        "/forge/guides/a.html",
+        "/forge/assets/app.css",
+        "/forge/nothing-here",
+    ] {
+        let (_, headers, _) = get(&site, Method::GET, path, &[]).await;
+        let policy = header(&headers, "content-security-policy");
+        let scripts = policy
+            .split(';')
+            .map(str::trim)
+            .find(|part| part.starts_with("script-src"));
+        assert_eq!(
+            scripts,
+            Some(format!("script-src 'self' '{THEME_SCRIPT_HASH}'").as_str()),
+            "{path}"
+        );
+        assert!(
+            policy.contains("frame-ancestors 'self'"),
+            "{path}: {policy}"
+        );
+        assert_eq!(header(&headers, "referrer-policy"), "same-origin", "{path}");
+    }
+}
+
+/// A browser runs an inline script only when its hash is the one named: exactly the text between the tags.
+#[quench_test::test]
+fn the_allowed_hash_is_that_of_the_theme_script_the_books_are_built_with() {
+    let head = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../cli/anvil/assets/docs-theme/head_custom.html"
+    ))
+    .unwrap();
+    let script = head
+        .split_once("<script>")
+        .and_then(|(_, rest)| rest.split_once("</script>"))
+        .map(|(script, _)| script)
+        .unwrap();
+    assert_eq!(head.matches("<script").count(), 1, "one inline script");
+
+    let hash = quench_core::base64::STANDARD.encode(quench_crypto::hash::sha256(script.as_bytes()));
+    assert_eq!(THEME_SCRIPT_HASH, format!("sha256-{hash}"));
 }

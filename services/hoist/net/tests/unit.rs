@@ -580,3 +580,24 @@ fn a_refused_refresh_leaves_the_session_keeping_its_tokens() {
     session.refresh().unwrap();
     assert_eq!(*kept.lock().unwrap(), ["refresh-2"]);
 }
+
+#[quench_test::test]
+fn only_a_registry_that_did_not_answer_counts_as_unreachable() {
+    use hoist_net::NetError;
+    for away in [
+        NetError::Network("refused".into()),
+        NetError::Status(502),
+        NetError::Status(503),
+        NetError::Status(504),
+    ] {
+        assert!(away.is_unreachable(), "{away}");
+    }
+    for answered in [
+        NetError::Status(500),
+        NetError::Status(403),
+        NetError::Unauthorized,
+        NetError::RegistryDisabled,
+    ] {
+        assert!(!answered.is_unreachable(), "{answered}");
+    }
+}

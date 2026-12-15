@@ -61,3 +61,23 @@ fn the_allow_list_is_a_trimmed_comma_list() {
     let settings = settings(&[("GANTRY_NAMESPACES", " a, b ,,c")]).unwrap();
     assert_eq!(settings.allowed_namespaces, ["a", "b", "c"]);
 }
+
+#[quench_test::test]
+fn the_runner_image_takes_the_services_own_version() {
+    let version = env!("CARGO_PKG_VERSION");
+
+    let defaults = Settings::from_lookup(|_| None).unwrap();
+    assert_eq!(
+        defaults.runner_image,
+        format!("forge/gantry/runner:{version}")
+    );
+
+    let get = |key: &str| {
+        (key == "GANTRY_RUNNER_IMAGE").then(|| "reg.example/gantry/runner:{version}".to_string())
+    };
+    let set = Settings::from_lookup(get).unwrap();
+    assert_eq!(
+        set.runner_image,
+        format!("reg.example/gantry/runner:{version}")
+    );
+}

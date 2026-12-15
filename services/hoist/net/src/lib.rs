@@ -76,6 +76,15 @@ impl fmt::Display for NetError {
 
 impl std::error::Error for NetError {}
 
+impl NetError {
+    /// Whether the registry was not reached at all, or only something in front of it saying it is away: worth saying
+    /// for as long as it lasts, rather than once.
+    #[must_use]
+    pub const fn is_unreachable(&self) -> bool {
+        matches!(self, Self::Network(_) | Self::Status(502..=504))
+    }
+}
+
 fn network(e: impl fmt::Display) -> NetError {
     NetError::Network(e.to_string())
 }

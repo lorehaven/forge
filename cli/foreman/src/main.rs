@@ -29,6 +29,11 @@ fn run() -> Result<u8> {
         return Ok(0);
     }
 
+    // Needs no config: it is asked when something does not work at all.
+    if matches!(cli.command, Some(Command::Doctor)) {
+        return Ok(foreman::doctor::doctor());
+    }
+
     // Before the estate loads, which stops at the first thing wrong.
     if matches!(cli.command, Some(Command::Validate)) {
         return commands::validate();
@@ -46,7 +51,8 @@ fn run() -> Result<u8> {
         }
         Some(Command::Start { services }) => commands::start(&estate, &services)?,
         Some(Command::Stop { services }) => commands::stop(&estate, &services)?,
-        Some(Command::Status) => commands::status(&estate)?,
+        Some(Command::Status { json: false }) => commands::status(&estate)?,
+        Some(Command::Status { json: true }) => println!("{}", commands::status_json(&estate)?),
         Some(Command::Logs { service }) => commands::logs(&estate, &service)?,
         Some(Command::Repl { services }) => {
             let mut picker = Picker::new(&estate);
@@ -57,9 +63,17 @@ fn run() -> Result<u8> {
         Some(Command::Reset) => commands::reset(&estate)?,
         Some(Command::Test { args }) => return commands::test(&estate, &args),
         Some(Command::Run { task, services }) => commands::run_task(&estate, &task, &services)?,
-        Some(Command::List) => commands::list(&estate)?,
-        Some(Command::Env { service }) => commands::env(&estate, &service)?,
-        Some(Command::Init { .. } | Command::Validate) => {
+        Some(Command::List { json: false }) => commands::list(&estate)?,
+        Some(Command::List { json: true }) => println!("{}", commands::list_json(&estate)?),
+        Some(Command::Env {
+            service,
+            json: false,
+        }) => commands::env(&estate, &service)?,
+        Some(Command::Env {
+            service,
+            json: true,
+        }) => println!("{}", commands::env_json(&estate, &service)?),
+        Some(Command::Init { .. } | Command::Validate | Command::Doctor) => {
             unreachable!("handled before the estate loads")
         }
     }

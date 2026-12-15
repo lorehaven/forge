@@ -1,7 +1,9 @@
-//! A conversation as a markdown file: what "Export as Markdown" saves.
+//! A conversation as a file: what "Export as Markdown" and "Export as JSON" save.
 //!
 //! The answers are read with the same parser the page draws them with and written back out, so a tool's result card (stored as
 //! HTML) comes out as a quotation and nothing in the file is markup the page did not already treat as text.
+
+use quench_serde::Serialize;
 
 use crate::markdown::{Block, Inline, parse};
 use crate::model::{MessageNode, Source};
@@ -203,6 +205,48 @@ pub fn markdown(title: &str, date: &str, messages: &[MessageNode], labels: &Labe
         parts.push(section);
     }
     let mut out = parts.join("\n\n");
+    out.push('\n');
+    out
+}
+
+/// What "Export as JSON" saves: the conversation as data.
+#[derive(Debug, Serialize)]
+struct Exported<'a> {
+    title: &'a str,
+    #[serde(rename = "exported")]
+    day: &'a str,
+    messages: Vec<ExportedMessage<'a>>,
+}
+
+#[derive(Debug, Serialize)]
+struct ExportedMessage<'a> {
+    role: &'a str,
+    content: &'a str,
+    created_at: &'a str,
+    sources: &'a [Source],
+    /// Names only: the files themselves stay with Sage.
+    attachments: Vec<&'a str>,
+}
+
+/// The active branch of the conversation as a JSON document: each message with its text as stored, its sources and the
+/// names of its files. The ids that only mean something inside Sage are left out.
+#[must_use]
+pub fn json(title: &str, date: &str, messages: &[MessageNode]) -> String {
+    let document = Exported {
+        title: title.trim(),
+        day: date,
+        messages: messages
+            .iter()
+            .map(|m| ExportedMessage {
+                role: &m.role,
+                content: &m.content,
+                created_at: &m.created_at,
+                sources: &m.sources,
+                attachments: m.attachments.iter().map(|f| f.file_name.as_str()).collect(),
+            })
+            .collect(),
+    };
+    let mut out = quench_serde::json::to_string_pretty(&document);
     out.push('\n');
     out
 }

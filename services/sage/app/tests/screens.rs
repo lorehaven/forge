@@ -1521,6 +1521,15 @@ fn a_conversation_is_exported_as_markdown_or_printed_as_pdf() {
         "{text}"
     );
     assert!(text.contains("**Sources**"), "{text}");
+
+    l.click("button", "export-json");
+    let downloads = CLOCK.with(|c| c.borrow().clone().unwrap().downloads());
+    let (name, mime, bytes) = downloads.last().unwrap();
+    assert_eq!(name, "First-chat-2026-12-06.json");
+    assert_eq!(mime, "application/json");
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    assert!(text.contains("\"title\": \"First chat\""), "{text}");
+    assert!(text.contains("\"content\": \"How tall?\""), "{text}");
 }
 
 #[quench_test::test]

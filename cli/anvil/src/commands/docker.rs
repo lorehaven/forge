@@ -361,10 +361,57 @@ pub fn push(config: &config::Config, package: &str) -> Result<()> {
     Ok(())
 }
 
+/// The package's companion images: each Dockerfile with the tags it is pushed as.
+///
+/// # Errors
+/// The package has no module or registry, or its version cannot be read.
+pub fn companion_images(
+    config: &config::Config,
+    package: &str,
+) -> Result<Vec<(PathBuf, Vec<String>)>> {
+    let module = find_module_for_package(config, package)?;
+    let Some(companions) = config.docker.modules[module]
+        .package_overrides
+        .get(package)
+        .map(|o| &o.companions)
+        .filter(|companions| !companions.is_empty())
+    else {
+        return Ok(Vec::new());
+    };
+    let registries = get_registries_for_package(config, package)?;
+    let module_name = find_module_name_overwrite(config, package)?;
+    let version = cargo_meta::resolve_package(package)?.version;
+    Ok(companions
+        .iter()
+        .map(|companion| {
+            let tags = registries
+                .iter()
+                .map(|registry| {
+                    format!(
+                        "{registry}/{module_name}/{}:{version}",
+                        companion.image_name
+                    )
+                })
+                .collect();
+            (PathBuf::from(&companion.dockerfile), tags)
+        })
+        .collect())
+}
+
 pub fn release(config: &config::Config, package: &str) -> Result<()> {
     build(config, package)?;
     tag(config, package)?;
     push(config, package)?;
+    for (dockerfile, tags) in companion_images(config, package)? {
+        println!("Building companion image: {}", dockerfile.display());
+        release_image(
+            config,
+            &dockerfile,
+            std::path::Path::new("."),
+            &BTreeMap::new(),
+            &tags,
+        )?;
+    }
     Ok(())
 }
 

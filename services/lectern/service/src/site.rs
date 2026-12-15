@@ -158,6 +158,24 @@ base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const FRAME_POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; \
 frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
+/// The one script a book page carries inline, by its hash: the theme script `anvil docs build` puts in every head
+/// (`cli/anvil/assets/docs-theme/head_custom.html`; a test holds the two together).
+pub const THEME_SCRIPT_HASH: &str = "sha256-ZVD/SzYhykILMpiG3+lTGTA9v/6YYFgbchqUHHZmH9I=";
+
+/// What a book's own files may load and do.
+///
+/// They share their origin with every other service of the estate, so a page
+/// runs only the books' script files and the theme script: a `<script>` or `onclick` slipped into a page's Markdown does
+/// not. Pictures may come from elsewhere (badges); styles may be inline.
+#[must_use]
+pub fn book_policy() -> String {
+    format!(
+        "default-src 'self'; script-src 'self' '{THEME_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; \
+img-src 'self' data: https:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; \
+frame-ancestors 'self'"
+    )
+}
+
 /// The service's icon, the tab's and the top bar's.
 const ICON: &[u8] = include_bytes!("../../icon.png");
 
@@ -324,7 +342,9 @@ fn respond(status: StatusCode, file: &File, etag: Option<&str>) -> Response {
     // meets a stylesheet or script cached from the last one under the same address.
     let mut response = Response::from_bytes(status, Bytes::clone(&file.body))
         .header("content-type", file.content_type)
-        .header("cache-control", "no-cache");
+        .header("cache-control", "no-cache")
+        .header("content-security-policy", book_policy())
+        .header("referrer-policy", "same-origin");
     if let Some(etag) = etag {
         response = response.header("etag", etag);
     }

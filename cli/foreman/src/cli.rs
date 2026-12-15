@@ -26,7 +26,11 @@ pub enum Command {
     Stop { services: Vec<String> },
 
     /// What is up, and on which port
-    Status,
+    Status {
+        /// Print JSON for a script
+        #[arg(long)]
+        json: bool,
+    },
 
     /// Follow one service's log
     Logs { service: String },
@@ -55,13 +59,25 @@ pub enum Command {
     },
 
     /// List the services, containers and tasks this project defines
-    List,
+    List {
+        /// Print JSON for a script
+        #[arg(long)]
+        json: bool,
+    },
 
     /// Check the whole config, without starting, building or writing anything
     Validate,
 
     /// Show the command line and environment one service would be started with
-    Env { service: String },
+    Env {
+        service: String,
+        /// Print JSON for a script
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Check that the programs foreman calls are installed
+    Doctor,
 
     /// Write a starter foreman.toml in the current directory
     Init {

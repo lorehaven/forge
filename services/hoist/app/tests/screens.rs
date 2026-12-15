@@ -1004,3 +1004,35 @@ fn a_category_nobody_rated_says_whether_it_is_by_downloads_or_the_alphabet() {
     assert!(unrated_note(&[none, counted]).contains("A to Z"));
     assert!(unrated_note(&[]).contains("A to Z"));
 }
+
+#[quench_test::test]
+fn a_registry_that_cannot_be_reached_is_said_until_it_answers_and_can_be_asked_again() {
+    let (r, asked, deliver, _m) = live(true);
+    deliver(Msg::Unreachable);
+    assert!(
+        r.text().contains("The registry is not reachable."),
+        "{}",
+        r.text()
+    );
+    assert!(
+        !find_opt(&r, "div", ("id", "message")),
+        "the bar says it, a message need not"
+    );
+
+    let before = asked.borrow().len();
+    r.fire(find(&r, "button", ("id", "offline-retry")), &Event::Click);
+    assert_eq!(asked.borrow().len(), before + 1);
+    assert_eq!(asked.borrow().last(), Some(&Request::Catalog));
+
+    let (rows, _) = sample_catalog();
+    deliver(Msg::Catalog(rows));
+    assert!(!r.text().contains("not reachable"), "{}", r.text());
+
+    // What was listed stays while it is away again.
+    deliver(Msg::Unreachable);
+    assert!(
+        r.text().contains("not reachable") && r.text().contains("Mathom"),
+        "{}",
+        r.text()
+    );
+}

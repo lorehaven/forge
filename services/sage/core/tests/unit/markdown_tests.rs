@@ -559,3 +559,34 @@ fn a_shared_page_has_the_messages_as_safe_script_free_html() {
     );
     assert!(html.contains("noindex"));
 }
+
+#[quench_test::test]
+fn a_conversation_exports_as_json_without_what_only_means_something_inside_sage() {
+    let mut answer = export_node("assistant", "It is **330 m** [1].");
+    answer.sources = vec![sage_core::Source {
+        file_name: "[1] example.com".into(),
+        chunk_index: None,
+        detail: Some("https://example.com/a".into()),
+        similarity: None,
+    }];
+    let question = export_node("user", "How \"tall\"?");
+
+    let text = sage_core::export::json(" Eiffel ", "2026-12-06", &[question, answer]);
+
+    let value: quench_serde::Value = quench_serde::json::from_str(&text).unwrap();
+    assert_eq!(value["title"].as_str(), Some("Eiffel"));
+    assert_eq!(value["exported"].as_str(), Some("2026-12-06"));
+    let messages = value["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0]["role"].as_str(), Some("user"));
+    assert_eq!(messages[0]["content"].as_str(), Some("How \"tall\"?"));
+    assert_eq!(
+        messages[1]["sources"][0]["detail"].as_str(),
+        Some("https://example.com/a")
+    );
+    assert!(
+        !text.contains("\"id\"") && !text.contains("siblings"),
+        "{text}"
+    );
+    assert!(text.ends_with('\n'));
+}

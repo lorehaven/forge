@@ -31,7 +31,7 @@ Therefore writing to a real cluster from a developer machine has to be said twic
 | `GANTRY_KUBE_CONTEXT` | none | Pins a kubeconfig context (only with `kubeconfig`). |
 | `GANTRY_NAMESPACE` | the pod's namespace file, else `forge` | Where runner Jobs go. |
 | `GANTRY_NAMESPACES` | empty | Comma list. Allow-list: planning or running anything outside it is refused; resources outside it are not listed (cluster-scoped ones are listed). Empty means any. |
-| `GANTRY_RUNNER_IMAGE` | `forge/gantry/runner:latest` | The runner image (`riveter`, `gantry-runner`; built from `images/gantry-runner`, tagged with Gantry's version). The estate overlay sets it explicitly. |
+| `GANTRY_RUNNER_IMAGE` | `forge/gantry/runner:{version}` | The runner image (`riveter`, `gantry-runner`; built from `images/gantry-runner`). `{version}` is replaced with the service's own version, under which `anvil release` publishes the runner, so the two match. The estate overlay sets the registry host. |
 | `GANTRY_RUNNER_SERVICE_ACCOUNT` | `gantry-runner` | The Job pod's service account. |
 | `GANTRY_RUNNER_CREDENTIALS_SECRET` | `gantry-runner-credentials` | Secret whose keys become the runner's environment (`RIVETER_WAREHOUSE_URL`, `RIVETER_GATEHOUSE_URL`, `RIVETER_CLIENT_ID`, `RIVETER_CLIENT_SECRET`). Required (not optional) by the Job. |
 | `GANTRY_AGE_KEY_SECRET` | `gantry-age-key` | Secret with the file `age.key` mounted at `/keys` (optional mount). Not made by the overlay. |

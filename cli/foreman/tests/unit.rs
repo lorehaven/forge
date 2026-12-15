@@ -7,6 +7,8 @@ mod commands_tests;
 mod config_tests;
 #[path = "unit/docker_tests.rs"]
 mod docker_tests;
+#[path = "unit/doctor_tests.rs"]
+mod doctor_tests;
 #[path = "unit/estate_tests.rs"]
 mod estate_tests;
 #[path = "unit/process_tests.rs"]

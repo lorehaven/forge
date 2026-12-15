@@ -164,8 +164,10 @@ impl Settings {
             runner,
             kube_context: get("GANTRY_KUBE_CONTEXT"),
             namespace,
+            // `{version}` is this service's own: the runner is released with it (`.anvil/docker.toml`).
             runner_image: get("GANTRY_RUNNER_IMAGE")
-                .unwrap_or_else(|| "forge/gantry/runner:latest".to_string()),
+                .unwrap_or_else(|| "forge/gantry/runner:{version}".to_string())
+                .replace("{version}", env!("CARGO_PKG_VERSION")),
             runner_service_account: get("GANTRY_RUNNER_SERVICE_ACCOUNT")
                 .unwrap_or_else(|| "gantry-runner".to_string()),
             credentials_secret: get("GANTRY_RUNNER_CREDENTIALS_SECRET")

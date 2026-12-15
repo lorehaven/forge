@@ -491,3 +491,46 @@ fn the_copied_directories_follow_the_dockerfile_and_the_packages_build_args() {
         ["i18n"]
     );
 }
+
+#[quench_test::test]
+fn a_package_without_companions_has_no_companion_images() {
+    let config = sample_config();
+    for package in ["service-a", "service-b"] {
+        let images = anvil::commands::docker::companion_images(&config, package).unwrap();
+        assert_eq!(images.len(), 0, "{images:?}");
+    }
+}
+
+#[quench_test::test]
+fn a_companion_image_is_tagged_like_its_package() {
+    let _cwd = stable_cwd_lock();
+    let config = config_from_toml(
+        r#"
+        [docker]
+        registry = "ghcr.io/acme"
+
+        [docker.modules.core]
+        packages = ["anvil"]
+        dockerfile = "Dockerfile.core"
+
+        [docker.modules.core.anvil]
+        module_name = "tools"
+        registries = ["one.example", "two.example"]
+        companions = [{ dockerfile = "Dockerfile.runner", image_name = "runner" }]
+        "#,
+    );
+
+    let images = anvil::commands::docker::companion_images(&config, "anvil").unwrap();
+
+    let version = env!("CARGO_PKG_VERSION");
+    assert_eq!(
+        images,
+        [(
+            PathBuf::from("Dockerfile.runner"),
+            vec![
+                format!("one.example/tools/runner:{version}"),
+                format!("two.example/tools/runner:{version}"),
+            ]
+        )]
+    );
+}

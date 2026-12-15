@@ -196,6 +196,7 @@ ui_instructions_placeholder = Par exemple : Je suis développeur Rust. Réponses
 
 ui_export_menu = Exporter
 ui_export_markdown = Télécharger en Markdown
+ui_export_json = Télécharger en JSON
 ui_export_pdf = Enregistrer en PDF (imprimer)
 ui_export_attached = Joint
 ui_export_exported = Exporté

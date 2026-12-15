@@ -71,6 +71,9 @@ image_name = "gantry"
 registries = ["ossiriand.arda:8080/forge", "ennor.ddns.net/forge"]
 # The browser client: the image builds `gantry-web` and ships it in `web/` (the service serves it at /ui).
 build_args = { RESOURCE_DIR = "web", WASM_PACKAGE = "gantry-web" }
+# The image Gantry's runner Jobs run, released with the service and under its version: a plan the service writes must
+# never meet an older runner.
+companions = [{ dockerfile = "images/gantry-runner/Dockerfile", image_name = "runner" }]
 
 [docker.modules.docker.gauge]
 module_name = "gauge"

@@ -16,3 +16,4 @@
 .hoist-setting-error{margin:0;color:var(--fa-error-text)}
 .hoist-server{min-height:44px;padding:.625rem .875rem;color:var(--fa-text);font-size:1rem;background:var(--fa-surface);border:1px solid var(--fa-strong);border-radius:8px}
 .hoist-rule{border-top:1px solid var(--fa-border)}
+.hoist-offline{position:static;display:flex;align-items:center;justify-content:center;gap:.75rem}

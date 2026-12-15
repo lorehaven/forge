@@ -153,6 +153,18 @@ pub struct DockerPackageOverride {
     /// cargo registry just because its manifest does not say `publish = false`.
     #[serde(default)]
     pub publish_crate: bool,
+
+    /// Further images released with the package's own, under the same module, registries and version: a tool image
+    /// that must never differ from the service that names it.
+    #[serde(default)]
+    pub companions: Vec<CompanionImage>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CompanionImage {
+    /// The Dockerfile, built over the workspace root.
+    pub dockerfile: String,
+    pub image_name: String,
 }
 
 #[derive(Debug, Default, Deserialize)]

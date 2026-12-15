@@ -72,6 +72,7 @@ const OVERRIDE_FIELDS: &[&str] = &[
     "registry",
     "build_args",
     "publish_crate",
+    "companions",
 ];
 const INSTALL_FIELDS: &[&str] = &["packages"];
 const RELEASE_FIELDS: &[&str] = &[
@@ -539,6 +540,9 @@ fn check_package_override(
             message: format!("expected true or false, found {}", v.type_name()),
         });
     }
+    if let Some(v) = table.get("companions") {
+        check_companions(v, &format!("{override_path}.companions"), issues);
+    }
     if table.contains_key("registry") && table.contains_key("registries") {
         issues.push(ConfigIssue {
             path: override_path.clone(),
@@ -557,6 +561,28 @@ fn check_package_override(
                 &format!("{override_path}.build_args.{arg_name}"),
                 issues,
             );
+        }
+    }
+}
+
+fn check_companions(value: &Value, path: &str, issues: &mut Vec<ConfigIssue>) {
+    let Some(entries) = value.as_array() else {
+        issues.push(ConfigIssue {
+            path: path.to_string(),
+            message: format!("expected an array, found {}", value.type_name()),
+        });
+        return;
+    };
+    for (index, entry) in entries.iter().enumerate() {
+        let entry_path = format!("{path}[{index}]");
+        let Some(table) = expect_table(entry, &entry_path, issues) else {
+            continue;
+        };
+        unknown_fields(table, &["dockerfile", "image_name"], &entry_path, issues);
+        for field in ["dockerfile", "image_name"] {
+            if let Some(v) = require(table, field, &entry_path, issues) {
+                expect_string(v, &format!("{entry_path}.{field}"), issues);
+            }
         }
     }
 }

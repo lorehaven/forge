@@ -10,6 +10,7 @@ pub mod cli;
 pub mod commands;
 pub mod config;
 pub mod docker;
+pub mod doctor;
 pub mod estate;
 pub mod process;
 pub mod repl;

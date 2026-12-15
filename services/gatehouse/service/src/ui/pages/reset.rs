@@ -9,6 +9,7 @@ use crate::tokens::{PURPOSE_RESET_PASSWORD, VerificationTokens};
 use crate::ui::common::ui_path;
 use crate::ui::locale::BrowserLocale;
 use quench_auth::domain::session::SessionDb;
+use quench_auth::prelude::User;
 use quench_db::prelude::Db;
 use quench_http::http::StatusCode;
 use quench_http::prelude::{Form, Inject, Query, Response, get, post};
@@ -64,7 +65,11 @@ pub async fn forgot_password_submit(
         && let Some(email) = &user.email
     {
         match tokens
-            .issue(PURPOSE_RESET_PASSWORD, &user.username, RESET_TTL_SECS)
+            .issue(
+                PURPOSE_RESET_PASSWORD,
+                &reset_subject(&user),
+                RESET_TTL_SECS,
+            )
             .await
         {
             Ok(token) => {
@@ -119,6 +124,27 @@ pub struct ResetPasswordForm {
     pub password: String,
 }
 
+/// What a reset link stands for: the account, and the password it had when the link was asked for.
+///
+/// So a link is good only while that password is: once it has been changed, by another of the links or in any other
+/// way, every link asked for before is dead.
+#[must_use]
+pub fn reset_subject(user: &User) -> String {
+    format!("{}:{}", password_mark(user), user.username)
+}
+
+/// A digest of the stored password hash: it changes with every new password, and says nothing about one.
+fn password_mark(user: &User) -> String {
+    quench_core::hex::encode(quench_crypto::hash::sha256(user.password.as_bytes()))
+}
+
+/// The account a redeemed link may still set the password of.
+async fn still_current(db: &Db, subject: Option<&str>) -> Option<String> {
+    let (mark, username) = subject?.split_once(':')?;
+    let user = realm::get(db, username).await.ok()?;
+    (password_mark(&user) == mark).then_some(user.username)
+}
+
 #[post("/ui/reset-password")]
 pub async fn reset_password_submit(
     Form(form): Form<ResetPasswordForm>,
@@ -128,11 +154,11 @@ pub async fn reset_password_submit(
     Inject(mailer): Inject<Arc<dyn email::Sender>>,
     browser_locale: BrowserLocale,
 ) -> Response {
-    let Some(username) = tokens
+    let subject = tokens
         .redeem(PURPOSE_RESET_PASSWORD, &form.token)
         .await
-        .unwrap_or(None)
-    else {
+        .unwrap_or(None);
+    let Some(username) = still_current(&db, subject.as_deref()).await else {
         return redirect(&ui_path("/login?err=ui_login_reset_invalid"));
     };
 

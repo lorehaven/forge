@@ -342,7 +342,7 @@ fn credentials_without_tls_fail_when_building_the_sender() {
 
 /// A minimal plain-text SMTP server that records each DATA payload; recipients
 /// containing `bad` are refused with `550`.
-async fn fake_server() -> (u16, Arc<Mutex<Vec<String>>>) {
+pub async fn fake_server() -> (u16, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let received = Arc::new(Mutex::new(Vec::new()));
@@ -397,7 +397,20 @@ async fn fake_server() -> (u16, Arc<Mutex<Vec<String>>>) {
     (port, received)
 }
 
-fn sender_for(port: u16) -> SmtpSender {
+/// A catalog with no services, for flows that register an account.
+pub fn empty_catalog() -> gatehouse_service::catalog::PermissionCatalog {
+    let path = std::env::temp_dir().join(format!(
+        "mail-catalog-{}.toml",
+        quench_core::uuid::Uuid::new_v4()
+    ));
+    std::fs::write(&path, "[services.gatehouse]\nactions = [\"read-users\"]\n").unwrap();
+    let catalog =
+        gatehouse_service::catalog::PermissionCatalog::load_from(&path.to_string_lossy()).unwrap();
+    let _ = std::fs::remove_file(&path);
+    catalog
+}
+
+pub fn sender_for(port: u16) -> SmtpSender {
     SmtpSender::new(SmtpConfig {
         host: "127.0.0.1".into(),
         port: Some(port),

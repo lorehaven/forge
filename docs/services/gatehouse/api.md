@@ -1565,7 +1565,7 @@ Public.
 
 Request a password reset
 
-Rate limited (20/hour per client, 3/hour per username; over the limit: `/ui/login?err=ui_login_rate_limited`). Otherwise always `302 /ui/login?reset_requested=1`, whether or not the account exists; if it has an address, a link (1 hour) is mailed.
+Rate limited (20/hour per client, 3/hour per username; over the limit: `/ui/login?err=ui_login_rate_limited`). Otherwise always `302 /ui/login?reset_requested=1`, whether or not the account exists; if it has an address, a link (1 hour) is mailed. The link is good once, and only while the password is the one it was asked for: a reset, a change on the account page or a password an administrator sets ends every link mailed before.
 
 **Authentication:** none (public).
 

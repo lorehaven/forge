@@ -62,6 +62,7 @@ Add `.anvil/` to `.dockerignore`. Keys not listed below are silently ignored by 
 | `registry` | string | none | Deprecated single registry. Setting it **and** `registries` is reported by `config check`. |
 | `build_args` | table string->string | `{}` | Extra `--build-arg K=V`, in key order, after the derived `PROJECT_NAME` and `RESOURCES_PATH`. |
 | `publish_crate` | bool | `false` | `anvil release` also publishes the package as a crate (and installs it when `[install]` lists it) before building the image: for a binary shipped both ways, such as bellows. Off, so a service is never published to the cargo registry by accident. |
+| `companions` | array of `{ dockerfile, image_name }` | none | Further images that `anvil release` and `anvil docker release` build and push right after the package's own, under the same module, registries and version: a tool image that must not differ from the service naming it, such as Gantry's runner. |
 
 ## [install]
 

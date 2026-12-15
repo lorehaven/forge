@@ -179,3 +179,17 @@ fn extra_values_are_kept_beside_the_credentials_and_survive_a_new_login() {
     assert_eq!(get("keystore_password").as_deref(), Some("pw1"));
     assert_eq!(load("anvil", dir.path()).unwrap(), Some(next));
 }
+
+#[cfg(unix)]
+#[quench_test::test]
+fn a_secret_file_that_others_could_read_is_closed_to_them_by_the_next_login() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = quench_core::tmp::TempDir::new().unwrap();
+    let path = save("loupe", dir.path(), &credentials()).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+    save("loupe", dir.path(), &credentials()).unwrap();
+
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}

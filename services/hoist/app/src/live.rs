@@ -53,6 +53,8 @@ pub enum Msg {
     LoginFailed(String),
     Catalog(Vec<Artifact>),
     CatalogFailed(String),
+    /// The catalog was asked for and the registry could not be reached: the bar stays until it answers.
+    Unreachable,
     /// A build was downloaded and verified, and is at `path`.
     Downloaded {
         program: String,
@@ -207,6 +209,8 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
         let entries = create_signal(Vec::<Entry>::new());
         let message = create_signal(String::new());
         let busy = create_signal(false);
+        // Whether the registry could not be reached the last time it was asked.
+        let offline = create_signal(false);
         let screen = create_signal(0_usize);
         // The program whose page is open, if one is.
         let selected = create_signal(None::<String>);
@@ -273,14 +277,23 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
             );
             let (auto_check, every) = (prefs.auto_check.clone(), setup.check_every_ms);
             let (device_in, public_in) = (device.clone(), public.clone());
+            let offline = offline.clone();
             *inbox.borrow_mut() = Some(Rc::new(move |m: Msg| match m {
                 Msg::LoggedIn => {
+                    offline.set(false);
                     signed_in.set(true);
                     message.set("Signed in".into());
                     requests(Request::Catalog);
                 }
                 Msg::LoginFailed(why) | Msg::CatalogFailed(why) => {
                     message.set(why);
+                    busy.set(false);
+                }
+                Msg::Unreachable => {
+                    // The bar says it, whoever asked: a message on top would say it twice.
+                    background.set(false);
+                    asked.set(false);
+                    offline.set(true);
                     busy.set(false);
                 }
                 Msg::DownloadFailed(why) => {
@@ -294,6 +307,7 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
                     busy.set(false);
                 }
                 Msg::Catalog(rows) => {
+                    offline.set(false);
                     let built = build_entries(&rows, &installed.borrow(), &self_program);
                     let updates = built
                         .iter()
@@ -388,6 +402,7 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
                     ));
                 }
                 Msg::SignedOut => {
+                    offline.set(false);
                     signed_in.set(false);
                     message.set("Sign in again".into());
                     busy.set(false);
@@ -626,9 +641,11 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
             crate::toast::dismiss_after(&message, setup.toast_ms);
         }
         let shown = message;
+        let unreachable = crate::toast::offline(&offline, &look);
         let working = crate::toast::lingering(&busy, setup.loader_min_ms);
         div()
             .attr("id", "hoist")
+            .child(unreachable)
             .child(bar)
             .child(div().class("hoist-body").child(panels))
             .child(crate::toast::toast(&shown))

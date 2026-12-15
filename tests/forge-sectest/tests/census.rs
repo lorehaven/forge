@@ -107,15 +107,20 @@ async fn the_census_matches_a_naive_count_of_route_attributes() {
                     stack.push(path);
                 } else if path.extension().is_some_and(|e| e == "rs") {
                     let text = fs::read_to_string(&path).unwrap_or_default();
-                    naive += text
-                        .lines()
-                        .filter(|l| {
-                            let l = l.trim_start();
-                            ["get", "post", "put", "delete", "patch"]
-                                .iter()
-                                .any(|m| l.starts_with(&format!("#[{m}(")))
-                        })
-                        .count();
+                    let lines: Vec<&str> = text.lines().map(str::trim_start).collect();
+                    let attributes = lines.iter().filter(|l| {
+                        ["get", "post", "put", "delete", "patch"]
+                            .iter()
+                            .any(|m| l.starts_with(&format!("#[{m}(")))
+                    });
+                    // An entry of a route table: its method line, then its pattern line (see `parse_source`).
+                    let entries = lines.windows(2).filter(|pair| {
+                        ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"]
+                            .iter()
+                            .any(|m| pair[0] == format!("method: Method::{m},"))
+                            && pair[1].starts_with("pattern: \"/")
+                    });
+                    naive += attributes.count() + entries.count();
                 }
             }
         }
@@ -159,3 +164,31 @@ async fn with_no_environment_or_sibling_to_help_the_lookup_still_finds_them() {
 }
 
 quench_test::main!();
+
+#[quench_test::test]
+async fn a_route_table_becomes_routes_too() {
+    let source = r#"
+pub const ROUTES: [Route; 3] = [
+    Route {
+        method: Method::GET,
+        pattern: "/{book}/{path}",
+        handler: Handler::Page,
+    },
+    Route {
+        method: Method::HEAD,
+        pattern: "/{book}",
+        handler: Handler::Book,
+    },
+    Route {
+        method: Method::POST,
+        // the pattern must follow its method
+        pattern: "/adrift",
+    },
+];
+"#;
+    let keys: Vec<String> = parse_source("svc", source, "x.rs")
+        .iter()
+        .map(forge_sectest::census::Route::key)
+        .collect();
+    assert_eq!(keys, vec!["svc GET /{book}/{path}", "svc HEAD /{book}"]);
+}

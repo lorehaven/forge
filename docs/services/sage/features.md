@@ -28,7 +28,7 @@ A fenced block in an answer can be an artifact: `html`, `svg`, `markdown` or `me
 
 ## Export
 
-Each conversation exports to Markdown (a download) and to PDF (the print view of the browser).
+Each conversation exports to Markdown or JSON (a download) and to PDF (the print view of the browser). The JSON file holds the title, the day and the active branch's messages, each with its role, text, time, sources and the names of its attached files; ids and the files themselves stay in Sage.
 
 ## Sharing
 

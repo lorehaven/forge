@@ -196,6 +196,7 @@ ui_instructions_placeholder = Na przykład: Jestem programistą Rusta. Odpowiada
 
 ui_export_menu = Eksport
 ui_export_markdown = Pobierz jako Markdown
+ui_export_json = Pobierz jako JSON
 ui_export_pdf = Zapisz jako PDF (drukuj)
 ui_export_attached = Załączono
 ui_export_exported = Wyeksportowano

@@ -179,3 +179,51 @@ fn the_markdown_sources_of_a_release_are_left_out() {
     let latest: quench_serde::Value = quench_serde::json::from_str(&manifest).unwrap();
     assert!(Book::from_release("forge", &latest, &only, "/forge").is_err());
 }
+
+#[quench_test::test]
+fn every_form_of_a_css_url_from_the_root_moves_and_others_stay() {
+    assert_eq!(
+        rewritten(
+            "assets/css/site.css",
+            "a{src:url(/f.woff2)format('woff2'),url(\"/f.woff\")}b{background:url('/i.svg#x')}"
+        ),
+        "a{src:url(/lectern/forge/f.woff2)format('woff2'),url(\"/lectern/forge/f.woff\")}\
+b{background:url('/lectern/forge/i.svg#x')}"
+    );
+    // Relative, protocol-relative, absolute and inline addresses are not the book's root.
+    let untouched = "a{background:url(../x.png)}b{background:url(//cdn.test/x.png)}c{background:url('//cdn.test/y')}\
+d{background:url(https://host.test/z)}e{background:url(data:image/png;base64,//AA)}";
+    assert_eq!(rewritten("a.css", untouched), untouched);
+    // The file's kind is its extension, in any case.
+    assert_eq!(
+        rewritten("A.CSS", "a{background:url(/x)}"),
+        "a{background:url(/lectern/forge/x)}"
+    );
+}
+
+#[quench_test::test]
+fn the_search_index_moves_its_addresses_and_nothing_else() {
+    // Spaced as the theme writes it and packed as a minifier leaves it; the text of a page is not an address, and
+    // quoted there a needle is escaped.
+    let index = r#"{"0": {"url": "/cli/anvil.html", "relUrl": "/cli/anvil.html", "content": "write \"url\": \"/x\""},"1":{"url":"/","title":"/assets/x"},"2":{"url": "//other.test/x"}}"#;
+    let want = r#"{"0": {"url": "/lectern/forge/cli/anvil.html", "relUrl": "/cli/anvil.html", "content": "write \"url\": \"/x\""},"1":{"url":"/lectern/forge/","title":"/assets/x"},"2":{"url": "//other.test/x"}}"#;
+    assert_eq!(rewritten("assets/js/search-data.json", index), want);
+    // Any other JSON is data, not links.
+    assert_eq!(rewritten("assets/data.json", index), index);
+}
+
+#[quench_test::test]
+fn a_script_moves_only_its_quoted_asset_paths() {
+    let script = r#"load("/assets/js/search-data.json");load('/assets/a.js');split('/');re=/assets/;get("//assets/x");open("/guides/")"#;
+    let want = r#"load("/lectern/forge/assets/js/search-data.json");load('/lectern/forge/assets/a.js');split('/');re=/assets/;get("//assets/x");open("/guides/")"#;
+    assert_eq!(rewritten("assets/js/just-the-docs.js", script), want);
+}
+
+#[quench_test::test]
+fn what_is_not_text_is_not_touched() {
+    let bytes = [b'u', b'r', b'l', b'(', b'/', 0xff, 0xfe];
+    assert_eq!(
+        rewrite_root_urls(&bytes, "a.css", "/lectern/forge").as_ref(),
+        bytes
+    );
+}

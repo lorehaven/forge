@@ -149,14 +149,36 @@ pub fn render(pieces: &[Piece], replace: Option<(usize, &str)>) -> String {
     if out.is_empty() { "/".to_string() } else { out }
 }
 
-const METHODS: [&str; 5] = ["get", "post", "put", "delete", "patch"];
+const METHODS: [&str; 6] = ["get", "head", "post", "put", "delete", "patch"];
 
 /// Routes declared in one source text.
+///
+/// Those are `#[get("/path")]` attributes, and the entries of a route table written as `method: Method::GET,` followed
+/// by `pattern: "/path",` (a service that serves paths the macros cannot express).
 #[must_use]
 pub fn parse_source(service: &str, source: &str, origin: &str) -> Vec<Route> {
     let mut routes = Vec::new();
+    let mut table_method = None;
     for (index, line) in source.lines().enumerate() {
         let line = line.trim_start();
+        let method_line = table_method.take();
+        if let Some(name) = line.strip_prefix("method: Method::") {
+            table_method = METHODS
+                .iter()
+                .find(|m| name.trim_end_matches(',').eq_ignore_ascii_case(m));
+            continue;
+        }
+        if let (Some(method), Some(pattern)) = (
+            method_line,
+            line.strip_prefix("pattern: \"")
+                .and_then(|rest| rest.split('"').next())
+                .filter(|pattern| pattern.starts_with('/')),
+        ) {
+            let mut route = Route::new(service, method, pattern);
+            route.source = format!("{origin}:{}", index + 1);
+            routes.push(route);
+            continue;
+        }
         let Some(rest) = line.strip_prefix("#[") else {
             continue;
         };

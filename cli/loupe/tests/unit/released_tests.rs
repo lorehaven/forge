@@ -723,3 +723,46 @@ async fn http_sends_the_bearer_token() {
     assert_eq!(missing, 404);
     assert_eq!(token.as_deref(), Some("tok"));
 }
+
+/// A Gatehouse that turns every application token down, as it does an expired one: one answer, then gone.
+fn refusing_gatehouse() -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/gatehouse", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0; 4096];
+        let _ = stream.read(&mut request);
+        let _ = stream.write_all(
+            b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+        );
+    });
+    url
+}
+
+#[quench_test::test]
+fn an_expired_stored_token_says_to_log_in_again() {
+    let scratch = Scratch::new("expired-token");
+    let dir = scratch.path().to_path_buf();
+    gatehouse_auth::save(
+        "loupe",
+        &dir,
+        &gatehouse_auth::Credentials {
+            gatehouse_url: refusing_gatehouse(),
+            app_token: "gh_app_expired".to_string(),
+        },
+    )
+    .unwrap();
+    let http = loupe::released::Http::new(Credentials {
+        cwd: dir,
+        config_dir: None,
+        token: None,
+        anvil_app: None,
+    })
+    .unwrap();
+
+    let error = http.token().unwrap_err();
+
+    assert!(error.contains("expired"), "{error}");
+    assert!(error.contains("`login` again"), "{error}");
+}

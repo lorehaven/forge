@@ -410,6 +410,7 @@ pub fn work_with(
                     store.write(&server, &token);
                     Msg::Catalog(check::offered(rows, arch, formats.as_deref()))
                 }
+                Some(Err(e)) if e.is_unreachable() => Msg::Unreachable,
                 Some(Err(e)) => Msg::CatalogFailed(e.to_string()),
             },
             Request::Download(artifact) => match session

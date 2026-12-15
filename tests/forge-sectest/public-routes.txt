@@ -155,3 +155,20 @@ gatehouse POST /api/v1/auth/logout
 # Public by design: the crates search (the registry answers reads to anyone unless CRATES_REQUIRE_AUTH_FOR_READS is set, see its openapi) and gauge's base path, which redirects to the UI (reviewed 2026-11-24).
 warehouse GET /api/v1/crates
 gauge GET /
+
+# lectern: every route is public on purpose (books anyone may read, with no login): the pages, the book list, the
+# assets and health (reviewed 2026-12-14). Its `/{book}` routes answer 404 to the probe and need no entry.
+lectern GET /
+lectern GET /ui
+lectern GET /ui/
+lectern GET /ui/home
+lectern GET /ui/home/
+lectern GET /api/v1/books
+lectern GET /health
+lectern GET /health/live
+lectern GET /health/ready
+lectern GET /ui/assets/style.css
+lectern GET /ui/assets/shell.js
+lectern GET /ui/assets/lectern.js
+lectern GET /ui/assets/frame.js
+lectern GET /ui/assets/favicon.png

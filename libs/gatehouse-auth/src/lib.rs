@@ -137,7 +137,7 @@ pub fn set_extra(tool: &str, start: &Path, table: &str, key: &str, value: &str) 
 
 #[cfg(unix)]
 fn write_private(path: &Path, text: &str) -> Result<()> {
-    use std::os::unix::fs::OpenOptionsExt as _;
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -145,6 +145,9 @@ fn write_private(path: &Path, text: &str) -> Result<()> {
         .mode(0o600)
         .open(path)
         .with_context(|| format!("writing {}", path.display()))?;
+    // `mode` applies to a file being created only: one that was already there keeps whatever it allowed.
+    file.set_permissions(fs::Permissions::from_mode(0o600))
+        .with_context(|| format!("restricting {}", path.display()))?;
     file.write_all(text.as_bytes())
         .with_context(|| format!("writing {}", path.display()))
 }
