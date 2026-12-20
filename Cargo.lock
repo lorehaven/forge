@@ -1996,6 +1996,57 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
+name = "scriptorium"
+version = "0.1.0"
+dependencies = [
+ "forge-web",
+ "quench-archive",
+ "quench-auth",
+ "quench-core",
+ "quench-db",
+ "quench-http",
+ "quench-log",
+ "quench-pg",
+ "quench-serde",
+ "quench-starter",
+ "quench-test",
+ "scriptorium-core",
+ "scriptorium-web",
+ "tokio",
+]
+
+[[package]]
+name = "scriptorium-app"
+version = "0.1.0"
+dependencies = [
+ "forge-shell",
+ "quench-test",
+ "quench-ui",
+ "scriptorium-core",
+]
+
+[[package]]
+name = "scriptorium-core"
+version = "0.1.0"
+dependencies = [
+ "quench-serde",
+ "quench-test",
+]
+
+[[package]]
+name = "scriptorium-web"
+version = "0.1.0"
+dependencies = [
+ "quench-core",
+ "quench-serde",
+ "quench-test",
+ "quench-ui",
+ "quench-ui-web",
+ "scriptorium-app",
+ "scriptorium-core",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

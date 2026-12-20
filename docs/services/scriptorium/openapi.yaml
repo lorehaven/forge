@@ -1,0 +1,750 @@
+openapi: 3.1.0
+info:
+  title: Scriptorium
+  version: 0.1.0
+  description: >
+    The ebook library and reader. It reads a folder of books (EPUB, MOBI, AZW3, PDF) into Postgres, serves them, reads
+    EPUBs in the browser and keeps each person's progress, and manages the devices the books are read on. Everything under
+    /api/v1 is behind the realm's Auth middleware (bearer token or session cookie) and needs the grant scriptorium:read,
+    except where it says write.
+servers:
+  - url: "{base}"
+    variables:
+      base:
+        default: /scriptorium
+        description: "BASE_PATH of the deployment."
+tags:
+  - name: people
+    description: "Who is asking."
+  - name: books
+    description: "The library and the caller's progress."
+  - name: files
+    description: "Book files and covers."
+  - name: reader
+    description: "Reading an EPUB in the browser."
+  - name: facets
+    description: "What books are browsed by."
+  - name: library
+    description: "Reading the books folder."
+  - name: devices
+    description: "The caller's devices and their sync."
+  - name: ui
+    description: "Browser pages, assets and SSO routes."
+security:
+  - bearer: []
+  - sessionCookie: []
+paths:
+  /api/v1/me:
+    get:
+      tags: [people]
+      operationId: me
+      summary: "Who is asking"
+      responses:
+        "200":
+          description: "The signed-in user (the user `dev` when authentication is off)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/books:
+    get:
+      tags: [books]
+      operationId: listBooks
+      summary: "A page of books, narrowed by what the person browses by"
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: "Words of the title, author or series." }
+        - { name: author, in: query, schema: { type: string }, description: "An author id." }
+        - { name: series, in: query, schema: { type: string }, description: "A series id." }
+        - { name: collection, in: query, schema: { type: string }, description: "A collection id." }
+        - { name: tag, in: query, schema: { type: string }, description: "A tag name." }
+        - { name: status, in: query, schema: { type: string }, description: "unread, reading or read, for the caller." }
+        - { name: page, in: query, schema: { type: integer }, description: "From 1." }
+        - { name: per_page, in: query, schema: { type: integer }, description: "Default 48, at most 200." }
+      responses:
+        "200":
+          description: "The books, ordered by author, series and number, and how many match in all."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/books/{id}:
+    get:
+      tags: [books]
+      operationId: getBook
+      summary: "One book with its files and the caller's state"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Book" }
+        "404": { description: "No such book.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/books/{id}/progress:
+    put:
+      tags: [books]
+      operationId: setProgress
+      summary: "The reader reports a state, a position or both"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetProgress" }
+      responses:
+        "200":
+          description: "The state after the change."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Progress" }
+        "400": { description: "A status that is not unread, reading or read, or a percent outside 0 to 100.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "No such book.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/books/{id}/tags:
+    put:
+      tags: [books]
+      operationId: setTags
+      summary: "Replaces the tags of a book (needs `write`: tags are shared)"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Tags" }
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Book" }
+        "404": { description: "No such book.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/books/{id}/file/{format}:
+    get:
+      tags: [files]
+      operationId: getFile
+      summary: "A file of the book (attachment; `?inline=1` shows it in the browser)"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: format, in: path, required: true, schema: { type: string }, description: "epub, azw3, mobi or pdf." }
+        - { name: inline, in: query, schema: { type: string }, description: "Any value: show instead of download." }
+      responses:
+        "200":
+          description: "The bytes of the file."
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { description: "No such book or format, or the file is gone.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/books/{id}/cover:
+    get:
+      tags: [files]
+      operationId: getCover
+      summary: "The cover image: a file beside the book, or one taken out of the EPUB"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: "The image."
+          content:
+            image/*:
+              schema: { type: string, format: binary }
+        "404": { description: "The book has no cover.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/books/{id}/epub:
+    get:
+      tags: [reader]
+      operationId: getReader
+      summary: "The chapters of the book's EPUB and where the caller was"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReaderInfo" }
+        "404": { description: "The book has no EPUB, or it cannot be read.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/books/{id}/epub/{name}:
+    get:
+      tags: [reader]
+      operationId: getEpubFile
+      summary: "A file inside the EPUB (a chapter comes with the position tracker added)"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: name, in: path, required: true, schema: { type: string }, description: "A path inside the EPUB; it may contain `/`." }
+        - { name: at, in: query, schema: { type: number }, description: "Where to scroll a chapter to, 0 to 1." }
+      responses:
+        "200":
+          description: "The file. Every file carries a Content-Security-Policy that lets only the tracker script run."
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "404": { description: "No such file, or a script or a path that climbs out of the book (never served).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/books/{id}/devices:
+    get:
+      tags: [devices]
+      operationId: bookDevices
+      summary: "Each of the caller's devices and whether it has the book"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/BookDevice" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/authors:
+    get:
+      tags: [facets]
+      operationId: listAuthors
+      summary: "Authors, with how many books each has"
+      responses:
+        "200":
+          description: "By name."
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Facet" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/series:
+    get:
+      tags: [facets]
+      operationId: listSeries
+      summary: "Series"
+      responses:
+        "200":
+          description: "By name."
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Facet" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/collections:
+    get:
+      tags: [facets]
+      operationId: listCollections
+      summary: "Collections (the top folders of the library)"
+      responses:
+        "200":
+          description: "By name."
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Facet" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/tags:
+    get:
+      tags: [facets]
+      operationId: listTags
+      summary: "Tags"
+      responses:
+        "200":
+          description: "By name."
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Facet" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/scan:
+    post:
+      tags: [library]
+      operationId: scan
+      summary: "Reads the books folder again now (needs `write`)"
+      responses:
+        "200":
+          description: "What the scan found."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Scanned" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/devices:
+    get:
+      tags: [devices]
+      operationId: listDevices
+      summary: "The caller's devices"
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Device" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [devices]
+      operationId: createDevice
+      summary: "Registers a device (the app on it calls this once)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewDevice" }
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Device" }
+        "400": { description: "No name, a name over 60 characters or already used, a kind that is not phone, tablet or eink, or 20 devices already.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/devices/{id}:
+    get:
+      tags: [devices]
+      operationId: getDevice
+      summary: "A device with the books it holds or waits for"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceDetail" }
+        "404": { description: "Not one of the caller's devices.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      tags: [devices]
+      operationId: deleteDevice
+      summary: "Forgets a device (its books stay in the library)"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204":
+          description: "Forgotten."
+        "404": { description: "Not one of the caller's devices.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/devices/{id}/books:
+    post:
+      tags: [devices]
+      operationId: queueBook
+      summary: "Puts a book on the device's queue; the device fetches it at its next sync"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QueueBook" }
+      responses:
+        "200":
+          description: "The answer."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Holding" }
+        "400": { description: "The book has no file in a format this device can have.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "No such device or book.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/devices/{id}/books/{book}:
+    delete:
+      tags: [devices]
+      operationId: removeBook
+      summary: "Takes a book off the queue, or marks one the device holds for the device to delete"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: book, in: path, required: true, schema: { type: string } }
+      responses:
+        "204":
+          description: "Done."
+        "404": { description: "The device does not have that book.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/devices/{id}/sync:
+    post:
+      tags: [devices]
+      operationId: sync
+      summary: "What the app on a device calls to say what it holds"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SyncRequest" }
+      responses:
+        "200":
+          description: "What to fetch, what to delete and the service's clock."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncReply" }
+        "404": { description: "Not one of the caller's devices.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /ui:
+    get:
+      tags: [ui]
+      operationId: uiRoot
+      summary: "Redirects to the home page"
+      security: []
+      responses:
+        "200": { description: "The client." }
+        "302": { description: "Not signed in: to the sign-in." }
+  /ui/:
+    get:
+      tags: [ui]
+      operationId: uiRootSlash
+      summary: "Redirects to the home page"
+      security: []
+      responses:
+        "200": { description: "The client." }
+        "302": { description: "Not signed in: to the sign-in." }
+  /ui/home:
+    get:
+      tags: [ui]
+      operationId: uiHome
+      summary: "A page of the browser client (the same HTML; the client draws the screen)"
+      security: []
+      responses:
+        "200": { description: "The client page." }
+        "302": { description: "Not signed in: to the sign-in." }
+  /ui/home/:
+    get:
+      tags: [ui]
+      operationId: uiHomeSlash
+      summary: "A page of the browser client (the same HTML; the client draws the screen)"
+      security: []
+      responses:
+        "200": { description: "The client page." }
+        "302": { description: "Not signed in: to the sign-in." }
+  /ui/books:
+    get:
+      tags: [ui]
+      operationId: uiBooks
+      summary: "A page of the browser client (the same HTML; the client draws the screen)"
+      security: []
+      responses:
+        "200": { description: "The client page." }
+        "302": { description: "Not signed in: to the sign-in." }
+  /ui/books/{id}:
+    get:
+      tags: [ui]
+      operationId: uiBook
+      summary: "A page of the browser client (the same HTML; the client draws the screen)"
+      security: []
+      responses:
+        "200": { description: "The client page." }
+        "302": { description: "Not signed in: to the sign-in." }
+  /ui/read/{id}:
+    get:
+      tags: [ui]
+      operationId: uiRead
+      summary: "A page of the browser client (the same HTML; the client draws the screen)"
+      security: []
+      responses:
+        "200": { description: "The client page." }
+        "302": { description: "Not signed in: to the sign-in." }
+  /ui/authors:
+    get:
+      tags: [ui]
+      operationId: uiAuthors
+      summary: "A page of the browser client (the same HTML; the client draws the screen)"
+      security: []
+      responses:
+        "200": { description: "The client page." }
+        "302": { description: "Not signed in: to the sign-in." }
+  /ui/series:
+    get:
+      tags: [ui]
+      operationId: uiSeries
+      summary: "A page of the browser client (the same HTML; the client draws the screen)"
+      security: []
+      responses:
+        "200": { description: "The client page." }
+        "302": { description: "Not signed in: to the sign-in." }
+  /ui/collections:
+    get:
+      tags: [ui]
+      operationId: uiCollections
+      summary: "A page of the browser client (the same HTML; the client draws the screen)"
+      security: []
+      responses:
+        "200": { description: "The client page." }
+        "302": { description: "Not signed in: to the sign-in." }
+  /ui/tags:
+    get:
+      tags: [ui]
+      operationId: uiTags
+      summary: "A page of the browser client (the same HTML; the client draws the screen)"
+      security: []
+      responses:
+        "200": { description: "The client page." }
+        "302": { description: "Not signed in: to the sign-in." }
+  /ui/devices:
+    get:
+      tags: [ui]
+      operationId: uiDevices
+      summary: "A page of the browser client (the same HTML; the client draws the screen)"
+      security: []
+      responses:
+        "200": { description: "The client page." }
+        "302": { description: "Not signed in: to the sign-in." }
+  /ui/devices/{id}:
+    get:
+      tags: [ui]
+      operationId: uiDevice
+      summary: "A page of the browser client (the same HTML; the client draws the screen)"
+      security: []
+      responses:
+        "200": { description: "The client page." }
+        "302": { description: "Not signed in: to the sign-in." }
+  /ui/assets/app.wasm:
+    get:
+      tags: [ui]
+      operationId: uiWasm
+      summary: "The browser client"
+      security: []
+      responses:
+        "200": { description: "application/wasm" }
+  /ui/assets/app.css:
+    get:
+      tags: [ui]
+      operationId: uiCss
+      summary: "The shared style"
+      security: []
+      responses:
+        "200": { description: "text/css" }
+  /ui/assets/quench.js:
+    get:
+      tags: [ui]
+      operationId: uiQuench
+      summary: "The wasm loader"
+      security: []
+      responses:
+        "200": { description: "text/javascript" }
+  /ui/assets/shell.js:
+    get:
+      tags: [ui]
+      operationId: uiShell
+      summary: "The shell script"
+      security: []
+      responses:
+        "200": { description: "text/javascript" }
+  /ui/assets/reader.js:
+    get:
+      tags: [ui]
+      operationId: uiReaderJs
+      summary: "The position tracker that runs inside a chapter of a book"
+      security: []
+      responses:
+        "200": { description: "text/javascript" }
+  /ui/assets/favicon.png:
+    get:
+      tags: [ui]
+      operationId: uiFavicon
+      summary: "The icon"
+      security: []
+      responses:
+        "200": { description: "image/png" }
+  /ui/login:
+    get:
+      tags: [ui]
+      operationId: uiLogin
+      summary: "Starts the sign-in"
+      security: []
+      responses:
+        "200": { description: "OK" }
+        "302": { description: "Redirect." }
+  /ui/login/:
+    get:
+      tags: [ui]
+      operationId: uiLoginSlash
+      summary: "Starts the sign-in"
+      security: []
+      responses:
+        "200": { description: "OK" }
+        "302": { description: "Redirect." }
+  /ui/auth/callback:
+    get:
+      tags: [ui]
+      operationId: uiCallback
+      summary: "Finishes the sign-in and sets the session cookie"
+      security: []
+      responses:
+        "200": { description: "OK" }
+        "302": { description: "Redirect." }
+  /ui/logout:
+    get:
+      tags: [ui]
+      operationId: uiLogout
+      summary: "Ends the session"
+      security: []
+      responses:
+        "200": { description: "OK" }
+        "302": { description: "Redirect." }
+  /ui/status:
+    get:
+      tags: [ui]
+      operationId: uiStatus
+      summary: "Whether the caller has a session"
+      security: []
+      responses:
+        "200": { description: "OK" }
+        "302": { description: "Redirect." }
+  /ui/refresh:
+    post:
+      tags: [ui]
+      operationId: uiRefresh
+      summary: "Renews the session"
+      security: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No session." }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+    sessionCookie: { type: apiKey, in: cookie, name: session }
+  responses:
+    Unauthorized:
+      description: "No valid token or session."
+    Forbidden:
+      description: "The grant scriptorium:read (or write, where it says write) is missing."
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties: { error: { type: string } }
+    Me:
+      type: object
+      required: [username]
+      properties: { username: { type: string } }
+    Facet:
+      type: object
+      required: [id, name, count]
+      properties: { id: { type: string }, name: { type: string }, count: { type: integer, format: int64, description: "How many books." } }
+    Book:
+      type: object
+      required: [id, title, authors, series, series_index, year, collection, formats, tags, has_cover, status, percent]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        authors: { type: array, items: { $ref: "#/components/schemas/Facet" }, description: "The first is the main author." }
+        series: { oneOf: [{ $ref: "#/components/schemas/Facet" }, { type: "null" }] }
+        series_index: { type: [integer, "null"] }
+        year: { type: [integer, "null"] }
+        collection: { $ref: "#/components/schemas/Facet" }
+        formats: { type: array, items: { type: string, enum: [epub, azw3, mobi, pdf] } }
+        tags: { type: array, items: { type: string } }
+        has_cover: { type: boolean }
+        status: { type: string, enum: [unread, reading, read], description: "The caller's own." }
+        percent: { type: integer, minimum: 0, maximum: 100 }
+    BookPage:
+      type: object
+      required: [books, total]
+      properties: { books: { type: array, items: { $ref: "#/components/schemas/Book" } }, total: { type: integer, format: int64 } }
+    SetProgress:
+      type: object
+      description: "Any part. Naming a status wins; otherwise the percent says it (0 keeps it, below 100 is reading, 100 is read). Unread clears the position."
+      properties:
+        status: { type: string, enum: [unread, reading, read] }
+        percent: { type: integer, minimum: 0, maximum: 100 }
+        locator: { type: string, description: "Where the reader stopped. The web reader writes c:<chapter>:<0..1>." }
+    Progress:
+      type: object
+      required: [book_id, status, percent, locator, updated_at]
+      properties:
+        book_id: { type: string }
+        status: { type: string, enum: [unread, reading, read] }
+        percent: { type: integer }
+        locator: { type: [string, "null"] }
+        updated_at: { type: string }
+    Tags:
+      type: object
+      required: [tags]
+      properties: { tags: { type: array, items: { type: string } } }
+    ReaderInfo:
+      type: object
+      required: [title, chapters, chapter, at]
+      properties:
+        title: { type: string }
+        chapters: { type: array, items: { type: string }, description: "Paths inside the EPUB, in reading order." }
+        chapter: { type: integer, description: "The chapter to open." }
+        at: { type: integer, minimum: 0, maximum: 1000, description: "How far down it, in thousandths." }
+    Scanned:
+      type: object
+      required: [books, files, missing]
+      properties: { books: { type: integer }, files: { type: integer }, missing: { type: integer } }
+    Device:
+      type: object
+      required: [id, name, kind, last_seen, books, queued]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [phone, tablet, eink] }
+        last_seen: { type: [string, "null"], description: "The last sync." }
+        books: { type: integer, format: int64, description: "How many it holds." }
+        queued: { type: integer, format: int64, description: "How many wait to be fetched." }
+    NewDevice:
+      type: object
+      required: [name, kind]
+      properties: { name: { type: string, minLength: 1, maxLength: 60 }, kind: { type: string, enum: [phone, tablet, eink] } }
+    Holding:
+      type: object
+      required: [book_id, title, format, state, percent, status, updated_at]
+      properties:
+        book_id: { type: string }
+        title: { type: string }
+        format: { type: string }
+        state: { type: string, enum: [queued, present, remove] }
+        percent: { type: integer, description: "What the device last reported." }
+        status: { type: string }
+        updated_at: { type: string }
+    DeviceDetail:
+      type: object
+      required: [device, books]
+      properties: { device: { $ref: "#/components/schemas/Device" }, books: { type: array, items: { $ref: "#/components/schemas/Holding" } } }
+    QueueBook:
+      type: object
+      required: [book_id]
+      properties: { book_id: { type: string }, format: { type: [string, "null"], description: "Left out, the format that suits the kind of device." } }
+    BookDevice:
+      type: object
+      required: [id, name, kind, state]
+      properties: { id: { type: string }, name: { type: string }, kind: { type: string }, state: { type: [string, "null"], enum: [queued, present, remove, null] } }
+    SyncHolding:
+      type: object
+      required: [book_id]
+      properties:
+        book_id: { type: string }
+        format: { type: string }
+        status: { type: string }
+        percent: { type: integer }
+        locator: { type: string }
+        at: { type: integer, format: int64, description: "When the person last changed it on the device, in seconds since 1970. A newer change wins over the service's; a time in the future counts as now." }
+    SyncRequest:
+      type: object
+      required: [holdings]
+      properties: { holdings: { type: array, items: { $ref: "#/components/schemas/SyncHolding" }, description: "Everything the device holds. At most 5000 are read." } }
+    Wanted:
+      type: object
+      required: [book_id, title, format]
+      properties: { book_id: { type: string }, title: { type: string }, format: { type: string } }
+    SyncReply:
+      type: object
+      required: [download, remove, now]
+      properties:
+        download: { type: array, items: { $ref: "#/components/schemas/Wanted" }, description: "Fetch each from /api/v1/books/{book_id}/file/{format}." }
+        remove: { type: array, items: { type: string }, description: "Book ids to delete from the device." }
+        now: { type: integer, format: int64, description: "The service's clock, in seconds since 1970." }

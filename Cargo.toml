@@ -57,6 +57,10 @@ members = [
   "services/mailroom/core",
   "services/mailroom/service",
   "services/mailroom/web",
+  "services/scriptorium/app",
+  "services/scriptorium/core",
+  "services/scriptorium/service",
+  "services/scriptorium/web",
   "services/songbook/app",
   "services/songbook/core",
   "services/songbook/native",
@@ -186,6 +190,9 @@ sage-client = { path = "services/sage/client" }
 sage-core = { path = "services/sage/core" }
 sage-host = { path = "services/sage/host" }
 sage-web = { path = "services/sage/web" }
+scriptorium-app = { path = "services/scriptorium/app" }
+scriptorium-core = { path = "services/scriptorium/core" }
+scriptorium-web = { path = "services/scriptorium/web" }
 songbook-app = { path = "services/songbook/app" }
 songbook-core = { path = "services/songbook/core" }
 songbook-native = { path = "services/songbook/native" }

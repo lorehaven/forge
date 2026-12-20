@@ -68,6 +68,7 @@ Every member has a README in its directory. Services also hold `core`, `app` and
 | [`folio`](./services/folio/service/) | Study sets: documents to summaries, flashcards, quizzes, and exams | [📖](./docs/services/folio/index.md) |
 | [`genevia`](./services/genevia/service/) | Family trees: GEDCOM import, list, pedigree and fan views | [📖](./docs/services/genevia/index.md) |
 | [`songbook`](./services/songbook/) | Music library: index, Deezer sync, YouTube links, downloads | [📖](./docs/services/songbook/index.md) |
+| [`scriptorium`](./services/scriptorium/service/) | Ebook library and reader: browse, read EPUBs, progress, devices | [📖](./docs/services/scriptorium/index.md) |
 | [`lectern`](./services/lectern/service/) | Public documentation viewer | [📖](./docs/services/lectern/index.md) |
 | [`daybook`](./services/daybook/) | Tasks and lists: service, Android, desktop and browser | [📖](./docs/services/daybook/index.md) |
 | [`forklift`](./services/forklift/) | Photo, video and folder backup to Warehouse | [📖](./docs/services/forklift/index.md) |

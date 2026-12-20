@@ -197,6 +197,7 @@ fn the_shipped_catalog_offers_every_estate_service_but_not_gatehouse() {
             "lectern",
             "mailroom",
             "sage",
+            "scriptorium",
             "songbook",
             "switchboard",
             "warehouse",

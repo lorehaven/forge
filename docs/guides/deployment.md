@@ -45,7 +45,7 @@ cargo_registry = "ennor"
 [docker.modules.docker]
 dockerfile = "images/Dockerfile.alpine"
 packages = [ "warehouse-service", "switchboard-service", "sage-service", "foundry-service", "gatehouse-service",
-             "conveyor-service", "workbench-service", "gantry-service", "daybook-service", "gauge-service", "songbook-service", "genevia-service", "folio-service", "hoist-service" ]
+             "conveyor-service", "workbench-service", "gantry-service", "daybook-service", "gauge-service", "songbook-service", "scriptorium-service", "genevia-service", "folio-service", "hoist-service" ]
 ```
 
 Every service has `[docker.modules.docker.<package>]` with `module_name`, `image_name`, `registries = ["ossiriand.arda:8080/forge", "ennor.ddns.net/forge"]` and `build_args`:
@@ -62,6 +62,7 @@ Every service has `[docker.modules.docker.<package>]` with `module_name`, `image
 | gauge-service | `gauge/gauge` | `RESOURCE_DIR=web`, `WASM_PACKAGE=gauge-web` |
 | folio-service | `folio/folio` | `RESOURCE_DIR=web`, `WASM_PACKAGE=folio-web` |
 | genevia-service | `genevia/genevia` | `RESOURCE_DIR=web`, `WASM_PACKAGE=genevia-web` |
+| scriptorium-service | `scriptorium/scriptorium` | `RESOURCE_DIR=web`, `WASM_PACKAGE=scriptorium-web` |
 | songbook-service | `songbook/songbook` | `RESOURCE_DIR=web`, `WASM_PACKAGE=songbook-web`, `RUNTIME_PACKAGES=ffmpeg yt-dlp nodejs` |
 | daybook-service | `daybook/daybook` | `RESOURCE_DIR=web`, `WASM_PACKAGE=daybook-web` |
 | hoist-service | `hoist/hoist` | `RESOURCE_DIR=config` |

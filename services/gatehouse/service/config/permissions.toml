@@ -74,6 +74,12 @@ actions = ["read", "write"]
 # named project, no ancestor walk.
 resource_types = ["project"]
 
+[services.scriptorium]
+label = "Scriptorium"
+home = true
+description = "Ebook library: browse, read and download books."
+actions = ["read", "write"]
+
 [services.daybook]
 label = "Daybook"
 home = true
@@ -166,6 +172,7 @@ warehouse = ["read"]
 switchboard = ["read"]
 conveyor = ["read"]
 workbench = ["read"]
+scriptorium = ["read"]
 daybook = ["read"]
 gantry = ["read"]
 gauge = ["read"]
@@ -178,6 +185,7 @@ warehouse = ["read", "write"]
 switchboard = ["read", "launch", "stop"]
 conveyor = ["read", "write"]
 workbench = ["read", "write"]
+scriptorium = ["read", "write"]
 daybook = ["read", "write"]
 genevia = ["read", "write"]
 # Reading only: what Gantry can do to the cluster is granted deliberately, never by a template.

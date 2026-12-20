@@ -32,6 +32,9 @@ module = "hoist"
 module = "sage"
 
 [[install]]
+module = "scriptorium"
+
+[[install]]
 module = "songbook"
 
 [[install]]

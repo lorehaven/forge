@@ -1,0 +1,127 @@
+[[migrations]]
+id = "0001-library"
+author = "scriptorium-service"
+since = "0.1.0"
+
+# The people who wrote the books. `key` is what two spellings of one name share ("Manning, Michael G" and "... G.").
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.authors (
+    id TEXT PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    sort TEXT NOT NULL
+);
+"""
+
+# A series belongs to its main author: two authors can both have a "Solo".
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.series (
+    id TEXT PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL
+);
+"""
+
+# One row per book, whatever formats it comes in. `key` is the book's folder and file name under the books folder: what
+# stays the same while it is on disk, so a rescan finds the same row and the readers' progress stays with it. `locked` marks
+# a book whose details were edited by hand: a rescan leaves those alone.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.books (
+    id TEXT PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    sort_key TEXT NOT NULL,
+    collection TEXT NOT NULL,
+    series_id TEXT REFERENCES ${schema}.series(id) ON DELETE SET NULL,
+    series_index INTEGER,
+    year INTEGER,
+    cover_path TEXT,
+    opf_path TEXT,
+    locked BOOLEAN NOT NULL DEFAULT FALSE,
+    missing BOOLEAN NOT NULL DEFAULT FALSE,
+    scan_id TEXT,
+    added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+"""
+
+[[migrations.changes]]
+sql = """
+CREATE INDEX IF NOT EXISTS books_sort_idx ON ${schema}.books (sort_key);
+"""
+
+[[migrations.changes]]
+sql = """
+CREATE INDEX IF NOT EXISTS books_series_idx ON ${schema}.books (series_id);
+"""
+
+[[migrations.changes]]
+sql = """
+CREATE INDEX IF NOT EXISTS books_collection_idx ON ${schema}.books (collection);
+"""
+
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.book_authors (
+    book_id TEXT NOT NULL REFERENCES ${schema}.books(id) ON DELETE CASCADE,
+    author_id TEXT NOT NULL REFERENCES ${schema}.authors(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (book_id, author_id)
+);
+"""
+
+[[migrations.changes]]
+sql = """
+CREATE INDEX IF NOT EXISTS book_authors_author_idx ON ${schema}.book_authors (author_id);
+"""
+
+# The files of a book, one per format, as paths under the books folder (the folder itself is never written to).
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.book_files (
+    book_id TEXT NOT NULL REFERENCES ${schema}.books(id) ON DELETE CASCADE,
+    format TEXT NOT NULL,
+    path TEXT NOT NULL,
+    size BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (book_id, format)
+);
+"""
+
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.tags (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+);
+"""
+
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.book_tags (
+    book_id TEXT NOT NULL REFERENCES ${schema}.books(id) ON DELETE CASCADE,
+    tag_id TEXT NOT NULL REFERENCES ${schema}.tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (book_id, tag_id)
+);
+"""
+
+# A person's state for a book. No row means unread. `locator` is where the reader left off in the words of the format.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.progress (
+    username TEXT NOT NULL REFERENCES ${auth_schema}.users(username) ON DELETE CASCADE,
+    book_id TEXT NOT NULL REFERENCES ${schema}.books(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'unread',
+    percent INTEGER NOT NULL DEFAULT 0,
+    locator TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (username, book_id)
+);
+"""
+
+[[migrations.changes]]
+sql = """
+CREATE INDEX IF NOT EXISTS progress_book_idx ON ${schema}.progress (book_id);
+"""

@@ -18,6 +18,7 @@ packages = [
     "folio",
     "genevia",
     "songbook",
+    "scriptorium",
     "hoist",
     "lectern",
     "mailroom",
@@ -95,6 +96,14 @@ image_name = "genevia"
 registries = ["ossiriand.arda:8080/forge", "ennor.ddns.net/forge"]
 # The browser client: the image builds `genevia-web` and ships it in `web/` (the service serves it at /ui).
 build_args = { RESOURCE_DIR = "web", WASM_PACKAGE = "genevia-web" }
+
+[docker.modules.docker.scriptorium]
+module_name = "scriptorium"
+image_name = "scriptorium"
+registries = ["ossiriand.arda:8080/forge", "ennor.ddns.net/forge"]
+# The browser client: the image builds `scriptorium-web` and ships it in `web/` (the service serves it at /ui). The books folder
+# is not in the image: it is mounted (read-only) at BOOKS_DIR, and COVERS_DIR is a mounted folder too.
+build_args = { RESOURCE_DIR = "web", WASM_PACKAGE = "scriptorium-web" }
 
 [docker.modules.docker.songbook]
 module_name = "songbook"

@@ -40,6 +40,12 @@ redirect_path = "/ui/auth/callback"
 allowed_scopes = ["workbench"]
 secret_env = "CLIENT_SECRET_WORKBENCH"
 
+[[client]]
+client_id = "scriptorium"
+redirect_path = "/ui/auth/callback"
+allowed_scopes = ["scriptorium"]
+secret_env = "CLIENT_SECRET_SCRIPTORIUM"
+
 # sage's machine identity toward switchboard - client_credentials only.
 # `allowed_scopes` here is the audience (switchboard, not sage-switchboard);
 # the token's actual scope is the fixed wildcard `service` role, matching what

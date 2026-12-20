@@ -1,0 +1,22 @@
+[[migrations]]
+id = "0002-epub-metadata"
+author = "scriptorium-service"
+since = "0.1.0"
+
+# A cover taken out of the EPUB, as the name of a file in the service's covers folder. A cover image next to the book
+# (`cover_path`) wins over it.
+[[migrations.changes]]
+sql = """
+ALTER TABLE ${schema}.books ADD COLUMN IF NOT EXISTS cover_cache TEXT;
+"""
+
+# What the EPUB said of itself when it was last read, and its size then: the book is opened again only when the file
+# changed, and what it said is applied on top of what the folder says at every scan.
+[[migrations.changes]]
+sql = """
+ALTER TABLE ${schema}.books
+    ADD COLUMN IF NOT EXISTS meta_size BIGINT,
+    ADD COLUMN IF NOT EXISTS meta_title TEXT,
+    ADD COLUMN IF NOT EXISTS meta_series TEXT,
+    ADD COLUMN IF NOT EXISTS meta_series_index INTEGER;
+"""

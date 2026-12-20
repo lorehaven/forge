@@ -1,0 +1,41 @@
+[[migrations]]
+id = "0003-devices"
+author = "scriptorium-service"
+since = "0.1.0"
+
+# A device a person reads on: a phone, a tablet, an e-ink reader. The app on it registers itself once, then syncs. `last_seen_at`
+# is the last sync.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.devices (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL REFERENCES ${auth_schema}.users(username) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_seen_at TIMESTAMPTZ,
+    UNIQUE (username, name)
+);
+"""
+
+# What a device holds. `queued`: the person asked for it on the web and the device has not fetched it. `present`: the device
+# listed it at its last sync. `remove`: the person asked on the web to take it off and the device still lists it. The
+# percent and status are what the device reported, for the person to see; the person's own state is in `progress`.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.device_books (
+    device_id TEXT NOT NULL REFERENCES ${schema}.devices(id) ON DELETE CASCADE,
+    book_id TEXT NOT NULL REFERENCES ${schema}.books(id) ON DELETE CASCADE,
+    format TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('queued', 'present', 'remove')),
+    percent INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'unread',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (device_id, book_id)
+);
+"""
+
+[[migrations.changes]]
+sql = """
+CREATE INDEX IF NOT EXISTS device_books_book_idx ON ${schema}.device_books (book_id);
+"""
