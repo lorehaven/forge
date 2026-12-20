@@ -98,3 +98,6 @@ ui_save = Zapisz
 ui_surname = Nazwisko
 ui_given_names = Imię (imiona)
 ui_edit_names_help = Nazwy są pokazywane jako „Nazwisko, Imiona”. Program dzieli to, co mówią foldery; popraw, co zrobił źle. Ponowne skanowanie tego nie cofa.
+
+ui_change_cover = Wybierz okładkę
+ui_remove_cover = Usuń tę okładkę

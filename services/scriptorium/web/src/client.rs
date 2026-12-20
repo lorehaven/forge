@@ -20,6 +20,8 @@ pub struct HttpRequest {
     /// Under the service (`/api/v1/books`); the transport adds the prefix.
     pub path: String,
     pub body: Option<String>,
+    /// A file to send as it is (a picture), instead of a JSON body.
+    pub upload: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,9 +126,24 @@ impl<T: Transport> Client<T> {
         path: String,
         body: Option<String>,
     ) -> Result<String, Failure> {
+        self.call_with(method, path, body, None).await
+    }
+
+    async fn call_with(
+        &self,
+        method: &'static str,
+        path: String,
+        body: Option<String>,
+        upload: Option<Vec<u8>>,
+    ) -> Result<String, Failure> {
         let response = self
             .transport
-            .send(HttpRequest { method, path, body })
+            .send(HttpRequest {
+                method,
+                path,
+                body,
+                upload,
+            })
             .await
             .map_err(Failure::Offline)?;
         match response.status {
@@ -187,6 +204,28 @@ impl<T: Transport> Client<T> {
                     Err(failure) => failure.read(),
                 }
             }
+        }
+    }
+
+    /// A cover put on a book, or taken off: the book as it is after.
+    async fn change_cover(&self, request: Request) -> Msg {
+        let done = match request {
+            Request::SetCover { book, bytes } => {
+                let path = format!("/api/v1/books/{}/cover", segment(&book));
+                self.call_with("PUT", path, None, Some(bytes)).await
+            }
+            Request::RemoveCover(book) => {
+                let path = format!("/api/v1/books/{}/cover", segment(&book));
+                self.call("DELETE", path, None).await
+            }
+            _ => return Msg::Failed("not a change of cover".into()),
+        };
+        match done {
+            Ok(text) => json::from_str::<Book>(&text).map_or_else(
+                |e| Msg::Failed(format!("the answer is unreadable: {e}")),
+                |book| Msg::Book(Box::new(book)),
+            ),
+            Err(failure) => failure.write(),
         }
     }
 
@@ -317,6 +356,9 @@ impl<T: Transport> Client<T> {
                 Err(failure) => failure.read(),
             }],
             Request::Facets(kind, library) => vec![self.facets(kind, &library).await],
+            cover @ (Request::SetCover { .. } | Request::RemoveCover(_)) => {
+                vec![self.change_cover(cover).await]
+            }
             Request::RenameAuthor { id, given, surname } => vec![match self
                 .send::<_, Author>(
                     "PUT",

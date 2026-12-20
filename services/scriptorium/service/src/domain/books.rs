@@ -15,7 +15,9 @@ pub struct Filter {
     pub status: Option<String>,
 }
 
-const COLUMNS: &str = "b.id, b.title, b.series_index, b.year, b.collection, b.series_id, b.cover_path, b.cover_cache, b.cover_fetched, \
+const COLUMNS: &str = "b.id, b.title, b.series_index, b.year, b.collection, b.series_id, b.cover_path, b.cover_cache, b.cover_fetched, b.cover_source, \
+    CASE WHEN b.cover_fetched IS NOT NULL AND (b.cover_source = 'manual' OR (b.cover_path IS NULL AND b.cover_cache IS NULL)) \
+         THEN GREATEST(EXTRACT(EPOCH FROM b.cover_checked_at)::bigint, 1) ELSE 0 END AS cover_rev, \
     COALESCE(p.status, 'unread') AS status, COALESCE(p.percent, 0) AS percent, \
     s.name AS series_name";
 
@@ -151,7 +153,7 @@ pub async fn cover(db: &Db, id: &str) -> Result<Option<Cover>, ScriptoriumError>
     let row = pool
         .query_opt(
             &format!(
-                "SELECT cover_path, cover_cache, cover_fetched FROM {schema}.books WHERE id = $1"
+                "SELECT cover_path, cover_cache, cover_fetched, cover_source FROM {schema}.books WHERE id = $1"
             ),
             &[&id],
         )
@@ -159,6 +161,12 @@ pub async fn cover(db: &Db, id: &str) -> Result<Option<Cover>, ScriptoriumError>
     let Some(row) = row else {
         return Ok(None);
     };
+    // A cover chosen by hand wins over the book's own.
+    if row.get::<Option<String>, _>("cover_source")?.as_deref() == Some("manual")
+        && let Some(name) = row.get::<Option<String>, _>("cover_fetched")?
+    {
+        return Ok(Some(Cover::Cached(name)));
+    }
     Ok(
         match (
             row.get::<Option<String>, _>("cover_path")?,
@@ -258,6 +266,7 @@ fn book(row: &quench_pg::Row) -> Result<Book, ScriptoriumError> {
         has_cover: row.get::<Option<String>, _>("cover_path")?.is_some()
             || row.get::<Option<String>, _>("cover_cache")?.is_some()
             || row.get::<Option<String>, _>("cover_fetched")?.is_some(),
+        cover_rev: row.get("cover_rev")?,
         status: row.get("status")?,
         percent: row.get("percent")?,
     })

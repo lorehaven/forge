@@ -154,11 +154,57 @@ pub(crate) fn badge(text: &str, tone: &str) -> Element {
         .text(text.to_string())
 }
 
+/// Where a book's cover is: with the time it was set where it is one found online or chosen, so a changed picture is not the old
+/// one from the browser's cache.
+fn cover_address(env: &Env, book: &Book) -> String {
+    let base = env.api(&format!("/books/{}/cover", book.id));
+    if book.cover_rev > 0 {
+        format!("{base}?v={}", book.cover_rev)
+    } else {
+        base
+    }
+}
+
+/// The buttons to choose a cover of one's own, and to take off one that was found online or chosen.
+fn cover_tools(env: &Env, book: &Book) -> Element {
+    let (ask, id) = (Rc::clone(&env.ask), book.id.clone());
+    let choose = button()
+        .attr("id", "change-cover")
+        .attr("type", "button")
+        .class("sc-btn")
+        .text(env.t.t("ui_change_cover"))
+        .on_click(move || {
+            let (ask, id) = (Rc::clone(&ask), id.clone());
+            // Must be asked for in the click itself, or the browser does not show the picker.
+            quench_ui::platform::pick_files("image/jpeg,image/png", false, move |files| {
+                if let Some(file) = files.into_iter().next() {
+                    ask(Request::SetCover {
+                        book: id,
+                        bytes: file.bytes,
+                    });
+                }
+            });
+        });
+    let mut tools = div().class("sc-actions sc-cover-tools").child(choose);
+    if book.cover_rev > 0 {
+        let (ask, id) = (Rc::clone(&env.ask), book.id.clone());
+        tools = tools.child(
+            button()
+                .attr("id", "remove-cover")
+                .attr("type", "button")
+                .class("sc-btn")
+                .text(env.t.t("ui_remove_cover"))
+                .on_click(move || ask(Request::RemoveCover(id.clone()))),
+        );
+    }
+    tools
+}
+
 fn cover(env: &Env, book: &Book, class: &str) -> Element {
     if book.has_cover {
         img()
             .class(format!("sc-cover {class}"))
-            .attr("src", env.api(&format!("/books/{}/cover", book.id)))
+            .attr("src", cover_address(env, book))
             .attr("alt", book.title.clone())
             .attr("loading", "lazy")
     } else {
@@ -693,6 +739,7 @@ pub(crate) fn book(env: &Env, state: &State, id: String) -> View {
                             .child(actions)
                             .child(div().class("sc-tags").children(tags))
                             .child(div().class("sc-downloads").children(downloads))
+                            .child(cover_tools(&env, &book))
                             .child(crate::devices::on_book(&env, &state, &book.id)),
                     ),
             )

@@ -295,3 +295,167 @@ async fn a_catalogue_that_does_not_answer_stops_the_run_and_leaves_the_authors_u
         again.log
     );
 }
+
+/// A catalogue that knows a long title under somebody else's name, a short title under two covers, and a long title under two.
+fn loose_catalogue() -> impl Fn(&str) -> Answer + Send + 'static {
+    |target: &str| {
+        if target.starts_with("/search.json") {
+            // The strict search names an author; only the title-only one is answered.
+            if target.contains("author=") {
+                return json(r#"{"docs":[]}"#);
+            }
+            return if target.contains("Zebras") {
+                json(
+                    r#"{"docs":[{"title":"Why Zebras Never Get Ulcers Really","author_name":["Somebody Else"],"cover_i":9}]}"#,
+                )
+            } else if target.contains("Quiet") {
+                json(
+                    r#"{"docs":[{"title":"The Quiet Study of Many Minds","author_name":["A One"],"cover_i":10},{"title":"The Quiet Study of Many Minds","author_name":["B Two"],"cover_i":11}]}"#,
+                )
+            } else {
+                json(
+                    r#"{"docs":[{"title":"Clinical Psychology","author_name":["A One"],"cover_i":12}]}"#,
+                )
+            };
+        }
+        if target.starts_with("/b/id/") {
+            return picture();
+        }
+        None
+    }
+}
+
+#[quench_test::test]
+async fn a_long_title_alone_may_find_a_cover_but_a_short_or_a_shared_one_may_not() {
+    let Some((db, _guard)) = database().await else {
+        return skipped("a_long_title_alone_may_find_a_cover_but_a_short_or_a_shared_one_may_not");
+    };
+    let covers = std::env::temp_dir().join(format!("covers-{}", quench_core::uuid::Uuid::new_v4()));
+    let shelf = Shelf::new(&[
+        "ebooks/Roe, John/Why Zebras Never Get Ulcers Really (2020)/Roe, John - Why Zebras Never Get Ulcers Really (2020).epub",
+        "ebooks/Roe, John/Clinical Psychology (2020)/Roe, John - Clinical Psychology (2020).epub",
+        "ebooks/Roe, John/The Quiet Study of Many Minds (2020)/Roe, John - The Quiet Study of Many Minds (2020).epub",
+    ]);
+    scan::run_in(&db, &shelf.root).await.expect("scan");
+    let stub = Stub::start(loose_catalogue());
+    point_at(&stub, &covers);
+    let job = sync(&db, false).await;
+    assert_eq!(job.error, None, "{}", job.log);
+    assert!(
+        job.log
+            .contains("Why Zebras Never Get Ulcers Really: cover from openlibrary-title"),
+        "{}",
+        job.log
+    );
+    assert!(
+        job.log.contains("Clinical Psychology: none found"),
+        "{}",
+        job.log
+    );
+    assert!(
+        job.log
+            .contains("The Quiet Study of Many Minds: none found"),
+        "{}",
+        job.log
+    );
+    let page = books::list(&db, READER, &Filter::default(), 100, 0)
+        .await
+        .unwrap();
+    let has = |title: &str| {
+        page.books
+            .iter()
+            .find(|b| b.title == title)
+            .unwrap()
+            .has_cover
+    };
+    assert!(has("Why Zebras Never Get Ulcers Really"));
+    assert!(!has("Clinical Psychology") && !has("The Quiet Study of Many Minds"));
+    let _ = std::fs::remove_dir_all(covers);
+}
+
+#[quench_test::test]
+async fn a_cover_put_by_hand_wins_survives_a_rescan_and_can_be_taken_off() {
+    use scriptorium_service::domain::metadata::CoverChange;
+    let Some((db, _guard)) = database().await else {
+        return skipped("a_cover_put_by_hand_wins_survives_a_rescan_and_can_be_taken_off");
+    };
+    let covers = std::env::temp_dir().join(format!("covers-{}", quench_core::uuid::Uuid::new_v4()));
+    quench_core::env::set("COVERS_DIR", covers.to_str().unwrap());
+    let shelf = Shelf::new(&["ebooks/Roe, John/Plain (2020)/Roe, John - Plain (2020).epub"]);
+    scan::run_in(&db, &shelf.root).await.expect("scan");
+    let page = books::list(&db, READER, &Filter::default(), 10, 0)
+        .await
+        .unwrap();
+    let id = page.books[0].id.clone();
+    assert!(!page.books[0].has_cover && page.books[0].cover_rev == 0);
+
+    // Not a picture, or not a book: refused. A book with nothing to take off says so.
+    assert_eq!(
+        metadata::set_cover(
+            &db,
+            &id,
+            b"<html>not a picture, but long enough to pass a size test, certainly".repeat(10)
+        )
+        .await
+        .unwrap(),
+        CoverChange::NotAPicture
+    );
+    assert_eq!(
+        metadata::set_cover(&db, "nobody", jpeg()).await.unwrap(),
+        CoverChange::NoSuchBook
+    );
+    assert_eq!(
+        metadata::remove_cover(&db, &id).await.unwrap(),
+        CoverChange::NotRemovable
+    );
+
+    assert_eq!(
+        metadata::set_cover(&db, &id, jpeg()).await.unwrap(),
+        CoverChange::Done
+    );
+    let book = books::read(&db, READER, &id).await.unwrap().unwrap();
+    assert!(book.has_cover && book.cover_rev > 0);
+    let name = match books::cover(&db, &id).await.unwrap() {
+        Some(Cover::Cached(name)) => name,
+        other => panic!("expected a chosen cover, got {other:?}"),
+    };
+    assert_eq!(name, format!("manual/{id}.jpg"));
+    assert!(covers.join(&name).is_file());
+
+    // A rescan leaves it, and the sync does not look for another.
+    scan::run_in(&db, &shelf.root).await.expect("rescan");
+    assert!(
+        books::read(&db, READER, &id)
+            .await
+            .unwrap()
+            .unwrap()
+            .has_cover
+    );
+    let stub = Stub::start(|_| None);
+    point_at(&stub, &covers);
+    let job = sync(&db, true).await;
+    assert!(
+        job.log.contains("books without a cover to look for: 0"),
+        "{}",
+        job.log
+    );
+
+    // Put on again as a PNG: the old file goes.
+    let mut png = vec![0x89, b'P', b'N', b'G'];
+    png.resize(500, 3);
+    assert_eq!(
+        metadata::set_cover(&db, &id, png).await.unwrap(),
+        CoverChange::Done
+    );
+    assert!(covers.join(format!("manual/{id}.png")).is_file());
+    assert!(!covers.join(&name).exists());
+
+    assert_eq!(
+        metadata::remove_cover(&db, &id).await.unwrap(),
+        CoverChange::Done
+    );
+    let book = books::read(&db, READER, &id).await.unwrap().unwrap();
+    assert!(!book.has_cover && book.cover_rev == 0);
+    assert!(!covers.join(format!("manual/{id}.png")).exists());
+    let _ = std::fs::remove_dir_all(covers);
+}

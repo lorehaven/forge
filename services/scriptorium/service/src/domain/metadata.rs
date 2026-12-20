@@ -11,7 +11,9 @@ use crate::domain::jobs::Log;
 use quench_client::transport::Client;
 use quench_db::prelude::Db;
 use quench_serde::Deserialize;
-use scriptorium_core::lookup::{looks_like_writer, same_person, same_title};
+use scriptorium_core::lookup::{
+    distinctive, looks_like_writer, same_numbered, same_person, same_title, strip_edition,
+};
 use scriptorium_core::{Person, encode};
 use std::time::Duration;
 
@@ -123,7 +125,15 @@ struct Photo {
 
 /// `jpg` or `png` when the bytes are a picture of a sensible size (an error page is not).
 fn extension(bytes: &[u8]) -> Option<&'static str> {
-    if !(MIN_IMAGE..=MAX_IMAGE).contains(&bytes.len()) {
+    if bytes.len() < MIN_IMAGE {
+        return None;
+    }
+    picture_kind(bytes)
+}
+
+/// `jpg` or `png` by what the bytes begin with, when there are not more than the most a picture may be.
+fn picture_kind(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() > MAX_IMAGE {
         return None;
     }
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -255,48 +265,80 @@ async fn book_cover(
     title: &str,
     isbn: Option<&str>,
     author: Option<&Person>,
+    numbered: Option<(&str, i32)>,
 ) -> Result<Option<Photo>, Down> {
-    let found = |bytes| Photo {
-        bytes,
-        source: "openlibrary",
-    };
+    let found = |bytes, source| Photo { bytes, source };
     if let Some(isbn) = isbn {
         let url = format!("{}/b/isbn/{isbn}-L.jpg?default=false", sources.covers);
         if let Some(bytes) = picture(http, &url).await? {
-            return Ok(Some(found(bytes)));
+            return Ok(Some(found(bytes, "openlibrary")));
         }
         tokio::time::sleep(sources.delay).await;
     }
+    let wanted = strip_edition(title);
+    let fields = "title,author_name,cover_i";
     let url = format!("{}/search.json", sources.openlibrary);
+    // A book named only for its series ("Condemned", number 1) is "Condemned Book 1" in a catalogue.
+    let limit = if numbered.is_some() { "10" } else { "5" };
     let mut query = vec![
-        ("title", title),
-        ("limit", "5"),
-        ("fields", "title,author_name,cover_i"),
+        ("title", wanted.as_str()),
+        ("limit", limit),
+        ("fields", fields),
     ];
     if let Some(author) = author {
         query.push(("author", author.surname.as_str()));
     }
-    let Some(body) = text(http, &url, &query).await? else {
-        return Ok(None);
-    };
-    let docs: BookDocs = quench_serde::json::from_str(&body).unwrap_or_default();
-    let cover = docs.docs.into_iter().find_map(|doc| {
-        let id = doc.cover_i?;
-        let title_fits = same_title(title, &doc.title);
-        let author_fits = author.is_none_or(|a| doc.author_name.iter().any(|n| same_person(a, n)));
-        (title_fits && author_fits).then_some(id)
-    });
-    let Some(id) = cover else {
-        return Ok(None);
-    };
-    tokio::time::sleep(sources.delay).await;
-    let url = format!("{}/b/id/{id}-L.jpg?default=false", sources.covers);
-    Ok(picture(http, &url).await?.map(found))
+    if let Some(body) = text(http, &url, &query).await? {
+        let docs: BookDocs = quench_serde::json::from_str(&body).unwrap_or_default();
+        let cover = docs.docs.into_iter().find_map(|doc| {
+            let id = doc.cover_i?;
+            let title_fits = same_title(&wanted, &doc.title)
+                || numbered.is_some_and(|(series, index)| same_numbered(series, index, &doc.title));
+            let author_fits =
+                author.is_none_or(|a| doc.author_name.iter().any(|n| same_person(a, n)));
+            (title_fits && author_fits).then_some(id)
+        });
+        if let Some(id) = cover {
+            tokio::time::sleep(sources.delay).await;
+            let url = format!("{}/b/id/{id}-L.jpg?default=false", sources.covers);
+            return Ok(picture(http, &url)
+                .await?
+                .map(|bytes| found(bytes, "openlibrary")));
+        }
+    }
+    // Looser: the title alone, when it is long enough to be one book's (a translation is often filed under another author or an
+    // editor), and only when the catalogue has one cover for it. Marked as such (`cover_source`), so it can be looked over.
+    if numbered.is_none() && distinctive(&wanted) {
+        tokio::time::sleep(sources.delay).await;
+        let query = [
+            ("title", wanted.as_str()),
+            ("limit", "10"),
+            ("fields", fields),
+        ];
+        let Some(body) = text(http, &url, &query).await? else {
+            return Ok(None);
+        };
+        let docs: BookDocs = quench_serde::json::from_str(&body).unwrap_or_default();
+        let covers: std::collections::BTreeSet<_> = docs
+            .docs
+            .iter()
+            .filter(|doc| same_title(&wanted, &doc.title))
+            .filter_map(|doc| doc.cover_i)
+            .collect();
+        if let (1, Some(id)) = (covers.len(), covers.first()) {
+            tokio::time::sleep(sources.delay).await;
+            let url = format!("{}/b/id/{id}-L.jpg?default=false", sources.covers);
+            return Ok(picture(http, &url)
+                .await?
+                .map(|bytes| found(bytes, "openlibrary-title")));
+        }
+    }
+    Ok(None)
 }
 
 /// Keeps a picture in the covers folder under `folder`, written whole. The name to store, relative to the covers folder.
 async fn keep(folder: &str, id: &str, bytes: Vec<u8>) -> Result<String, ScriptoriumError> {
-    let extension = extension(&bytes).unwrap_or("jpg");
+    let extension = picture_kind(&bytes).unwrap_or("jpg");
     let name = format!("{folder}/{id}.{extension}");
     let dir = covers_dir().join(folder);
     let target = covers_dir().join(&name);
@@ -443,8 +485,9 @@ async fn covers(
     let rows = pool
         .query(
             &format!(
-                "SELECT b.id, b.title, b.isbn, a.name AS author_name, a.given_name, a.surname \
+                "SELECT b.id, b.title, b.isbn, b.series_index, s.name AS series_name, a.name AS author_name, a.given_name, a.surname \
                    FROM {schema}.books b \
+                   LEFT JOIN {schema}.series s ON s.id = b.series_id \
                    LEFT JOIN {schema}.book_authors ba ON ba.book_id = b.id AND ba.position = 0 \
                    LEFT JOIN {schema}.authors a ON a.id = ba.author_id \
                   WHERE NOT b.missing AND b.cover_path IS NULL AND b.cover_cache IS NULL AND b.cover_fetched IS NULL \
@@ -471,7 +514,23 @@ async fn covers(
             )),
             None => None,
         };
-        match book_cover(http, sources, &title, isbn.as_deref(), author.as_ref()).await {
+        let series_name: Option<String> = row.get("series_name").map_err(get)?;
+        let series_index: Option<i32> = row.get("series_index").map_err(get)?;
+        // Only a book whose title is just its series' name is matched by its number.
+        let numbered = match (series_name.as_deref(), series_index) {
+            (Some(name), Some(index)) if same_title(name, &title) => Some((name, index)),
+            _ => None,
+        };
+        match book_cover(
+            http,
+            sources,
+            &title,
+            isbn.as_deref(),
+            author.as_ref(),
+            numbered,
+        )
+        .await
+        {
             Err(Down) => {
                 down += 1;
                 log.line(format!("  {title}: no answer"));
@@ -529,4 +588,93 @@ pub async fn run(db: &Db, sources: &Sources, retry: bool, log: &Log) -> Result<(
         books.found, books.nothing
     ));
     Ok(())
+}
+
+/// What putting a cover on a book came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoverChange {
+    Done,
+    NoSuchBook,
+    /// Not a JPEG or a PNG, or too small or too big to be a cover.
+    NotAPicture,
+    /// The cover is the book's own (beside it or in its EPUB), which is not ours to take off.
+    NotRemovable,
+}
+
+/// The smallest a cover somebody chose may be: a few hundred bytes cannot be a picture of a book.
+const MIN_CHOSEN: usize = 200;
+
+/// The most a cover that is put by hand may be, in bytes.
+pub const MAX_CHOSEN: usize = MAX_IMAGE;
+
+/// Takes the file of an online or a chosen cover away (best effort: the database no longer points at it).
+async fn forget(name: Option<String>) {
+    let Some(name) = name else { return };
+    if name.starts_with("fetched/") || name.starts_with("manual/") {
+        let _ = tokio::fs::remove_file(covers_dir().join(name)).await;
+    }
+}
+
+/// Puts a picture a person chose as the cover of a book. It wins over the cover in the EPUB and the one beside the book, is not
+/// looked for again by the sync, and a rescan leaves it.
+pub async fn set_cover(db: &Db, id: &str, bytes: Vec<u8>) -> Result<CoverChange, ScriptoriumError> {
+    let pool = pool(db)?;
+    let schema = schema();
+    let Some(row) = pool
+        .query_opt(
+            &format!("SELECT cover_fetched FROM {schema}.books WHERE id = $1"),
+            &[&id],
+        )
+        .await?
+    else {
+        return Ok(CoverChange::NoSuchBook);
+    };
+    if bytes.len() < MIN_CHOSEN || picture_kind(&bytes).is_none() {
+        return Ok(CoverChange::NotAPicture);
+    }
+    let before: Option<String> = row.get("cover_fetched")?;
+    let name = keep("manual", id, bytes).await?;
+    pool.execute(
+        &format!(
+            "UPDATE {schema}.books SET cover_fetched = $2, cover_source = 'manual', cover_checked_at = NOW() WHERE id = $1"
+        ),
+        &[&id, &name],
+    )
+    .await?;
+    if before.as_deref() != Some(name.as_str()) {
+        forget(before).await;
+    }
+    Ok(CoverChange::Done)
+}
+
+/// Takes off a cover that was found online or put there by hand (the book's own cannot be). The sync does not look again for 30 days.
+pub async fn remove_cover(db: &Db, id: &str) -> Result<CoverChange, ScriptoriumError> {
+    let pool = pool(db)?;
+    let schema = schema();
+    let Some(row) = pool
+        .query_opt(
+            &format!("SELECT cover_fetched, cover_path, cover_cache, cover_source FROM {schema}.books WHERE id = $1"),
+            &[&id],
+        )
+        .await?
+    else {
+        return Ok(CoverChange::NoSuchBook);
+    };
+    let fetched: Option<String> = row.get("cover_fetched")?;
+    let source: Option<String> = row.get("cover_source")?;
+    let own = row.get::<Option<String>, _>("cover_path")?.is_some()
+        || row.get::<Option<String>, _>("cover_cache")?.is_some();
+    // A book's own cover under a chosen one: taking the chosen one off brings it back. Without a chosen or found one: nothing to take.
+    if fetched.is_none() || (own && source.as_deref() != Some("manual")) {
+        return Ok(CoverChange::NotRemovable);
+    }
+    pool.execute(
+        &format!(
+            "UPDATE {schema}.books SET cover_fetched = NULL, cover_source = NULL, cover_checked_at = NOW() WHERE id = $1"
+        ),
+        &[&id],
+    )
+    .await?;
+    forget(fetched).await;
+    Ok(CoverChange::Done)
 }

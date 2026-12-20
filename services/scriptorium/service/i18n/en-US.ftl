@@ -98,3 +98,6 @@ ui_save = Save
 ui_surname = Surname
 ui_given_names = Given name(s)
 ui_edit_names_help = Names are shown as "Surname, Given names". The program splits what the folders say; put right what it got wrong. A rescan does not undo it.
+
+ui_change_cover = Choose a cover
+ui_remove_cover = Remove this cover

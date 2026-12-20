@@ -38,6 +38,13 @@ pub enum Request {
     Reader(String),
     /// The lists books are browsed by, of one library (a collection; "" is all of them).
     Facets(Kind, String),
+    /// Put a picture the person chose (JPEG or PNG) as the cover of a book.
+    SetCover {
+        book: String,
+        bytes: Vec<u8>,
+    },
+    /// Take off the cover of a book that was found online or chosen.
+    RemoveCover(String),
     /// Put an author's name right by hand.
     RenameAuthor {
         id: String,

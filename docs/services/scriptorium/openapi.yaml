@@ -162,6 +162,44 @@ paths:
         "404": { description: "The book has no cover.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [files]
+      operationId: setCover
+      summary: "Puts a picture as the cover of the book (needs `write`)"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          description: "The book after the change."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Book" }
+        "400": { description: "Not a JPEG or PNG picture of a sensible size (200 bytes to 6 MB).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "No such book.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      tags: [files]
+      operationId: removeCover
+      summary: "Takes off a cover that was found online or chosen (needs `write`)"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: "The book after the change."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Book" }
+        "400": { description: "The cover is the book's own: there is nothing of ours to take off.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "No such book.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/books/{id}/epub:
     get:
       tags: [reader]
@@ -763,7 +801,7 @@ components:
       properties: { started: { type: boolean } }
     Book:
       type: object
-      required: [id, title, authors, series, series_index, year, collection, formats, tags, has_cover, status, percent]
+      required: [id, title, authors, series, series_index, year, collection, formats, tags, has_cover, cover_rev, status, percent]
       properties:
         id: { type: string }
         title: { type: string }
@@ -775,6 +813,7 @@ components:
         formats: { type: array, items: { type: string, enum: [epub, azw3, mobi, pdf] } }
         tags: { type: array, items: { type: string } }
         has_cover: { type: boolean }
+        cover_rev: { type: integer, format: int64, description: "Not 0 when the cover was found online or chosen (it can be taken off): when it was set, in seconds. The client adds it to the cover's address (`?v=`), so a changed picture is not the old one from the cache." }
         status: { type: string, enum: [unread, reading, read], description: "The caller's own." }
         percent: { type: integer, minimum: 0, maximum: 100 }
     BookPage:

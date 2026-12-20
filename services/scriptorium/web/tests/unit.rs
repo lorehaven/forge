@@ -41,7 +41,7 @@ fn standin(handler: impl Fn(&HttpRequest) -> (u16, String) + 'static) -> (Client
     )
 }
 
-const BOOK: &str = r#"{"id":"b1","title":"Solo","authors":[{"id":"a1","name":"Vasily Mahanenko","count":0}],"series":null,"series_index":null,"year":2025,"collection":{"id":"ebooks","name":"ebooks","count":0},"formats":["epub"],"tags":[],"has_cover":false,"status":"unread","percent":0}"#;
+const BOOK: &str = r#"{"id":"b1","title":"Solo","authors":[{"id":"a1","name":"Vasily Mahanenko","count":0}],"series":null,"series_index":null,"year":2025,"collection":{"id":"ebooks","name":"ebooks","count":0},"formats":["epub"],"tags":[],"has_cover":false,"cover_rev":0,"status":"unread","percent":0}"#;
 
 #[quench_test::test]
 fn the_prefix_is_what_comes_before_ui() {
@@ -371,4 +371,36 @@ fn an_author_is_renamed_with_a_put_and_the_answer_replaces_them() {
         surname: "X".into(),
     }));
     assert!(matches!(out.as_slice(), [Msg::Rejected(why)] if why.contains("no write access")));
+}
+
+#[quench_test::test]
+fn a_cover_is_sent_as_it_is_and_taken_off_with_a_delete() {
+    let (client, seen) = standin(|_| (200, BOOK.to_string()));
+    let out = block_on(client.execute(Request::SetCover {
+        book: "b1".into(),
+        bytes: vec![0xFF, 0xD8, 0xFF, 9],
+    }));
+    assert!(matches!(out.as_slice(), [Msg::Book(b)] if b.title == "Solo"));
+    assert_eq!(
+        seen.borrow()[0],
+        ("PUT".to_string(), "/api/v1/books/b1/cover".to_string())
+    );
+    let out = block_on(client.execute(Request::RemoveCover("b1".into())));
+    assert!(matches!(out.as_slice(), [Msg::Book(_)]));
+    assert_eq!(
+        seen.borrow()[1],
+        ("DELETE".to_string(), "/api/v1/books/b1/cover".to_string())
+    );
+    // Refused (not a picture): the service's words reach the person.
+    let (refusing, _) = standin(|_| {
+        (
+            400,
+            r#"{"error":"that is not a JPEG or PNG picture"}"#.to_string(),
+        )
+    });
+    let out = block_on(refusing.execute(Request::SetCover {
+        book: "b1".into(),
+        bytes: vec![1],
+    }));
+    assert!(matches!(out.as_slice(), [Msg::Rejected(why)] if why.contains("not a JPEG")));
 }

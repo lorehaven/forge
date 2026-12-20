@@ -209,6 +209,10 @@ pub struct Book {
     pub formats: Vec<String>,
     pub tags: Vec<String>,
     pub has_cover: bool,
+    /// Not 0 when the cover is one found online or put there by hand (which can be taken off): when it was set, in seconds, to tell
+    /// a changed picture from the old one in a browser's cache.
+    #[serde(default)]
+    pub cover_rev: i64,
     /// This person's state for the book.
     pub status: String,
     /// How far through, 0 to 100.

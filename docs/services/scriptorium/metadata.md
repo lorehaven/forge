@@ -16,11 +16,20 @@ The **Metadata** page (`/ui/metadata`) starts it and shows its log while it runs
 | Picture | Where, in this order |
 |---|---|
 | Author photo | Open Library (an author whose name matches, the `-L.jpg` of their key); then Wikipedia (the page of that name, only if it is a standard page whose description is of a writer and the name matches), its thumbnail. |
-| Book cover | The ISBN the EPUB names, at Open Library; then a search by title and author surname, accepted only when the title (a subtitle after `:`, a bracket or a dash is allowed) and the author both match, by the cover id of the hit. |
+| Book cover | The ISBN the EPUB names, at Open Library; then a search by title and author surname, accepted only when the title (a subtitle after `:`, a bracket or a dash is allowed) and the author both match, by the cover id of the hit; then, for a long title only, the title alone (see below). |
 
 A picture is accepted if it is a JPEG or PNG between 2 KB and 6 MB (Open Library answers a 1-pixel placeholder for a cover it does not have; the size and `default=false` keep that out). Wikipedia pictures are only taken from `upload.wikimedia.org` or the configured Wikipedia address. Files are kept in `COVERS_DIR` under `authors/{id}` and `fetched/{id}` and the database records the source.
 
-The matching is strict on purpose: a wrong photo is worse than none.
+The matching is strict on purpose: a wrong photo is worse than none. What it makes allowances for:
+
+* **Editions.** "Człowiek istota społeczna. Wydanie nowe" is looked up without the edition. A volume ("Tom 2", "t. 1") is not dropped: each volume of a work has a cover of its own, and a catalogue rarely has them.
+* **Filing form.** A catalogue's "Duty, The" is "The Duty"; an accent it wrote apart ("Ne ·cka") does not split a name.
+* **A book named only for its series.** The EPUBs of a series often carry the series' name as their title. Such a book (title the same as the series, with a number) is matched by its number: "Condemned" number 1 is "Condemned Book 1", "Condemned: Book #1" or "Condemned 1", and no other number.
+* **The title alone.** Translations are often filed at Open Library under another author or under an editor, so when the title and the surname together find nothing, a title of **four words or more** is looked up without the author and accepted if exactly one cover answers to it. Two covers, or a short title ("Psychologia kliniczna" is the title of a dozen books) are not accepted. Such a cover is marked `cover_source = 'openlibrary-title'`, and the log says `cover from openlibrary-title`, so these can be looked over (and taken off, see below).
+
+## Choosing a cover by hand
+
+Where nothing is found, or what was found is wrong, a person can choose the picture: **Choose a cover** on the book's page picks a JPEG or PNG from the device (`PUT /api/v1/books/{id}/cover`, the picture as the body, 200 bytes to 6 MB, `write`). It becomes the cover whatever the book already had (the one in the EPUB, or beside it, comes back if it is taken off), is kept in `COVERS_DIR/manual/`, is not looked for again by the sync, and a rescan leaves it. **Remove this cover** (`DELETE`) takes off a cover that was chosen or found online; the sync does not look again for 30 days (or until **Look again**). The book's own cover (beside it, or in its EPUB) cannot be taken off, only covered. A URL is not accepted: the service would have to fetch an address a client names.
 
 ## What it does not ask twice
 

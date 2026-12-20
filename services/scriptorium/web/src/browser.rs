@@ -28,6 +28,11 @@ impl Transport for Fetch {
             if let Some(body) = request.body {
                 call = call.header("Content-Type", "application/json").body(body);
             }
+            if let Some(bytes) = request.upload {
+                call = call
+                    .header("Content-Type", "application/octet-stream")
+                    .body(bytes);
+            }
             call.send()
                 .await
                 .map(|response| HttpResponse {

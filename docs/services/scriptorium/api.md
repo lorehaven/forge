@@ -15,6 +15,8 @@ Errors are `{"error": "..."}` with the status: `400` for something the caller se
 |---|---|---|
 | `GET /me` | read | The signed-in user. |
 | `GET /books?q=&author=&series=&collection=&tag=&status=&page=&per_page=` | read | `{books, total}`; `status` is the caller's own; 48 a page, at most 200. |
+| `PUT /books/{id}/cover` | write | The body is the picture itself (JPEG or PNG, up to 6 MB): it becomes the cover, wins over the book's own, and is kept through rescans. The book after the change; `400` for something that is not a picture. |
+| `DELETE /books/{id}/cover` | write | Takes off a cover that was found online or chosen (the book's own cannot be): the book after; `400` for one that is its own. |
 | `GET /books/{id}` | read | One book with its formats, tags and the caller's state. |
 | `PUT /books/{id}/progress` | read | Body `{status?, percent?, locator?}`; the state after the change. `400` for a status that is not `unread`, `reading`, `read` or a percent outside 0 to 100. |
 | `PUT /books/{id}/tags` | write | Body `{tags: [...]}` replaces the tags (shared by everyone). |

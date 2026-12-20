@@ -16,7 +16,7 @@ A select box at the top of the side panel holds **All libraries** and one entry 
 | Route | Screen |
 |---|---|
 | `/ui/home`, `/ui/books` | The books of the library chosen: a grid of covers with search, status chips (all, reading, unread, read) and pages. The address holds the query (`?author=&series=&collection=&tag=&status=&q=&page=`). |
-| `/ui/books/{id}` | One book: facts, the caller's state with the buttons that change it, downloads, **Read** and **Open PDF**, and the devices to send it to. |
+| `/ui/books/{id}` | One book: facts, the caller's state with the buttons that change it, downloads, **Choose a cover** (a picture from the device) and **Remove this cover** (for one found online or chosen), **Read** and **Open PDF**, and the devices to send it to. |
 | `/ui/read/{id}` | The EPUB reading view ([Reading](reader.md)). |
 | `/ui/authors` | Author cards (photo, or the initials where there is none; the name as "Surname, Given names"; the book count) by surname, with a filter that narrows them as you type. A card links to the author's books. **Edit names** turns the cards into forms (surname, given names) that save one author at a time. |
 | `/ui/series` | Series cards: up to three covers laid over each other, the name, the author (linking to their books) and the book count, with a filter on the name or the author. |
@@ -26,7 +26,7 @@ A select box at the top of the side panel holds **All libraries** and one entry 
 
 ## Requests
 
-`Startup`, `Books(query)`, `Book(id)`, `Reader(id)`, `Facets(kind, library)`, `Library(name)` (kept by the host, never sent), `RenameAuthor{id, given, surname}`, `Job{from}`, `StartJob`, `Progress{book, body}`, `Devices`, `Device(id)`, `BookDevices(id)`, `AddDevice`, `RemoveDevice`, `Queue{device, book}`, `Unqueue{device, book}` and `Language`. The web module maps each to the routes of the [API](api.md); after a change it asks again for what the change touched, so the screen shows the service's state, not a guess.
+`Startup`, `Books(query)`, `Book(id)`, `Reader(id)`, `Facets(kind, library)`, `Library(name)` (kept by the host, never sent), `SetCover{book, bytes}`, `RemoveCover(id)`, `RenameAuthor{id, given, surname}`, `Job{from}`, `StartJob`, `Progress{book, body}`, `Devices`, `Device(id)`, `BookDevices(id)`, `AddDevice`, `RemoveDevice`, `Queue{device, book}`, `Unqueue{device, book}` and `Language`. The web module maps each to the routes of the [API](api.md); after a change it asks again for what the change touched, so the screen shows the service's state, not a guess.
 
 ## Translations
 

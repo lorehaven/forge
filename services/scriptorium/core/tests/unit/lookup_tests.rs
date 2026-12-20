@@ -80,3 +80,63 @@ fn the_package_file_gives_the_first_valid_isbn() {
         <dc:title>Emma</dc:title></metadata></package>"#;
     assert_eq!(opf::parse(xml).isbn.as_deref(), Some("9780141439518"));
 }
+
+#[quench_test::test]
+fn a_catalogue_may_file_the_article_at_the_end() {
+    assert!(same_title("The Duty", "Duty, The"));
+    assert!(same_title("Duty, The", "The Duty"));
+    assert!(!same_title("The Duty", "Duty, Honor"));
+}
+
+#[quench_test::test]
+fn a_book_named_only_for_its_series_is_found_by_its_number() {
+    use scriptorium_core::lookup::same_numbered;
+    assert!(same_numbered("Condemned", 1, "Condemned Book 1"));
+    assert!(same_numbered("Condemned", 2, "Condemned: Book #2"));
+    assert!(same_numbered("Solo", 3, "Solo 3"));
+    assert!(same_numbered("Solo", 1, "Solo: Book #1"));
+    // Another number, another series that starts the same, a different word before the number.
+    assert!(!same_numbered("Condemned", 2, "Condemned Book 1"));
+    assert!(!same_numbered("Solo", 1, "Solo Leveling Book 1"));
+    assert!(!same_numbered("Solo", 1, "Solo Book 12"));
+    assert!(!same_numbered("Solo", 1, "Solo Adventure 1"));
+}
+
+#[quench_test::test]
+fn an_edition_is_not_part_of_the_title_but_a_volume_is() {
+    use scriptorium_core::lookup::strip_edition;
+    assert_eq!(
+        strip_edition("Człowiek istota społeczna. Wydanie nowe"),
+        "Człowiek istota społeczna"
+    );
+    assert_eq!(
+        strip_edition("Biologiczne podstawy psychologii, wydanie 2"),
+        "Biologiczne podstawy psychologii"
+    );
+    // Each volume has a cover of its own: they are not looked up as one.
+    assert_eq!(
+        strip_edition("Neuropsychologia kliniczna. Urazy mózgu, t. 1"),
+        "Neuropsychologia kliniczna. Urazy mózgu, t. 1"
+    );
+    assert_eq!(
+        strip_edition("Psychologia rozwoju człowieka. Tom 2"),
+        "Psychologia rozwoju człowieka. Tom 2"
+    );
+    assert_eq!(strip_edition("Dune"), "Dune");
+}
+
+#[quench_test::test]
+fn only_a_long_title_is_told_from_others_by_itself() {
+    use scriptorium_core::lookup::distinctive;
+    assert!(distinctive("Dlaczego zebry nie mają wrzodów"));
+    assert!(distinctive("The Name of the Wind"));
+    assert!(!distinctive("Psychologia kliniczna"));
+    assert!(!distinctive("The Hobbit"));
+    assert!(!distinctive("Psychologia poznawcza"));
+}
+
+#[quench_test::test]
+fn an_accent_a_catalogue_wrote_apart_does_not_break_a_name() {
+    let p = scriptorium_core::person("Nęcka, Edward");
+    assert!(same_person(&p, "Edward Ne ·cka"));
+}

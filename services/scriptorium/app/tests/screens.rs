@@ -27,6 +27,7 @@ fn find(r: &TestRenderer, tag: &str, attr: (&str, &str)) -> NodeId {
 }
 
 struct Live {
+    platform: Rc<quench_ui::platform::ManualPlatform>,
     r: Rc<TestRenderer>,
     asked: Asked,
     deliver: Rc<dyn Fn(Msg)>,
@@ -54,7 +55,8 @@ fn live(path: &str) -> Live {
 
 fn live_in(path: &str, library: &str) -> Live {
     // Timers move only when told to: the metadata page polls the job, and with none installed a timer runs at once.
-    quench_ui::platform::install(Rc::new(quench_ui::platform::ManualPlatform::new()));
+    let platform = Rc::new(quench_ui::platform::ManualPlatform::new());
+    quench_ui::platform::install(platform.clone());
     let asked: Asked = Rc::default();
     let log = asked.clone();
     let history = Rc::new(MemoryHistory::new(path));
@@ -71,6 +73,7 @@ fn live_in(path: &str, library: &str) -> Live {
     let r = Rc::new(TestRenderer::new());
     let mount = mount(&r, &r.root(), view);
     Live {
+        platform,
         r,
         asked,
         deliver,
@@ -98,6 +101,7 @@ fn book(id: &str, title: &str, status: &str, percent: i32) -> Book {
         formats: vec!["epub".into(), "pdf".into()],
         tags: vec!["litrpg".into()],
         has_cover: false,
+        cover_rev: 0,
         status: status.into(),
         percent,
     }
@@ -698,3 +702,43 @@ fn a_book_page_without_devices_points_to_adding_one() {
 }
 
 quench_test::main!();
+
+#[quench_test::test]
+fn a_cover_is_chosen_from_a_file_and_one_found_online_can_be_taken_off() {
+    let app = live("/scriptorium/ui/books/b1");
+    let mut plain = book("b1", "Solo 2", "unread", 0);
+    app.send(Msg::Book(Box::new(plain.clone())));
+    // Without a cover of ours nothing is offered to take off.
+    assert_eq!(app.r.find_by_attr("id", "remove-cover").len(), 0);
+    app.click("button", "change-cover");
+    assert_eq!(
+        app.platform.pending_picks(),
+        [("image/jpeg,image/png".to_string(), false)]
+    );
+    app.platform
+        .answer_pick(vec![quench_ui::platform::PickedFile {
+            name: "c.jpg".into(),
+            mime: "image/jpeg".into(),
+            bytes: vec![0xFF, 0xD8, 0xFF, 1, 2, 3],
+        }]);
+    assert!(app.asked().iter().any(
+        |r| matches!(r, Request::SetCover { book, bytes } if book == "b1" && bytes.len() == 6)
+    ));
+    // A cancelled picker asks for nothing.
+    let before = app.asked().len();
+    app.click("button", "change-cover");
+    app.platform.answer_pick(vec![]);
+    assert_eq!(app.asked().len(), before);
+
+    // The book with its new cover: shown with its version, and it can be taken off.
+    plain.has_cover = true;
+    plain.cover_rev = 1_700_000_000;
+    app.send(Msg::Book(Box::new(plain)));
+    let image = find(&app.r, "img", ("alt", "Solo 2"));
+    assert_eq!(
+        app.r.attr(image, "src").as_deref(),
+        Some("/scriptorium/api/v1/books/b1/cover?v=1700000000")
+    );
+    app.click("button", "remove-cover");
+    assert_eq!(app.asked().last(), Some(&Request::RemoveCover("b1".into())));
+}
