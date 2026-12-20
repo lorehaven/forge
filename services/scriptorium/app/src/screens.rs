@@ -708,19 +708,25 @@ pub fn quote(text: &str) -> String {
 
 // ── Authors and series ───────────────────────────────────────────────────────
 
-/// The first letters of a name's first and last words: what stands where there is no photo.
-fn initials(name: &str) -> String {
-    let words: Vec<&str> = name.split_whitespace().collect();
-    let first = words.first().and_then(|w| w.chars().next());
-    let last = words
-        .last()
-        .filter(|_| words.len() > 1)
-        .and_then(|w| w.chars().next());
-    first
+/// The first letters of the given name and of the surname: what stands where there is no photo.
+fn initials(author: &Author) -> String {
+    let first = |text: &str| text.chars().next();
+    let parts = [first(&author.given), first(&author.surname)];
+    let letters: String = parts
         .into_iter()
-        .chain(last)
+        .flatten()
         .flat_map(char::to_uppercase)
-        .collect()
+        .collect();
+    if letters.is_empty() {
+        author
+            .name
+            .chars()
+            .take(1)
+            .flat_map(char::to_uppercase)
+            .collect()
+    } else {
+        letters
+    }
 }
 
 /// A text box that narrows a list as it is typed in. The words typed are in the signal.
@@ -734,9 +740,8 @@ fn filter_box(env: &Env, typed: &Signal<String>, placeholder_key: &str) -> Eleme
         .on_input(move |v| on_type.set(v.to_lowercase()))
 }
 
-fn author_card(env: &Env, author: &Author) -> Element {
-    let href = env.library(&BookQuery::default().with("author", &author.id));
-    let picture = if author.has_photo {
+fn photo(env: &Env, author: &Author) -> Element {
+    if author.has_photo {
         img()
             .class("sc-photo")
             .attr("src", env.api(&format!("/authors/{}/photo", author.id)))
@@ -745,8 +750,59 @@ fn author_card(env: &Env, author: &Author) -> Element {
     } else {
         div()
             .class("sc-photo sc-nophoto")
-            .child(span().text(initials(&author.name)))
-    };
+            .child(span().text(initials(author)))
+    }
+}
+
+/// An author's card with the name as two boxes to put right, and a button to keep it.
+fn author_form(env: &Env, author: &Author) -> Element {
+    let given = create_signal(author.given.clone());
+    let surname = create_signal(author.surname.clone());
+    let ask = Rc::clone(&env.ask);
+    let id = author.id.clone();
+    let (send_given, send_surname) = (given.clone(), surname.clone());
+    form()
+        .class("sc-card sc-person sc-person-edit")
+        .attr("data-author-edit", author.id.clone())
+        .on_submit(move || {
+            ask(Request::RenameAuthor {
+                id: id.clone(),
+                given: send_given.get_untracked(),
+                surname: send_surname.get_untracked(),
+            });
+        })
+        .child(div().class("sc-card-cover").child(photo(env, author)))
+        .child(
+            input()
+                .attr("type", "text")
+                .attr("name", "surname")
+                .attr("aria-label", env.t.t("ui_surname"))
+                .attr("placeholder", env.t.t("ui_surname"))
+                .attr("value", author.surname.clone())
+                .class("sc-input")
+                .on_input(move |v| surname.set(v.to_string())),
+        )
+        .child(
+            input()
+                .attr("type", "text")
+                .attr("name", "given")
+                .attr("aria-label", env.t.t("ui_given_names"))
+                .attr("placeholder", env.t.t("ui_given_names"))
+                .attr("value", author.given.clone())
+                .class("sc-input")
+                .on_input(move |v| given.set(v.to_string())),
+        )
+        .child(
+            button()
+                .attr("type", "submit")
+                .class("sc-btn sc-primary")
+                .text(env.t.t("ui_save")),
+        )
+}
+
+fn author_card(env: &Env, author: &Author) -> Element {
+    let href = env.library(&BookQuery::default().with("author", &author.id));
+    let picture = photo(env, author);
     link(&href)
         .class("sc-card sc-person")
         .attr("data-author", author.id.clone())
@@ -764,12 +820,31 @@ fn author_card(env: &Env, author: &Author) -> Element {
         )
 }
 
+/// The button that turns the cards into forms for the names, and back.
+fn edit_toggle(env: &Env, editing: &Signal<bool>) -> Element {
+    let (on, label) = (editing.clone(), editing.clone());
+    let t = Rc::clone(&env.t);
+    button()
+        .attr("id", "edit-names")
+        .attr("type", "button")
+        .class("sc-btn")
+        .on_click(move || on.set(!on.get_untracked()))
+        .text_fn(move || {
+            t.t(if label.get() {
+                "ui_done"
+            } else {
+                "ui_edit_names"
+            })
+        })
+}
+
 /// The authors as cards, by surname, narrowed by what is typed.
 pub(crate) fn authors(env: &Env, state: &State) -> View {
     let (env, state) = (env.clone(), state.clone());
     let typed = create_signal(String::new());
+    let editing = create_signal(false);
     let list = {
-        let (env, typed) = (env.clone(), typed.clone());
+        let (env, typed, editing) = (env.clone(), typed.clone(), editing.clone());
         move || -> View {
             let Some(items) = state.authors.get() else {
                 return waiting(&env);
@@ -787,7 +862,13 @@ pub(crate) fn authors(env: &Env, state: &State) -> View {
             }
             div()
                 .class("sc-grid sc-grid-people")
-                .children(shown.into_iter().map(|a| author_card(&env, a).into_view()))
+                .children(shown.into_iter().map(|a| {
+                    if editing.get() {
+                        author_form(&env, a).into_view()
+                    } else {
+                        author_card(&env, a).into_view()
+                    }
+                }))
                 .into_view()
         }
     };
@@ -797,8 +878,21 @@ pub(crate) fn authors(env: &Env, state: &State) -> View {
             div()
                 .class("sc-head")
                 .child(h1().text(env.t.t("ui_nav_authors")))
-                .child(filter_box(&env, &typed, "ui_filter_authors")),
+                .child(filter_box(&env, &typed, "ui_filter_authors"))
+                .child(edit_toggle(&env, &editing)),
         )
+        .child(View::dynamic({
+            let (env, editing) = (env.clone(), editing.clone());
+            move || {
+                if editing.get() {
+                    p().class("sc-muted")
+                        .text(env.t.t("ui_edit_names_help"))
+                        .into_view()
+                } else {
+                    View::Empty
+                }
+            }
+        }))
         .child(View::dynamic(list))
         .into_view()
 }

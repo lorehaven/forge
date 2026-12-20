@@ -19,19 +19,61 @@ fn facets(rows: &[quench_pg::Row]) -> Result<Vec<Facet>, ScriptoriumError> {
 /// Every author with books (in the collection, when one is named: "" is all), by surname (then given name), with how many
 /// books and whether a photo is held.
 pub async fn authors(db: &Db, collection: &str) -> Result<Vec<Author>, ScriptoriumError> {
+    fetch_authors(db, collection, "").await
+}
+
+/// One author as the Authors page shows them (counted over every library).
+pub async fn author(db: &Db, id: &str) -> Result<Option<Author>, ScriptoriumError> {
+    Ok(fetch_authors(db, "", id).await?.into_iter().next())
+}
+
+/// Puts an author's name right by hand: the parts, and the names made of them. The books keep their links; what no catalogue had a
+/// photo for is looked for again under the new name. `None`: no such author.
+pub async fn rename_author(
+    db: &Db,
+    id: &str,
+    given: &str,
+    surname: &str,
+) -> Result<Option<Author>, ScriptoriumError> {
+    let person = scriptorium_core::Person::from_parts(given, surname);
+    let pool = pool(db)?;
+    let schema = schema();
+    let done = pool
+        .execute(
+            &format!(
+                "UPDATE {schema}.authors SET given_name = $2, surname = $3, name = $4, sort = $5, \
+                        photo_checked_at = CASE WHEN photo IS NULL THEN NULL ELSE photo_checked_at END, \
+                        ol_key = CASE WHEN photo IS NULL THEN NULL ELSE ol_key END \
+                  WHERE id = $1"
+            ),
+            &[&id, &person.given, &person.surname, &person.name, &person.sort],
+        )
+        .await?;
+    if done == 0 {
+        return Ok(None);
+    }
+    author(db, id).await
+}
+
+async fn fetch_authors(
+    db: &Db,
+    collection: &str,
+    only: &str,
+) -> Result<Vec<Author>, ScriptoriumError> {
     let pool = pool(db)?;
     let schema = schema();
     let rows = pool
         .query(
             &format!(
-                "SELECT a.id, a.name, a.given_name, a.surname, (a.photo IS NOT NULL) AS has_photo, COUNT(b.id) AS n \
+                "SELECT a.id, COALESCE(NULLIF(a.sort, ''), a.name) AS name, a.given_name, a.surname, (a.photo IS NOT NULL) AS has_photo, COUNT(b.id) AS n \
                    FROM {schema}.authors a \
                    JOIN {schema}.book_authors ba ON ba.author_id = a.id \
                    JOIN {schema}.books b ON b.id = ba.book_id AND NOT b.missing AND ($1 = '' OR b.collection = $1) \
+                  WHERE ($2 = '' OR a.id = $2) \
                   GROUP BY a.id, a.name, a.given_name, a.surname, a.photo, a.sort \
                   ORDER BY LOWER(a.surname), LOWER(a.given_name), LOWER(a.sort)"
             ),
-            &[&collection],
+            &[&collection, &only],
         )
         .await?;
     rows.iter()
@@ -72,7 +114,7 @@ pub async fn series(db: &Db, collection: &str) -> Result<Vec<SeriesCard>, Script
     let rows = pool
         .query(
             &format!(
-                "SELECT s.id, s.name, a.id AS author_id, a.name AS author_name, COUNT(b.id) AS n, \
+                "SELECT s.id, s.name, a.id AS author_id, COALESCE(NULLIF(a.sort, ''), a.name) AS author_name, COUNT(b.id) AS n, \
                         (SELECT string_agg(x.id, ',' ORDER BY x.series_index NULLS LAST, x.sort_key) FROM ( \
                             SELECT c.id, c.series_index, c.sort_key FROM {schema}.books c \
                              WHERE c.series_id = s.id AND NOT c.missing AND ($1 = '' OR c.collection = $1) \
@@ -81,7 +123,7 @@ pub async fn series(db: &Db, collection: &str) -> Result<Vec<SeriesCard>, Script
                    FROM {schema}.series s \
                    JOIN {schema}.books b ON b.series_id = s.id AND NOT b.missing AND ($1 = '' OR b.collection = $1) \
                    LEFT JOIN {schema}.authors a ON a.id = s.author_id \
-                  GROUP BY s.id, s.name, a.id, a.name \
+                  GROUP BY s.id, s.name, a.id, a.name, a.sort \
                   ORDER BY LOWER(s.name), s.id"
             ),
             &[&collection],

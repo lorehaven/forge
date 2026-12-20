@@ -91,3 +91,10 @@ ui_job_idle = Not run yet
 
 ui_library_label = Library
 ui_all_libraries = All libraries
+
+ui_edit_names = Edit names
+ui_done = Done
+ui_save = Save
+ui_surname = Surname
+ui_given_names = Given name(s)
+ui_edit_names_help = Names are shown as "Surname, Given names". The program splits what the folders say; put right what it got wrong. A rescan does not undo it.

@@ -22,7 +22,7 @@ const COLUMNS: &str = "b.id, b.title, b.series_index, b.year, b.collection, b.se
 /// `id<TAB>name` per line, in the order of the book's authors.
 fn authors_sql(schema: &str) -> String {
     format!(
-        "(SELECT string_agg(a.id || E'\\t' || a.name, E'\\n' ORDER BY ba.position) \
+        "(SELECT string_agg(a.id || E'\\t' || COALESCE(NULLIF(a.sort, ''), a.name), E'\\n' ORDER BY ba.position) \
            FROM {schema}.book_authors ba JOIN {schema}.authors a ON a.id = ba.author_id \
           WHERE ba.book_id = b.id) AS authors, \
          (SELECT string_agg(f.format, ',' ORDER BY f.format) FROM {schema}.book_files f WHERE f.book_id = b.id) AS formats, \

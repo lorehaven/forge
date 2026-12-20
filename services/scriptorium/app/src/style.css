@@ -43,7 +43,7 @@ h1{margin:0;font-size:1.5rem}
 .sc-facts div{display:flex;gap:.75rem}
 .sc-facts .sc-muted{min-width:5rem}
 .sc-state{display:flex;align-items:center;gap:.75rem}
-.sc-actions,.sc-downloads,.sc-tags{display:flex;gap:.5rem;flex-wrap:wrap}
+.sc-actions,.sc-downloads,.sc-tags{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
 .sc-tag{padding:.125rem .625rem;border-radius:999px;font-size:.75rem;background:var(--sc-surface-2);color:var(--sc-text-2)}
 .sc-crumbs{font-size:.875rem}
 .sc-reader{display:flex;flex-direction:column;gap:.5rem;height:calc(100vh - 7rem);min-height:24rem}
@@ -81,3 +81,5 @@ h1{margin:0;font-size:1.5rem}
 .sc-log{margin:0;padding:.75rem 1rem;max-height:28rem;overflow:auto;font-size:.8125rem;line-height:1.45;white-space:pre-wrap;color:var(--sc-text-2);background:var(--sc-surface);border:1px solid var(--sc-border);border-radius:.5rem}
 .sc-picker{padding:0 .5rem .75rem}
 .sc-library{width:100%}
+.sc-person-edit{gap:.4rem;align-items:stretch}
+.sc-person-edit .sc-input{width:100%}

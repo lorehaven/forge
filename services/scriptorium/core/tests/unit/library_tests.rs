@@ -151,3 +151,27 @@ fn a_name_is_kept_in_its_parts() {
         ("Michael G.", "Manning")
     );
 }
+
+#[quench_test::test]
+fn a_name_typed_in_parts_is_shown_surname_first() {
+    let p = scriptorium_core::Person::from_parts("  Ursula  K. ", "Le Guin");
+    assert_eq!(
+        (
+            p.name.as_str(),
+            p.sort.as_str(),
+            p.given.as_str(),
+            p.surname.as_str()
+        ),
+        (
+            "Ursula K. Le Guin",
+            "Le Guin, Ursula K.",
+            "Ursula K.",
+            "Le Guin"
+        )
+    );
+    let p = scriptorium_core::Person::from_parts("", "Homer");
+    assert_eq!(
+        (p.name.as_str(), p.sort.as_str(), p.given.as_str()),
+        ("Homer", "Homer", "")
+    );
+}

@@ -317,6 +317,17 @@ impl<T: Transport> Client<T> {
                 Err(failure) => failure.read(),
             }],
             Request::Facets(kind, library) => vec![self.facets(kind, &library).await],
+            Request::RenameAuthor { id, given, surname } => vec![match self
+                .send::<_, Author>(
+                    "PUT",
+                    format!("/api/v1/authors/{}", segment(&id)),
+                    &scriptorium_core::RenameAuthor { given, surname },
+                )
+                .await
+            {
+                Ok(author) => Msg::Author(Box::new(author)),
+                Err(failure) => failure.write(),
+            }],
             Request::Job { from } => vec![match self
                 .get::<Job>(format!("/api/v1/job?from={from}"))
                 .await

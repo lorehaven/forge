@@ -11,6 +11,6 @@ pub mod reader;
 pub use library::{Entry, File, Person, group, person};
 pub use model::{
     Author, Book, BookDevice, BookPage, BookQuery, Device, DeviceDetail, Facet, Holding, Job, Me,
-    NewDevice, Progress, QueueBook, ReaderInfo, STATUSES, SeriesCard, SetProgress, StartJob,
-    Started, Status, SyncHolding, SyncReply, SyncRequest, Wanted, encode,
+    NewDevice, Progress, QueueBook, ReaderInfo, RenameAuthor, STATUSES, SeriesCard, SetProgress,
+    StartJob, Started, Status, SyncHolding, SyncReply, SyncRequest, Wanted, encode,
 };

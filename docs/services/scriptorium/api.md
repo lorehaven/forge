@@ -18,7 +18,8 @@ Errors are `{"error": "..."}` with the status: `400` for something the caller se
 | `GET /books/{id}` | read | One book with its formats, tags and the caller's state. |
 | `PUT /books/{id}/progress` | read | Body `{status?, percent?, locator?}`; the state after the change. `400` for a status that is not `unread`, `reading`, `read` or a percent outside 0 to 100. |
 | `PUT /books/{id}/tags` | write | Body `{tags: [...]}` replaces the tags (shared by everyone). |
-| `GET /authors?collection=` | read | `[{id, name, given, surname, count, has_photo}]` by surname. |
+| `GET /authors?collection=` | read | `[{id, name, given, surname, count, has_photo}]` by surname; `name` is "Surname, Given names" (so it is for the authors of a book and of a series). |
+| `PUT /authors/{id}` | write | Body `{given, surname}` puts the name right by hand (the given names may be empty, the surname may not): the `Author` after the change; `400` for no surname, `404` for no such author. A rescan does not undo it; an author with no photo is looked for again under the new name. |
 | `GET /authors/{id}/photo` | read | The photo the metadata sync kept; `404` without one. |
 | `GET /series?collection=` | read | `[{id, name, author, count, covers}]` by name: `author` is the main author of the first book (or `null`), `covers` are the ids of up to three books that have a cover. |
 | `GET /collections` | read | `[{id, name, count}]` by name: the libraries. |

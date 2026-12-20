@@ -27,7 +27,7 @@ An EPUB's own package file is read as well, and laid over what the path says: th
 
 ## Names and ISBNs
 
-An author's name is kept in parts as well: `Mahanenko, Vasily` and `Vasily Mahanenko` give the given name `Vasily` and the surname `Mahanenko`; a name of one word is a surname only, and trailing initials (`Tolkien J. R. R.`) are the given name. The authors are listed by surname. Particles (`van`, `de`) are not split off: they stay in the surname the way the folder wrote it. The ISBN an EPUB names (`dc:identifier`, as `urn:isbn:...`, `ISBN ...` or plain) is kept when its check digit is right; it is what the [metadata sync](metadata.md) asks a cover by.
+An author's name is kept in parts as well: `Mahanenko, Vasily` and `Vasily Mahanenko` give the given name `Vasily` and the surname `Mahanenko`; a name of one word is a surname only, and trailing initials (`Tolkien J. R. R.`) are the given name. The authors are listed by surname and shown as "Surname, Given names". The split is a guess from what the folders say: a name that was guessed wrong (a double surname, a particle) is put right by hand on the Authors page (**Edit names**), and a rescan does not undo it. Particles (`van`, `de`) are not split off: they stay in the surname the way the folder wrote it. The ISBN an EPUB names (`dc:identifier`, as `urn:isbn:...`, `ISBN ...` or plain) is kept when its check digit is right; it is what the [metadata sync](metadata.md) asks a cover by.
 
 ## Covers
 

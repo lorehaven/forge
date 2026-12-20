@@ -344,3 +344,31 @@ fn the_lists_ask_for_the_library_chosen() {
     assert_eq!(out.len(), 0);
     assert!(seen.borrow().is_empty());
 }
+
+#[quench_test::test]
+fn an_author_is_renamed_with_a_put_and_the_answer_replaces_them() {
+    let (client, seen) = standin(|_| {
+        (
+            200,
+            r#"{"id":"a1","name":"Le Guin, Ursula K.","given":"Ursula K.","surname":"Le Guin","count":2,"has_photo":false}"#.to_string(),
+        )
+    });
+    let out = block_on(client.execute(Request::RenameAuthor {
+        id: "a1".into(),
+        given: "Ursula K.".into(),
+        surname: "Le Guin".into(),
+    }));
+    assert!(matches!(out.as_slice(), [Msg::Author(a)] if a.surname == "Le Guin"));
+    assert_eq!(
+        seen.borrow()[0],
+        ("PUT".to_string(), "/api/v1/authors/a1".to_string())
+    );
+    // Refused (no write access): the service's words reach the person.
+    let (refused, _) = standin(|_| (403, r#"{"error":"no write access here"}"#.to_string()));
+    let out = block_on(refused.execute(Request::RenameAuthor {
+        id: "a1".into(),
+        given: String::new(),
+        surname: "X".into(),
+    }));
+    assert!(matches!(out.as_slice(), [Msg::Rejected(why)] if why.contains("no write access")));
+}

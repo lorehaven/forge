@@ -226,6 +226,28 @@ paths:
               schema: { type: array, items: { $ref: "#/components/schemas/Author" } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/authors/{id}:
+    put:
+      tags: [facets]
+      operationId: renameAuthor
+      summary: "Puts an author's name right by hand (needs `write`)"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RenameAuthor" }
+      responses:
+        "200":
+          description: "The author after the change."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Author" }
+        "400": { description: "No surname, or not a name.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "No such author.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/authors/{id}/photo:
     get:
       tags: [files]
@@ -700,11 +722,17 @@ components:
       required: [id, name, given, surname, count, has_photo]
       properties:
         id: { type: string }
-        name: { type: string, description: "As it is shown: \"Given Surname\"." }
+        name: { type: string, description: "As it is shown: \"Surname, Given names\" (the surname alone for a name of one word)." }
         given: { type: string, description: "Empty for a name of one word." }
         surname: { type: string }
         count: { type: integer, format: int64, description: "How many books." }
         has_photo: { type: boolean, description: "Whether `/authors/{id}/photo` has an image." }
+    RenameAuthor:
+      type: object
+      required: [surname]
+      properties:
+        given: { type: string, description: "The given names; may be empty." }
+        surname: { type: string, description: "Not empty." }
     SeriesCard:
       type: object
       required: [id, name, author, count, covers]

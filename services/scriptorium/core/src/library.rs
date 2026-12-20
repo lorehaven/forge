@@ -22,6 +22,27 @@ pub struct Person {
 }
 
 impl Person {
+    /// A person from the parts somebody typed: the given name(s) (may be empty) and the surname.
+    #[must_use]
+    pub fn from_parts(given: &str, surname: &str) -> Self {
+        let given = given.split_whitespace().collect::<Vec<_>>().join(" ");
+        let surname = surname.split_whitespace().collect::<Vec<_>>().join(" ");
+        if given.is_empty() {
+            return Self {
+                name: surname.clone(),
+                sort: surname.clone(),
+                given,
+                surname,
+            };
+        }
+        Self {
+            name: format!("{given} {surname}"),
+            sort: format!("{surname}, {given}"),
+            given,
+            surname,
+        }
+    }
+
     /// What two spellings of one person share: "Manning, Michael G" and "Manning, Michael G." are the same key.
     #[must_use]
     pub fn key(&self) -> String {

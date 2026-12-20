@@ -160,24 +160,24 @@ fn the_authors_are_cards_with_a_photo_or_initials_and_a_filter_narrows_them() {
         app.asked()
             .contains(&Request::Facets(Kind::Authors, String::new()))
     );
-    let author = |id: &str, name: &str, has_photo: bool| Author {
+    let author = |id: &str, given: &str, surname: &str, has_photo: bool| Author {
         id: id.into(),
-        name: name.into(),
-        given: String::new(),
-        surname: String::new(),
+        name: format!("{surname}, {given}"),
+        given: given.into(),
+        surname: surname.into(),
         count: 5,
         has_photo,
     };
     app.send(Msg::Authors(vec![
-        author("a1", "Vasily Mahanenko", true),
-        author("a2", "Ann Leckie", false),
+        author("a1", "Vasily", "Mahanenko", true),
+        author("a2", "Ann", "Leckie", false),
     ]));
     let card = find(&app.r, "a", ("data-author", "a1"));
     assert_eq!(
         app.r.attr(card, "href").as_deref(),
         Some("/scriptorium/ui/books?author=a1")
     );
-    let photo = find(&app.r, "img", ("alt", "Vasily Mahanenko"));
+    let photo = find(&app.r, "img", ("alt", "Mahanenko, Vasily"));
     assert_eq!(
         app.r.attr(photo, "src").as_deref(),
         Some("/scriptorium/api/v1/authors/a1/photo")
@@ -188,8 +188,58 @@ fn the_authors_are_cards_with_a_photo_or_initials_and_a_filter_narrows_them() {
         find(&app.r, "input", ("id", "filter")),
         &Event::Input("leck".into()),
     );
-    assert!(app.text().contains("Ann Leckie"));
-    assert!(!app.text().contains("Vasily Mahanenko"));
+    assert!(app.text().contains("Leckie, Ann"));
+    assert!(!app.text().contains("Mahanenko, Vasily"));
+}
+
+#[quench_test::test]
+fn a_name_is_put_right_by_hand_and_the_list_follows_the_answer() {
+    let app = live("/scriptorium/ui/authors");
+    let author = |id: &str, given: &str, surname: &str| Author {
+        id: id.into(),
+        name: format!("{surname}, {given}"),
+        given: given.into(),
+        surname: surname.into(),
+        count: 1,
+        has_photo: false,
+    };
+    app.send(Msg::Authors(vec![
+        author("a1", "Ursula K. Le", "Guin"),
+        author("a2", "Ann", "Leckie"),
+    ]));
+    app.click("button", "edit-names");
+    // Each card is a form with the two parts; the surname box and the given-names box.
+    let form = find(&app.r, "form", ("data-author-edit", "a1"));
+    let boxes = app.r.find_by_tag("input");
+    let surname = *boxes
+        .iter()
+        .find(|n| {
+            app.r.attr(**n, "name").as_deref() == Some("surname") && app.r.parent(**n) == Some(form)
+        })
+        .unwrap();
+    let given = *boxes
+        .iter()
+        .find(|n| {
+            app.r.attr(**n, "name").as_deref() == Some("given") && app.r.parent(**n) == Some(form)
+        })
+        .unwrap();
+    app.r.fire(surname, &Event::Input("Le Guin".into()));
+    app.r.fire(given, &Event::Input("Ursula K.".into()));
+    app.r.fire(form, &Event::Submit);
+    assert!(app.asked().contains(&Request::RenameAuthor {
+        id: "a1".into(),
+        given: "Ursula K.".into(),
+        surname: "Le Guin".into(),
+    }));
+    // The answer replaces the card and the list stays in surname order.
+    app.send(Msg::Author(Box::new(author("a1", "Ursula K.", "Le Guin"))));
+    app.click("button", "edit-names");
+    let text = app.text();
+    let (guin, leckie) = (
+        text.find("Le Guin, Ursula K.").unwrap(),
+        text.find("Leckie, Ann").unwrap(),
+    );
+    assert!(guin < leckie, "{text}");
 }
 
 #[quench_test::test]

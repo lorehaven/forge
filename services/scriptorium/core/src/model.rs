@@ -137,7 +137,7 @@ pub struct Facet {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Author {
     pub id: String,
-    /// As shown: "Given Surname".
+    /// As shown: "Surname, Given" (the surname alone for a name of one word).
     pub name: String,
     pub given: String,
     pub surname: String,
@@ -170,6 +170,14 @@ pub struct Job {
     pub log: String,
     /// Where the log ends: the offset to ask from next time.
     pub offset: u64,
+}
+
+/// A person's name, put right by hand: the given name(s) (may be empty) and the surname.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenameAuthor {
+    #[serde(default)]
+    pub given: String,
+    pub surname: String,
 }
 
 /// Starts a job.

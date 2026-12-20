@@ -91,3 +91,10 @@ ui_job_idle = Jeszcze nie uruchamiano
 
 ui_library_label = Biblioteka
 ui_all_libraries = Wszystkie biblioteki
+
+ui_edit_names = Popraw nazwiska
+ui_done = Gotowe
+ui_save = Zapisz
+ui_surname = Nazwisko
+ui_given_names = Imię (imiona)
+ui_edit_names_help = Nazwy są pokazywane jako „Nazwisko, Imiona”. Program dzieli to, co mówią foldery; popraw, co zrobił źle. Ponowne skanowanie tego nie cofa.

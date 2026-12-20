@@ -167,7 +167,7 @@ async fn the_sync_finds_what_the_catalogues_plainly_have_and_leaves_the_rest() {
     let king = authors.iter().find(|a| a.surname == "King").expect("king");
     assert_eq!(
         (king.given.as_str(), king.name.as_str()),
-        ("Stephen", "Stephen King")
+        ("Stephen", "King, Stephen")
     );
     assert!(authors.iter().all(|a| !a.has_photo));
 

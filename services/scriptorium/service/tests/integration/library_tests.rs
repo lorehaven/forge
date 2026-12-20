@@ -139,7 +139,7 @@ async fn a_scan_turns_the_folder_into_books_with_their_formats() {
         .find(|b| b.title == "Solo" && b.series_index == Some(1))
         .expect("solo 1");
     assert_eq!(solo.formats, ["epub", "pdf"]);
-    assert_eq!(solo.authors[0].name, "Vasily Mahanenko");
+    assert_eq!(solo.authors[0].name, "Mahanenko, Vasily");
     assert_eq!(solo.series.as_ref().unwrap().name, "Solo");
     assert_eq!(solo.collection.name, "ebooks");
     assert_eq!(solo.status, "unread");
@@ -201,14 +201,14 @@ async fn books_are_browsed_by_author_series_collection_tag_and_text() {
             .map(|a| (a.name.as_str(), a.count))
             .collect::<Vec<_>>(),
         [
-            ("E. Aronson", 1),
-            ("Khaled Hosseini", 1),
-            ("Vasily Mahanenko", 2),
+            ("Aronson, E.", 1),
+            ("Hosseini, Khaled", 1),
+            ("Mahanenko, Vasily", 2),
         ]
     );
     let mahanenko = authors
         .iter()
-        .find(|a| a.name == "Vasily Mahanenko")
+        .find(|a| a.name == "Mahanenko, Vasily")
         .unwrap();
     let by_author = Filter {
         author: Some(mahanenko.id.clone()),
@@ -280,11 +280,11 @@ async fn books_are_browsed_by_author_series_collection_tag_and_text() {
     };
     assert_eq!(
         names(facets::authors(&db, "psychology").await.unwrap()),
-        ["E. Aronson"]
+        ["Aronson, E."]
     );
     assert_eq!(
         names(facets::authors(&db, "ebooks").await.unwrap()),
-        ["Khaled Hosseini", "Vasily Mahanenko"]
+        ["Hosseini, Khaled", "Mahanenko, Vasily"]
     );
     assert!(facets::series(&db, "psychology").await.unwrap().is_empty());
     assert_eq!(facets::series(&db, "ebooks").await.unwrap().len(), 1);
@@ -401,5 +401,47 @@ async fn a_book_edited_by_hand_keeps_its_edits_through_a_rescan() {
         all(&db, &Filter::default())
             .await
             .contains(&"My title".to_string())
+    );
+}
+
+#[quench_test::test]
+async fn an_author_is_renamed_by_hand_and_a_rescan_keeps_it() {
+    let Some((db, _guard)) = database().await else {
+        return skipped("an_author_is_renamed_by_hand_and_a_rescan_keeps_it");
+    };
+    let shelf = Shelf::new(&[
+        "ebooks/Le Guin, Ursula K/Dispossessed (1974)/Le Guin, Ursula K - Dispossessed (1974).epub",
+    ]);
+    scan::run_in(&db, &shelf.root).await.expect("scan");
+    let author = facets::authors(&db, "").await.unwrap().remove(0);
+    // The heuristic takes the last word of "Ursula K Le Guin" ... whatever it did, a person can put it right.
+    let fixed = facets::rename_author(&db, &author.id, " Ursula K. ", "Le  Guin")
+        .await
+        .unwrap()
+        .expect("found");
+    assert_eq!(
+        (
+            fixed.name.as_str(),
+            fixed.given.as_str(),
+            fixed.surname.as_str()
+        ),
+        ("Le Guin, Ursula K.", "Ursula K.", "Le Guin")
+    );
+    assert_eq!(fixed.count, 1);
+    // The books show the name the same way.
+    let page = books::list(&db, READER, &Filter::default(), 10, 0)
+        .await
+        .unwrap();
+    assert_eq!(page.books[0].authors[0].name, "Le Guin, Ursula K.");
+    // A rescan finds the same author and leaves the name alone.
+    scan::run_in(&db, &shelf.root).await.expect("rescan");
+    let again = facets::authors(&db, "").await.unwrap();
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0].name, "Le Guin, Ursula K.");
+    assert!(
+        facets::rename_author(&db, "nobody", "A", "B")
+            .await
+            .unwrap()
+            .is_none()
     );
 }

@@ -38,6 +38,12 @@ pub enum Request {
     Reader(String),
     /// The lists books are browsed by, of one library (a collection; "" is all of them).
     Facets(Kind, String),
+    /// Put an author's name right by hand.
+    RenameAuthor {
+        id: String,
+        given: String,
+        surname: String,
+    },
     /// The background job and its log from this offset.
     Job {
         from: u64,
@@ -83,6 +89,8 @@ pub enum Msg {
     /// Collections or tags (the authors and the series have messages of their own).
     Facets(Kind, Vec<Facet>),
     Authors(Vec<Author>),
+    /// An author after their name was put right.
+    Author(Box<Author>),
     Series(Vec<SeriesCard>),
     Job(Box<Job>),
     /// Whether the job was started (not when one is running already).
@@ -233,6 +241,24 @@ fn receive(state: &State, m: Msg) {
         Msg::Authors(list) => {
             state.problem.set(None);
             state.authors.set(Some(list));
+        }
+        Msg::Author(author) => {
+            state.problem.set(None);
+            state.notice.set(None);
+            state.authors.update(|list| {
+                if let Some(list) = list {
+                    if let Some(slot) = list.iter_mut().find(|a| a.id == author.id) {
+                        *slot = *author;
+                    }
+                    list.sort_by_cached_key(|a| {
+                        (
+                            a.surname.to_lowercase(),
+                            a.given.to_lowercase(),
+                            a.name.to_lowercase(),
+                        )
+                    });
+                }
+            });
         }
         Msg::Series(list) => {
             state.problem.set(None);
