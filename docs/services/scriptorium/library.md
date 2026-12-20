@@ -31,7 +31,7 @@ An author's name is kept in parts as well: `Mahanenko, Vasily` and `Vasily Mahan
 
 ## Covers
 
-A cover image beside the book wins. Otherwise the cover of the EPUB is taken out and kept in `COVERS_DIR` (the books folder is never written to). A book with neither gets one from the [metadata sync](metadata.md) when it can. Without a persistent `COVERS_DIR` the covers are taken out again after every restart.
+A cover image beside the book wins. Otherwise the cover of the EPUB is taken out and kept in `COVERS_DIR` (the books folder is never written to). A book with neither gets one from the [metadata sync](metadata.md) when it can: from a catalogue, or failing that the first page of its PDF. Without a persistent `COVERS_DIR` the covers are taken out again after every restart.
 
 ## Rescans
 

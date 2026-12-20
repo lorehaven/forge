@@ -12,7 +12,7 @@ Read in `services/scriptorium/service/src` (file in parentheses). Platform varia
 | Variable | Default | Where | Meaning |
 |---|---|---|---|
 | `BOOKS_DIR` | `/mnt/media/books` | `domain/db.rs` | The folder the library is read from. Only ever read; mount it read-only. A folder that cannot be read answers the scan with an error (`503` on `POST /api/v1/scan`, a logged error at start). |
-| `COVERS_DIR` | `covers` | `domain/db.rs` | Where covers taken out of EPUBs, and the covers and author photos found online or chosen (`fetched/`, `authors/`, `manual/`), are kept (relative to the working directory). Must be writable and, to avoid taking them out again after every restart, persistent. |
+| `COVERS_DIR` | `covers` | `domain/db.rs` | Where covers taken out of EPUBs, and the covers and author photos found online or chosen (`fetched/`, `authors/`, `pdf/`, `manual/`), are kept (relative to the working directory). Must be writable and, to avoid taking them out again after every restart, persistent. |
 | `SCAN_INTERVAL_SECS` | `900` | `main.rs` | Seconds between rescans. `0`: only at start and on request. An unparsable value gives 900. |
 | `OPENLIBRARY_URL` | `https://openlibrary.org` | `domain/metadata.rs` | Where authors and books are searched by the [metadata sync](metadata.md). |
 | `OPENLIBRARY_COVERS_URL` | `https://covers.openlibrary.org` | `domain/metadata.rs` | Where the covers and author photos are fetched from. |

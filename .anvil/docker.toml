@@ -103,7 +103,7 @@ image_name = "scriptorium"
 registries = ["ossiriand.arda:8080/forge", "ennor.ddns.net/forge"]
 # The browser client: the image builds `scriptorium-web` and ships it in `web/` (the service serves it at /ui). The books folder
 # is not in the image: it is mounted (read-only) at BOOKS_DIR, and COVERS_DIR is a mounted folder too.
-build_args = { RESOURCE_DIR = "web", WASM_PACKAGE = "scriptorium-web" }
+build_args = { RESOURCE_DIR = "web", WASM_PACKAGE = "scriptorium-web", RUNTIME_PACKAGES = "poppler-utils" }
 
 [docker.modules.docker.songbook]
 module_name = "songbook"

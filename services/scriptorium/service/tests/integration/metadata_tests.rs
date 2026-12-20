@@ -459,3 +459,90 @@ async fn a_cover_put_by_hand_wins_survives_a_rescan_and_can_be_taken_off() {
     assert!(!covers.join(format!("manual/{id}.png")).exists());
     let _ = std::fs::remove_dir_all(covers);
 }
+
+/// A one-page PDF with a dark box on it: enough for `pdftoppm` to draw something.
+const PDF: &[u8] = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents 4 0 R>>endobj\n4 0 obj<</Length 36>>stream\n0.2 g 20 20 160 260 re f\nendstream\nendobj\ntrailer<</Root 1 0 R/Size 5>>\n%%EOF\n";
+
+fn has_pdftoppm() -> bool {
+    std::process::Command::new("pdftoppm")
+        .arg("-v")
+        .output()
+        .is_ok()
+}
+
+#[quench_test::test]
+async fn the_first_page_of_a_pdf_is_the_last_resort_cover_and_stays_off_once_taken_off() {
+    use scriptorium_service::domain::metadata::CoverChange;
+    let Some((db, _guard)) = database().await else {
+        return skipped(
+            "the_first_page_of_a_pdf_is_the_last_resort_cover_and_stays_off_once_taken_off",
+        );
+    };
+    if !has_pdftoppm() {
+        return skipped(
+            "the_first_page_of_a_pdf_is_the_last_resort_cover_and_stays_off_once_taken_off (no pdftoppm)",
+        );
+    }
+    let covers = std::env::temp_dir().join(format!("covers-{}", quench_core::uuid::Uuid::new_v4()));
+    let shelf = Shelf::new(&["psychology/Roe, John - Only A Pdf Here.epub"]);
+    shelf.put_bytes("psychology/Roe, John - Only A Pdf Here.pdf", PDF);
+    shelf.put_bytes(
+        "psychology/Roe, John - Broken File.pdf",
+        b"not a pdf at all",
+    );
+    quench_core::env::set("BOOKS_DIR", shelf.root.to_str().unwrap());
+    scan::run_in(&db, &shelf.root).await.expect("scan");
+    let stub = Stub::start(|_| None);
+    point_at(&stub, &covers);
+
+    let job = sync(&db, false).await;
+    assert_eq!(job.error, None, "{}", job.log);
+    assert!(
+        job.log.contains("books without a cover that have a PDF: 2"),
+        "{}",
+        job.log
+    );
+    assert!(
+        job.log
+            .contains("Only A Pdf Here: the first page of the PDF used"),
+        "{}",
+        job.log
+    );
+    assert!(
+        job.log
+            .contains("Broken File: the first page could not be read"),
+        "{}",
+        job.log
+    );
+    let page = books::list(&db, READER, &Filter::default(), 10, 0)
+        .await
+        .unwrap();
+    let book = |t: &str| page.books.iter().find(|b| b.title == t).unwrap().clone();
+    let good = book("Only A Pdf Here");
+    assert!(good.has_cover && good.cover_rev > 0);
+    assert!(!book("Broken File").has_cover);
+    assert!(covers.join(format!("pdf/{}.jpg", good.id)).is_file());
+
+    // Taken off, it is not made again by the next run.
+    assert_eq!(
+        metadata::remove_cover(&db, &good.id).await.unwrap(),
+        CoverChange::Done
+    );
+    assert!(!covers.join(format!("pdf/{}.jpg", good.id)).exists());
+    let again = sync(&db, true).await;
+    assert!(
+        again
+            .log
+            .contains("books without a cover that have a PDF: 1"),
+        "{}",
+        again.log
+    );
+    assert!(
+        !books::read(&db, READER, &good.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .has_cover
+    );
+    let _ = std::fs::remove_dir_all(covers);
+}

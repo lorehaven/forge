@@ -55,6 +55,7 @@ Only the [metadata sync](metadata.md) goes out: to `openlibrary.org`, `covers.op
 | A progress or device write answers `400` "that person or book does not exist" | The caller is not in the realm's users (with authentication off: no `dev` user), or the book is gone. |
 | The metadata sync says "do not answer" and stops | Ten requests in a row failed: no network, or the sites refuse the service. What was not answered is not marked as looked for, so the next run tries it again. |
 | An author or book has no picture although it exists online | The sync is strict (the name or title must match, and an author's Wikipedia page must describe a writer); a wrong picture is worse than none. Look again with **Look again for those not found**. |
+| The sync's log says "pdftoppm is not installed" | The image was built without poppler (`RUNTIME_PACKAGES = "poppler-utils"` for `scriptorium` in `.anvil/docker.toml`): PDFs' first pages are skipped. |
 | Covers missing after a restart | `COVERS_DIR` is not persistent; they are taken out again at the next scan. |
 | A book disappeared from lists | Its files are gone from the folder: it is marked missing, its progress is kept. |
 | `404` "the browser client is not installed on this server" | `app.wasm` not in `WEB_DIR`. |

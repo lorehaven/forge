@@ -6,7 +6,7 @@
 //!
 //! The pictures are files in the covers folder (`authors/<id>.jpg`, `fetched/<id>.jpg`); the books folder is never written to.
 
-use crate::domain::db::{ScriptoriumError, covers_dir, pool, schema};
+use crate::domain::db::{ScriptoriumError, books_dir, covers_dir, pool, schema};
 use crate::domain::jobs::Log;
 use quench_client::transport::Client;
 use quench_db::prelude::Db;
@@ -587,7 +587,125 @@ pub async fn run(db: &Db, sources: &Sources, retry: bool, log: &Log) -> Result<(
         "books: {} covers found, {} without",
         books.found, books.nothing
     ));
+    let pages = first_pages(db, log).await?;
+    log.line(format!(
+        "first pages: {} used as covers, {} could not be",
+        pages.found, pages.nothing
+    ));
     Ok(())
+}
+
+/// Why page one of a PDF could not be had.
+enum PageError {
+    /// `pdftoppm` (poppler) is not installed.
+    NoTool,
+    /// It could not be read: damaged, encrypted, too slow.
+    Failed,
+}
+
+/// Page one of a PDF as a JPEG about 600 pixels wide, written to `<prefix>.jpg` by `pdftoppm`.
+async fn first_page(pdf: &std::path::Path, prefix: &std::path::Path) -> Result<(), PageError> {
+    let mut command = tokio::process::Command::new("pdftoppm");
+    command
+        .args([
+            "-f",
+            "1",
+            "-l",
+            "1",
+            "-jpeg",
+            "-scale-to-x",
+            "600",
+            "-scale-to-y",
+            "-1",
+            "-singlefile",
+        ])
+        .arg(pdf)
+        .arg(prefix)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let mut child = command.spawn().map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            PageError::NoTool
+        } else {
+            PageError::Failed
+        }
+    })?;
+    match tokio::time::timeout(Duration::from_secs(60), child.wait()).await {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        _ => Err(PageError::Failed),
+    }
+}
+
+/// For the books still without a cover that have a PDF: its first page, which is usually the cover. The last resort, after the
+/// catalogues; marked `cover_source = 'pdf'`, so these can be looked over, and not made again for a book whose cover was taken off.
+async fn first_pages(db: &Db, log: &Log) -> Result<Counts, String> {
+    let pool = pool(db).map_err(|e| e.to_string())?;
+    let schema = schema();
+    let rows = pool
+        .query(
+            &format!(
+                "SELECT b.id, b.title, f.path FROM {schema}.books b \
+                   JOIN {schema}.book_files f ON f.book_id = b.id AND f.format = 'pdf' \
+                  WHERE NOT b.missing AND b.cover_path IS NULL AND b.cover_cache IS NULL AND b.cover_fetched IS NULL \
+                    AND b.cover_source IS DISTINCT FROM 'removed' \
+                  ORDER BY b.sort_key"
+            ),
+            &[],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    log.line(format!(
+        "books without a cover that have a PDF: {}",
+        rows.len()
+    ));
+    let mut counts = Counts::default();
+    let folder = covers_dir().join("pdf");
+    tokio::fs::create_dir_all(&folder)
+        .await
+        .map_err(|e| e.to_string())?;
+    for row in &rows {
+        let get = |e: quench_pg::Error| e.to_string();
+        let id: String = row.get("id").map_err(get)?;
+        let title: String = row.get("title").map_err(get)?;
+        let path: String = row.get("path").map_err(get)?;
+        if path.split('/').any(|part| part == ".." || part.is_empty()) {
+            continue;
+        }
+        let file = folder.join(format!("{id}.jpg"));
+        match first_page(&books_dir().join(&path), &folder.join(&id)).await {
+            Err(PageError::NoTool) => {
+                log.line("pdftoppm is not installed: the first pages of PDFs are not used");
+                return Ok(counts);
+            }
+            Err(PageError::Failed) => {
+                counts.nothing += 1;
+                log.line(format!("  {title}: the first page could not be read"));
+                continue;
+            }
+            Ok(()) => {}
+        }
+        let sensible = tokio::fs::read(&file)
+            .await
+            .is_ok_and(|bytes| bytes.len() >= MIN_CHOSEN && picture_kind(&bytes).is_some());
+        if !sensible {
+            let _ = tokio::fs::remove_file(&file).await;
+            counts.nothing += 1;
+            continue;
+        }
+        pool.execute(
+            &format!(
+                "UPDATE {schema}.books SET cover_fetched = $2, cover_source = 'pdf', cover_checked_at = NOW() WHERE id = $1"
+            ),
+            &[&id, &format!("pdf/{id}.jpg")],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        counts.found += 1;
+        log.line(format!("  {title}: the first page of the PDF used"));
+    }
+    Ok(counts)
 }
 
 /// What putting a cover on a book came to.
@@ -610,7 +728,10 @@ pub const MAX_CHOSEN: usize = MAX_IMAGE;
 /// Takes the file of an online or a chosen cover away (best effort: the database no longer points at it).
 async fn forget(name: Option<String>) {
     let Some(name) = name else { return };
-    if name.starts_with("fetched/") || name.starts_with("manual/") {
+    if ["fetched/", "manual/", "pdf/"]
+        .iter()
+        .any(|folder| name.starts_with(folder))
+    {
         let _ = tokio::fs::remove_file(covers_dir().join(name)).await;
     }
 }
@@ -670,7 +791,7 @@ pub async fn remove_cover(db: &Db, id: &str) -> Result<CoverChange, ScriptoriumE
     }
     pool.execute(
         &format!(
-            "UPDATE {schema}.books SET cover_fetched = NULL, cover_source = NULL, cover_checked_at = NOW() WHERE id = $1"
+            "UPDATE {schema}.books SET cover_fetched = NULL, cover_source = 'removed', cover_checked_at = NOW() WHERE id = $1"
         ),
         &[&id],
     )
