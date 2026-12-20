@@ -39,6 +39,8 @@ mod email_live_tests;
 mod email_mailroom_tests;
 #[path = "unit/email_tests.rs"]
 mod email_tests;
+#[path = "unit/icons_tests.rs"]
+mod icons_tests;
 #[path = "unit/invite_tests.rs"]
 mod invite_tests;
 #[path = "unit/keys_tests.rs"]

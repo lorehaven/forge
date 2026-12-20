@@ -4,6 +4,8 @@
 //! emails), so there are two doors: [`public`] serves the page as it is, [`signed_in`] is for a handler that has already
 //! checked the session. The client draws the screen from its path; what is behind a session comes from the page API.
 
+use crate::catalog::PermissionCatalog;
+use crate::icons;
 use forge_web::Client;
 use quench_http::prelude::*;
 
@@ -44,32 +46,34 @@ pub(super) async fn favicon() -> Response {
     CLIENT.favicon()
 }
 
-/// The icon of a service, for its card on the dashboard: the same picture the service shows in its own tab.
+/// The icon of a service, for its card on the dashboard: the picture the service serves itself, as gatehouse last got it,
+/// or a generic one when it has none to give. Only a service the catalog offers is asked for. `id-card` is the realm's own card.
 #[get("/ui/assets/icons/{name}")]
-pub(super) async fn service_icon(Path(name): Path<String>) -> Response {
-    let png: &'static [u8] = match name.trim_end_matches(".png") {
-        "conveyor" => include_bytes!("../../../../../conveyor/icon.png"),
-        "daybook" => include_bytes!("../../../../../daybook/icon.png"),
-        "gantry" => include_bytes!("../../../../../gantry/icon.png"),
-        // The realm's own card, the user list.
-        "id-card" => include_bytes!("../../../../id-card.png"),
-        "folio" => include_bytes!("../../../../../folio/icon.png"),
-        "gauge" => include_bytes!("../../../../../gauge/icon.png"),
-        "genevia" => include_bytes!("../../../../../genevia/icon.png"),
-        "hoist" => include_bytes!("../../../../../hoist/icon.png"),
-        "lectern" => include_bytes!("../../../../../lectern/icon.png"),
-        "lore-office" => include_bytes!("../../../../lore-office.png"),
-        "mailroom" => include_bytes!("../../../../../mailroom/icon.png"),
-        "sage" => include_bytes!("../../../../../sage/icon.png"),
-        "songbook" => include_bytes!("../../../../../songbook/icon.png"),
-        "switchboard" => include_bytes!("../../../../../switchboard/icon.png"),
-        "warehouse" => include_bytes!("../../../../../warehouse/icon.png"),
-        "workbench" => include_bytes!("../../../../../workbench/icon.png"),
-        _ => return Response::not_found(),
+pub(super) async fn service_icon(
+    Path(name): Path<String>,
+    Inject(catalog): Inject<PermissionCatalog>,
+) -> Response {
+    let name = name.trim_end_matches(".png");
+    let (png, cache_control): (Vec<u8>, &str) = if name == "id-card" {
+        (
+            include_bytes!("../../../../id-card.png").to_vec(),
+            "public, max-age=3600",
+        )
+    } else if catalog
+        .home_services()
+        .iter()
+        .any(|service| service.name == name)
+    {
+        icons::fetch(name).await.map_or_else(
+            || (icons::GENERIC.to_vec(), "public, max-age=30"),
+            |png| (png, "public, max-age=600"),
+        )
+    } else {
+        return Response::not_found();
     };
     Response::from_bytes(quench_http::prelude::http::StatusCode::OK, png.into())
         .header("content-type", "image/png")
-        .header("cache-control", "public, max-age=3600")
+        .header("cache-control", cache_control)
 }
 
 #[get("/ui/assets/app.wasm")]
@@ -82,6 +86,6 @@ pub(super) fn register_routes() {
     let _ = style as fn() -> _;
     let _ = shell as fn() -> _;
     let _ = favicon as fn() -> _;
-    let _ = service_icon as fn(_) -> _;
+    let _ = service_icon as fn(_, _) -> _;
     let _ = module as fn() -> _;
 }

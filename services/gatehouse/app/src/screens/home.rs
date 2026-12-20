@@ -97,11 +97,9 @@ fn service_card(env: &Env, service: &ServiceCard) -> Element {
     a().attr("href", service.url.clone())
         .attr("data-service", service.label.clone())
         .class(format!("fui-link-card home-card {}", service.card_class))
-        .child(
-            gatehouse_core::model::ICONS
-                .contains(&service.slug())
-                .then(|| card_icon(&env.path(&format!("/assets/icons/{}.png", service.slug())))),
-        )
+        .child(card_icon(
+            &env.path(&format!("/assets/icons/{}.png", service.slug())),
+        ))
         .child(
             div()
                 .class("fui-link-card-body home-card-body")

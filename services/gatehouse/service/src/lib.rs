@@ -15,6 +15,7 @@ pub mod crypto;
 pub mod directory;
 pub mod email;
 pub mod email_change;
+pub mod icons;
 pub mod invites;
 pub mod keys;
 pub mod links;

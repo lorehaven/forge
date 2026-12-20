@@ -2333,13 +2333,13 @@ Anonymous: the files hold no data of their own.
 
 A service icon for the dashboard card
 
-Anonymous: the files hold no data of their own.
+Anonymous: the picture holds no data of its own. Gatehouse fetches it from the service (its `/ui/assets/favicon.png`, reached at `<NAME>_API_URL`, else at `<NAME>_UI_URL`) and keeps it for ten minutes; a service that does not answer with a PNG gets a generic picture for thirty seconds.
 
 **Authentication:** none (public).
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `name` | path | string | yes | `conveyor`, `daybook`, `gantry`, `id-card`, `gauge`, `hoist`, `sage`, `switchboard`, `warehouse` or `workbench`, with or without `.png`; other names give 404. |
+| `name` | path | string | yes | A service the permission catalog offers a card for, or `id-card` (the realm's own card), with or without `.png`; other names give 404. |
 
 **Responses**
 

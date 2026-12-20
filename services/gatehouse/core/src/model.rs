@@ -27,25 +27,6 @@ impl ServiceCard {
     }
 }
 
-/// The services whose icons the page serves (`/ui/assets/icons/<name>.png`).
-pub const ICONS: [&str; 15] = [
-    "conveyor",
-    "daybook",
-    "folio",
-    "gantry",
-    "gauge",
-    "genevia",
-    "hoist",
-    "lectern",
-    "lore-office",
-    "mailroom",
-    "sage",
-    "songbook",
-    "switchboard",
-    "warehouse",
-    "workbench",
-];
-
 /// The dashboard: the services the person's deployment offers, and whether the realm's own section is there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dashboard {

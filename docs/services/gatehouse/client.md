@@ -11,7 +11,7 @@ The browser client is the `gatehouse-web` module (wasm, built from `gatehouse-ap
 
 | Crate | Content |
 |---|---|
-| `gatehouse-core` | wire model (`Dashboard`, `ServiceCard`, `Account`, `Subscription`, `MfaEnrollment`, `MfaEnrollRequest`, `AdminUsers`, `AdminUserRow`, `AdminUser`, `CatalogService`, `Grant`, `ConfirmEmail`, `UnsubscribeInfo`), `Notice`/`Query`/`Tone` (the messages a redirect's query may carry), `MfaDraft`/`DraftError`, helpers `segment` (percent-encode one path segment), `base_of` (service prefix from a page path), `file_name`, constant `ICONS` |
+| `gatehouse-core` | wire model (`Dashboard`, `ServiceCard`, `Account`, `Subscription`, `MfaEnrollment`, `MfaEnrollRequest`, `AdminUsers`, `AdminUserRow`, `AdminUser`, `CatalogService`, `Grant`, `ConfirmEmail`, `UnsubscribeInfo`), `Notice`/`Query`/`Tone` (the messages a redirect's query may carry), `MfaDraft`/`DraftError`, helpers `segment` (percent-encode one path segment), `base_of` (service prefix from a page path), `file_name` |
 | `gatehouse-app` | `gatehouse(requests, setup) -> Gatehouse { view, deliver }`; `Request`, `Msg`, `Setup { base, language, history }`, `LANGUAGES`, `STYLE`; the screens |
 | `gatehouse-web` | `app()` mounting the app over `fetch`; `Client<T: Transport>` mapping requests; `HttpRequest`, `HttpResponse`, `Transport` |
 
