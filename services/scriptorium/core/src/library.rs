@@ -11,11 +11,14 @@ use std::collections::BTreeMap;
 pub const FORMATS: [&str; 4] = ["epub", "azw3", "mobi", "pdf"];
 const COVERS: [&str; 3] = ["jpg", "jpeg", "png"];
 
-/// A person's name as shown, and as sorted ("Surname, Given").
+/// A person's name as shown ("Given Surname"), as sorted ("Surname, Given") and in its parts. A person known by one name has
+/// that as the surname and no given name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Person {
     pub name: String,
     pub sort: String,
+    pub given: String,
+    pub surname: String,
 }
 
 impl Person {
@@ -71,6 +74,8 @@ pub fn person(raw: &str) -> Person {
             } else {
                 format!("{surname}, {given}")
             },
+            given: given.to_string(),
+            surname: surname.to_string(),
         };
     }
     let words: Vec<&str> = raw.split_whitespace().collect();
@@ -78,18 +83,26 @@ pub fn person(raw: &str) -> Person {
         [] => Person {
             name: String::new(),
             sort: String::new(),
+            given: String::new(),
+            surname: String::new(),
         },
         [only] => Person {
             name: (*only).to_string(),
             sort: (*only).to_string(),
+            given: String::new(),
+            surname: (*only).to_string(),
         },
         [surname @ .., initials] if is_initials(initials) => Person {
             name: format!("{initials} {}", surname.join(" ")),
             sort: format!("{}, {initials}", surname.join(" ")),
+            given: (*initials).to_string(),
+            surname: surname.join(" "),
         },
         [given @ .., surname] => Person {
             name: raw.split_whitespace().collect::<Vec<_>>().join(" "),
             sort: format!("{surname}, {}", given.join(" ")),
+            given: given.join(" "),
+            surname: (*surname).to_string(),
         },
     }
 }

@@ -17,6 +17,8 @@ Platform variables are the shared ones (see the common service runtime in the do
 | `BOOKS_DIR` | `/mnt/media/books` | The folder the library is read from; only read. |
 | `COVERS_DIR` | `covers` | Where covers taken out of EPUBs are kept; writable, best persistent. |
 | `SCAN_INTERVAL_SECS` | `900` | Seconds between rescans; `0`: at start and on request only. |
+| `METADATA_SYNC_INTERVAL_SECS` | `0` | Seconds between runs of the metadata sync (author photos, missing covers); `0`: only on request. |
+| `OPENLIBRARY_URL`, `OPENLIBRARY_COVERS_URL`, `WIKIPEDIA_URL` | the public sites | Where the sync looks; `METADATA_DELAY_MS` (300) paces it. |
 | `DB_SCHEMA` | `scriptorium` | Postgres schema. |
 
 Postgres is required: without it every call that touches data answers `503`. Tests of the database layer need `SCRIPTORIUM_TEST_DATABASE_URL`. Under foreman the sample library in `../testdata/books` is read.

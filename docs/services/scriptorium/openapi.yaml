@@ -215,26 +215,46 @@ paths:
     get:
       tags: [facets]
       operationId: listAuthors
-      summary: "Authors, with how many books each has"
+      summary: "Authors with their name parts, how many books each has, and whether a photo is kept"
+      parameters:
+        - { name: collection, in: query, required: false, schema: { type: string }, description: "Only the books of this collection (the library chosen); empty is all." }
       responses:
         "200":
-          description: "By name."
+          description: "By surname, then given name."
           content:
             application/json:
-              schema: { type: array, items: { $ref: "#/components/schemas/Facet" } }
+              schema: { type: array, items: { $ref: "#/components/schemas/Author" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/authors/{id}/photo:
+    get:
+      tags: [files]
+      operationId: getAuthorPhoto
+      summary: "The author's photo, when the metadata sync found one"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: "The image."
+          content:
+            image/*:
+              schema: { type: string, format: binary }
+        "404": { description: "No photo.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/series:
     get:
       tags: [facets]
       operationId: listSeries
-      summary: "Series"
+      summary: "Series with their author and up to three covers"
+      parameters:
+        - { name: collection, in: query, required: false, schema: { type: string }, description: "Only the books of this collection (the library chosen); empty is all." }
       responses:
         "200":
           description: "By name."
           content:
             application/json:
-              schema: { type: array, items: { $ref: "#/components/schemas/Facet" } }
+              schema: { type: array, items: { $ref: "#/components/schemas/SeriesCard" } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/collections:
@@ -255,6 +275,8 @@ paths:
       tags: [facets]
       operationId: listTags
       summary: "Tags"
+      parameters:
+        - { name: collection, in: query, required: false, schema: { type: string }, description: "Only the books of this collection (the library chosen); empty is all." }
       responses:
         "200":
           description: "By name."
@@ -274,6 +296,45 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Scanned" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/jobs:
+    post:
+      tags: [library]
+      operationId: startJob
+      summary: "Starts the metadata sync (needs `write`)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StartJob" }
+      responses:
+        "200":
+          description: "Started."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Started" }
+        "400": { description: "Not a job name.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409":
+          description: "One is running already."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Started" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/job:
+    get:
+      tags: [library]
+      operationId: getJob
+      summary: "The job and its log from an offset"
+      parameters:
+        - { name: from, in: query, required: false, schema: { type: integer, format: int64, minimum: 0 }, description: "Where the log is read from; the `offset` of the last answer." }
+      responses:
+        "200":
+          description: "The job."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/devices:
@@ -464,19 +525,19 @@ paths:
       responses:
         "200": { description: "The client page." }
         "302": { description: "Not signed in: to the sign-in." }
-  /ui/series:
+  /ui/metadata:
     get:
       tags: [ui]
-      operationId: uiSeries
+      operationId: uiMetadata
       summary: "A page of the browser client (the same HTML; the client draws the screen)"
       security: []
       responses:
         "200": { description: "The client page." }
         "302": { description: "Not signed in: to the sign-in." }
-  /ui/collections:
+  /ui/series:
     get:
       tags: [ui]
-      operationId: uiCollections
+      operationId: uiSeries
       summary: "A page of the browser client (the same HTML; the client draws the screen)"
       security: []
       responses:
@@ -634,6 +695,44 @@ components:
       type: object
       required: [id, name, count]
       properties: { id: { type: string }, name: { type: string }, count: { type: integer, format: int64, description: "How many books." } }
+    Author:
+      type: object
+      required: [id, name, given, surname, count, has_photo]
+      properties:
+        id: { type: string }
+        name: { type: string, description: "As it is shown: \"Given Surname\"." }
+        given: { type: string, description: "Empty for a name of one word." }
+        surname: { type: string }
+        count: { type: integer, format: int64, description: "How many books." }
+        has_photo: { type: boolean, description: "Whether `/authors/{id}/photo` has an image." }
+    SeriesCard:
+      type: object
+      required: [id, name, author, count, covers]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        author: { oneOf: [{ $ref: "#/components/schemas/Facet" }, { type: "null" }], description: "The main author of its first book." }
+        count: { type: integer, format: int64, description: "How many books." }
+        covers: { type: array, items: { type: string }, description: "Ids of up to three books of the series that have a cover, in series order." }
+    Job:
+      type: object
+      required: [name, running, error, log, offset]
+      properties:
+        name: { type: [string, "null"], description: "Null before any job ran." }
+        running: { type: boolean }
+        error: { type: [string, "null"], description: "Why the last run stopped early." }
+        log: { type: string, description: "The log from the offset asked for." }
+        offset: { type: integer, format: int64, description: "Where the log ends: ask from here next time." }
+    StartJob:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, enum: [metadata] }
+        retry: { type: boolean, description: "Also look again for what was looked for and not found in the last 30 days." }
+    Started:
+      type: object
+      required: [started]
+      properties: { started: { type: boolean } }
     Book:
       type: object
       required: [id, title, authors, series, series_index, year, collection, formats, tags, has_cover, status, percent]

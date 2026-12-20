@@ -2,7 +2,7 @@
 //!
 //! It asks for the data and for every change (`Request`) and is told what came (`Msg`). The host does the talking to the
 //! service; the app owns the routes (`{base}/ui/home`, `/ui/books`, `/ui/books/{id}`, `/ui/authors`, `/ui/series`,
-//! `/ui/collections`, `/ui/tags`), the sidebar and the language.
+//! `/ui/tags`, `/ui/metadata`), the sidebar with the library chosen, and the language.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -11,8 +11,8 @@ use quench_ui::i18n::I18n;
 use quench_ui::prelude::*;
 use quench_ui::router::{History, RouteContext, Router, Routes};
 use scriptorium_core::{
-    Book, BookDevice, BookPage, BookQuery, Device, DeviceDetail, Facet, NewDevice, Progress,
-    ReaderInfo, SetProgress,
+    Author, Book, BookDevice, BookPage, BookQuery, Device, DeviceDetail, Facet, Job, NewDevice,
+    Progress, ReaderInfo, SeriesCard, SetProgress, StartJob,
 };
 
 use crate::screens::{self, Env};
@@ -36,7 +36,14 @@ pub enum Request {
     Book(String),
     /// The chapters of a book's EPUB and where the person was.
     Reader(String),
-    Facets(Kind),
+    /// The lists books are browsed by, of one library (a collection; "" is all of them).
+    Facets(Kind, String),
+    /// The background job and its log from this offset.
+    Job {
+        from: u64,
+    },
+    /// Start the metadata sync.
+    StartJob(StartJob),
     /// The person's devices.
     Devices,
     /// One device and its books.
@@ -62,6 +69,8 @@ pub enum Request {
     },
     /// The person chose a language (the host keeps it for next time).
     Language(String),
+    /// The person chose a library (a collection; "" is all of them): the host keeps it for next time.
+    Library(String),
 }
 
 /// What the host tells the app.
@@ -71,7 +80,13 @@ pub enum Msg {
     Books(Box<BookPage>),
     Book(Box<Book>),
     Reader(Box<ReaderInfo>),
+    /// Collections or tags (the authors and the series have messages of their own).
     Facets(Kind, Vec<Facet>),
+    Authors(Vec<Author>),
+    Series(Vec<SeriesCard>),
+    Job(Box<Job>),
+    /// Whether the job was started (not when one is running already).
+    Started(bool),
     Devices(Vec<Device>),
     Device(Box<DeviceDetail>),
     /// The devices and whether each has the book of this id.
@@ -95,6 +110,8 @@ pub struct Setup {
     pub base: String,
     /// The language to start in (`en-US`, `pl-PL`).
     pub language: String,
+    /// The library chosen last time ("" is all of them).
+    pub library: String,
     /// Where signing in starts (a full page load, not a route of the app).
     pub login_url: String,
     pub history: Rc<dyn History>,
@@ -147,8 +164,11 @@ pub(crate) struct State {
     pub books: Signal<Option<BookPage>>,
     pub book: Signal<Option<Book>>,
     pub reader: Signal<Option<ReaderInfo>>,
-    pub authors: Signal<Option<Vec<Facet>>>,
-    pub series: Signal<Option<Vec<Facet>>>,
+    pub authors: Signal<Option<Vec<Author>>>,
+    pub series: Signal<Option<Vec<SeriesCard>>>,
+    pub job: Signal<Job>,
+    pub job_log: Signal<String>,
+    pub job_offset: Signal<u64>,
     pub collections: Signal<Option<Vec<Facet>>>,
     pub tags: Signal<Option<Vec<Facet>>>,
     pub devices: Signal<Option<Vec<Device>>>,
@@ -204,12 +224,34 @@ fn receive(state: &State, m: Msg) {
         Msg::Facets(kind, list) => {
             state.problem.set(None);
             match kind {
-                Kind::Authors => state.authors.set(Some(list)),
-                Kind::Series => state.series.set(Some(list)),
                 Kind::Collections => state.collections.set(Some(list)),
                 Kind::Tags => state.tags.set(Some(list)),
+                // Answered by `Msg::Authors` and `Msg::Series`.
+                Kind::Authors | Kind::Series => {}
             }
         }
+        Msg::Authors(list) => {
+            state.problem.set(None);
+            state.authors.set(Some(list));
+        }
+        Msg::Series(list) => {
+            state.problem.set(None);
+            state.series.set(Some(list));
+        }
+        Msg::Job(job) => {
+            state.problem.set(None);
+            let mut job = *job;
+            if job.offset < state.job_offset.get_untracked() {
+                state.job_log.set(std::mem::take(&mut job.log));
+            } else if !job.log.is_empty() {
+                let chunk = std::mem::take(&mut job.log);
+                state.job_log.update(|log| log.push_str(&chunk));
+            }
+            state.job_offset.set(job.offset);
+            state.job.set(job);
+        }
+        // The job is shown by `Msg::Job`; one that was running already is shown the same way.
+        Msg::Started(_) => {}
         Msg::Progress(progress) => {
             state.notice.set(None);
             let apply = |book: &mut Book| {
@@ -246,6 +288,9 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
         reader: create_signal(None),
         authors: create_signal(None),
         series: create_signal(None),
+        job: create_signal(Job::default()),
+        job_log: create_signal(String::new()),
+        job_offset: create_signal(0),
         collections: create_signal(None),
         tags: create_signal(None),
         devices: create_signal(None),
@@ -268,7 +313,10 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
         t: Rc::clone(&i18n),
         base: base.clone(),
         ask: Rc::clone(requests),
+        scope: create_signal(setup.library.clone()),
     };
+    // The libraries to choose from.
+    requests(Request::Facets(Kind::Collections, String::new()));
 
     let library = {
         let (env, state) = (env.clone(), state.clone());
@@ -321,13 +369,32 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
             crate::devices::device(&env, &state, ctx.router(), id)
         }
     };
+    let metadata = {
+        let (env, state) = (env.clone(), state.clone());
+        move |_: &RouteContext| -> View {
+            state.problem.set(None);
+            state.notice.set(None);
+            state.job_log.set(String::new());
+            state.job_offset.set(0);
+            screens::metadata(&env, &state)
+        }
+    };
     let facets = |kind: Kind| {
         let (env, state) = (env.clone(), state.clone());
         move |_: &RouteContext| -> View {
             state.problem.set(None);
             state.notice.set(None);
-            (env.ask)(Request::Facets(kind));
-            screens::facets(&env, &state, kind)
+            // Asks again when another library is chosen.
+            let (env, state) = (env.clone(), state.clone());
+            View::dynamic(move || {
+                (env.ask)(Request::Facets(kind, env.scope.get()));
+                match kind {
+                    Kind::Authors => state.authors.set(None),
+                    Kind::Series => state.series.set(None),
+                    Kind::Collections | Kind::Tags => state.tags.set(None),
+                }
+                screens::facets(&env, &state, kind)
+            })
         }
     };
     let pages = Routes::new()
@@ -342,8 +409,8 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
         .route(&format!("{base}/ui/devices/:id"), device)
         .route(&format!("{base}/ui/authors"), facets(Kind::Authors))
         .route(&format!("{base}/ui/series"), facets(Kind::Series))
-        .route(&format!("{base}/ui/collections"), facets(Kind::Collections))
         .route(&format!("{base}/ui/tags"), facets(Kind::Tags))
+        .route(&format!("{base}/ui/metadata"), metadata)
         .not_found({
             let env = env.clone();
             move |_| screens::not_found(&env)
@@ -409,7 +476,7 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
         .class("fui-app fui-client")
         .child(forge_shell::sidebar(
             &bar,
-            vec![screens::sidebar(&env, &router)],
+            vec![screens::sidebar(&env, &state, &router)],
         ))
         .child(
             div()

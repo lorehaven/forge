@@ -45,6 +45,7 @@ pub fn app() -> View {
     let history = BrowserHistory::new();
     let base = base_of(&history.location().path);
     let language = env::storage_get("language").unwrap_or_else(|| "en-US".to_string());
+    let library = env::storage_get("library").unwrap_or_default();
     let slot: Inbox = Rc::default();
     let client = Rc::new(Client::new(Fetch { base: base.clone() }));
 
@@ -53,6 +54,14 @@ pub fn app() -> View {
         Rc::new(move |request| {
             if let Request::Language(code) = &request {
                 env::storage_set("language", Some(code));
+                return;
+            }
+            if let Request::Library(name) = &request {
+                // "" is all of them: nothing to keep.
+                env::storage_set(
+                    "library",
+                    Some(name).filter(|n| !n.is_empty()).map(String::as_str),
+                );
                 return;
             }
             let (slot, client) = (Rc::clone(&slot), Rc::clone(&client));
@@ -72,6 +81,7 @@ pub fn app() -> View {
             login_url: format!("{base}/ui/login"),
             base,
             language,
+            library,
             history: Rc::new(history),
         },
     );

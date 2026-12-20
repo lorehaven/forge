@@ -5,6 +5,8 @@
 mod device_tests;
 #[path = "unit/library_tests.rs"]
 mod library_tests;
+#[path = "unit/lookup_tests.rs"]
+mod lookup_tests;
 #[path = "unit/model_tests.rs"]
 mod model_tests;
 #[path = "unit/offline_tests.rs"]

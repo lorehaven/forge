@@ -64,3 +64,20 @@ h1{margin:0;font-size:1.5rem}
 .sc-on-devices{margin-top:1rem;max-width:36rem}
 .sc-on-devices h3{margin:0 0 .5rem;font-size:1rem}
 .sc-danger{color:var(--sc-red)}
+.sc-filter{max-width:22rem}
+.sc-grid-people{grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr))}
+.sc-person{align-items:center;text-align:center;color:var(--sc-text)}
+.sc-person:hover{text-decoration:none}
+.sc-person:hover .sc-card-title{color:var(--sc-brand)}
+.sc-person-body{align-items:center}
+.sc-photo{display:block;width:7.5rem;height:7.5rem;margin:0 auto;border-radius:50%;object-fit:cover;object-position:top;background:var(--sc-surface-2);border:1px solid var(--sc-border)}
+.sc-nophoto{display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700;color:var(--sc-text-3)}
+.sc-series{min-width:0}
+.sc-stack{position:relative;width:100%;aspect-ratio:2/3}
+.sc-stack .sc-cover{position:absolute;width:72%;aspect-ratio:2/3;box-shadow:0 2px 6px rgb(0 0 0/.25)}
+.sc-stack-0{left:0;top:6%;z-index:3}
+.sc-stack-1{left:14%;top:3%;z-index:2;transform:rotate(3deg)}
+.sc-stack-2{left:28%;top:0;z-index:1;transform:rotate(6deg)}
+.sc-log{margin:0;padding:.75rem 1rem;max-height:28rem;overflow:auto;font-size:.8125rem;line-height:1.45;white-space:pre-wrap;color:var(--sc-text-2);background:var(--sc-surface);border:1px solid var(--sc-border);border-radius:.5rem}
+.sc-picker{padding:0 .5rem .75rem}
+.sc-library{width:100%}

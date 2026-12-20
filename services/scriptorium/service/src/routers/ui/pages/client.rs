@@ -61,13 +61,13 @@ pub(super) async fn series(who: ActorOrRedirect) -> Response {
     page(who)
 }
 
-#[get("/ui/collections")]
-pub(super) async fn collections(who: ActorOrRedirect) -> Response {
+#[get("/ui/tags")]
+pub(super) async fn tags(who: ActorOrRedirect) -> Response {
     page(who)
 }
 
-#[get("/ui/tags")]
-pub(super) async fn tags(who: ActorOrRedirect) -> Response {
+#[get("/ui/metadata")]
+pub(super) async fn metadata(who: ActorOrRedirect) -> Response {
     page(who)
 }
 
@@ -118,8 +118,8 @@ pub(super) fn register_routes() {
     let _ = device as fn(_, _) -> _;
     let _ = authors as fn(_) -> _;
     let _ = series as fn(_) -> _;
-    let _ = collections as fn(_) -> _;
     let _ = tags as fn(_) -> _;
+    let _ = metadata as fn(_) -> _;
     let _ = script as fn() -> _;
     let _ = reader_script as fn() -> _;
     let _ = style as fn() -> _;

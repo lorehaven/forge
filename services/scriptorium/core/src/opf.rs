@@ -15,6 +15,57 @@ pub struct Meta {
     pub series_index: Option<i32>,
     /// The manifest entry of the cover image, relative to the package file.
     pub cover: Option<String>,
+    /// The first identifier that is a valid ISBN, as digits (a trailing `X` of an ISBN-10 kept).
+    pub isbn: Option<String>,
+}
+
+/// An ISBN-10 or ISBN-13 out of an identifier as books write them (`978-0-14-143951-8`, `urn:isbn:9780141439518`, `ISBN 0141439513`),
+/// as digits, when its check digit is right.
+#[must_use]
+pub fn isbn(raw: &str) -> Option<String> {
+    let lower = raw.trim().to_lowercase();
+    let body = lower
+        .strip_prefix("urn:isbn:")
+        .or_else(|| lower.strip_prefix("isbn:"))
+        .or_else(|| lower.strip_prefix("isbn"))
+        .unwrap_or(&lower);
+    let digits: String = body
+        .chars()
+        .filter(|c| !matches!(c, '-' | ' ' | ':'))
+        .collect::<String>()
+        .to_uppercase();
+    let values: Option<Vec<u32>> = digits
+        .chars()
+        .enumerate()
+        .map(|(i, c)| match c {
+            'X' if digits.len() == 10 && i == 9 => Some(10),
+            c => c.to_digit(10),
+        })
+        .collect();
+    let values = values?;
+    let valid = match values.len() {
+        13 => {
+            matches!(digits.get(..3), Some("978" | "979"))
+                && values
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| if i % 2 == 0 { *v } else { v * 3 })
+                    .sum::<u32>()
+                    % 10
+                    == 0
+        }
+        10 => {
+            values
+                .iter()
+                .enumerate()
+                .map(|(i, v)| v * (10 - u32::try_from(i).unwrap_or(0)))
+                .sum::<u32>()
+                % 11
+                == 0
+        }
+        _ => false,
+    };
+    valid.then_some(digits)
 }
 
 struct Tag {
@@ -165,6 +216,7 @@ pub fn parse(xml: &str) -> Meta {
         match tag.name.as_str() {
             "title" if meta.title.is_none() => meta.title = text(tag),
             "language" if meta.language.is_none() => meta.language = text(tag),
+            "identifier" if meta.isbn.is_none() => meta.isbn = isbn(&tag.text),
             "creator" => {
                 let role = tag.attr("role");
                 if role.is_none_or(|r| r == "aut")

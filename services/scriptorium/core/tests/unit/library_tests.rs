@@ -131,3 +131,23 @@ fn files_that_are_not_books_are_left_out() {
     ]));
     assert_eq!(books, []);
 }
+
+#[quench_test::test]
+fn a_name_is_kept_in_its_parts() {
+    let p = person("Cheek, Jason");
+    assert_eq!((p.given.as_str(), p.surname.as_str()), ("Jason", "Cheek"));
+    let p = person("J.R.R. Tolkien");
+    assert_eq!(
+        (p.given.as_str(), p.surname.as_str()),
+        ("J.R.R.", "Tolkien")
+    );
+    let p = person("Aronson E.");
+    assert_eq!((p.given.as_str(), p.surname.as_str()), ("E.", "Aronson"));
+    let p = person("Plato");
+    assert_eq!((p.given.as_str(), p.surname.as_str()), ("", "Plato"));
+    let p = person("Michael G. Manning");
+    assert_eq!(
+        (p.given.as_str(), p.surname.as_str()),
+        ("Michael G.", "Manning")
+    );
+}

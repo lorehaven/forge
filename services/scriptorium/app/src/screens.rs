@@ -1,11 +1,14 @@
 //! The screens, as functions from the state to a view.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use quench_ui::i18n::I18n;
 use quench_ui::prelude::*;
 use quench_ui::router::{Router, link};
-use scriptorium_core::{Book, BookQuery, Facet, STATUSES, SetProgress, encode};
+use scriptorium_core::{
+    Author, Book, BookQuery, Facet, STATUSES, SeriesCard, SetProgress, StartJob, encode,
+};
 
 use crate::live::{Kind, Problem, Request, State};
 
@@ -15,6 +18,8 @@ pub struct Env {
     pub t: Rc<I18n>,
     pub base: String,
     pub ask: Rc<dyn Fn(Request)>,
+    /// The library chosen (a collection; "" is all of them): what the lists and the books are of.
+    pub scope: Signal<String>,
 }
 
 impl std::fmt::Debug for Env {
@@ -67,9 +72,45 @@ pub fn not_found(env: &Env) -> View {
 
 /// What goes under the brand in the side panel: the ways to browse.
 #[must_use]
-pub(crate) fn sidebar(env: &Env, router: &Router) -> View {
-    let (env, router) = (env.clone(), router.clone());
+pub(crate) fn sidebar(env: &Env, state: &State, router: &Router) -> View {
+    let (env, state, router) = (env.clone(), state.clone(), router.clone());
     View::dynamic(move || {
+        let libraries = state.collections.get().unwrap_or_default();
+        // A library that is gone (renamed, removed) is not kept as the choice.
+        let chosen = env.scope.get_untracked();
+        if !chosen.is_empty() && !libraries.is_empty() && !libraries.iter().any(|c| c.id == chosen)
+        {
+            env.scope.set(String::new());
+            (env.ask)(Request::Library(String::new()));
+        }
+        let picker = {
+            let (pick_env, scope) = (env.clone(), env.scope.clone());
+            select()
+                .attr("id", "library")
+                .attr("aria-label", env.t.t("ui_library_label"))
+                .class("sc-input sc-library")
+                .on_input(move |v| {
+                    pick_env.scope.set(v.to_string());
+                    (pick_env.ask)(Request::Library(v.to_string()));
+                })
+                .child(
+                    option()
+                        .attr("value", "")
+                        .attr_bool("selected", {
+                            let scope = scope.clone();
+                            move || scope.get().is_empty()
+                        })
+                        .text(env.t.t("ui_all_libraries")),
+                )
+                .children(libraries.iter().map(|c| {
+                    let (id, scope) = (c.id.clone(), scope.clone());
+                    option()
+                        .attr("value", c.id.clone())
+                        .attr_bool("selected", move || scope.get() == id)
+                        .text(format!("{} ({})", c.name, c.count))
+                        .into_view()
+                }))
+        };
         let here = router.location().path;
         let item = |path: &str, icon: &str, key: &str| {
             let href = env.path(path);
@@ -84,12 +125,13 @@ pub(crate) fn sidebar(env: &Env, router: &Router) -> View {
             entry
         };
         div()
+            .child(div().class("sc-picker").child(picker))
             .child(item("/books", "grid", "ui_nav_library"))
             .child(item("/authors", "users", "ui_nav_authors"))
             .child(item("/series", "layers", "ui_nav_series"))
-            .child(item("/collections", "folder", "ui_nav_collections"))
             .child(item("/tags", "star", "ui_nav_tags"))
             .child(item("/devices", "cpu", "ui_nav_devices"))
+            .child(item("/metadata", "refresh", "ui_nav_metadata"))
             .into_view()
     })
 }
@@ -200,7 +242,12 @@ pub(crate) fn library(env: &Env, state: &State, router: &Router) -> View {
     View::dynamic(move || {
         let location = router.location();
         let query = BookQuery::from_pairs(&location.query_pairs());
-        (env.ask)(Request::Books(query.clone()));
+        // The library chosen narrows the books, unless the address names a collection itself.
+        let mut asked = query.clone();
+        if asked.collection.is_empty() {
+            asked.collection = env.scope.get();
+        }
+        (env.ask)(Request::Books(asked));
         state.books.set(None);
         let (env, state, router) = (env.clone(), state.clone(), router.clone());
         let shown = query.clone();
@@ -335,23 +382,17 @@ fn results(env: &Env, state: &State, query: &BookQuery) -> View {
 /// A list of names with how many books each holds, each a link to those books.
 #[must_use]
 pub(crate) fn facets(env: &Env, state: &State, kind: Kind) -> View {
+    match kind {
+        Kind::Authors => return authors(env, state),
+        Kind::Series => return series(env, state),
+        Kind::Collections | Kind::Tags => {}
+    }
     let (env, state) = (env.clone(), state.clone());
-    let (title_key, name) = match kind {
-        Kind::Authors => ("ui_nav_authors", "author"),
-        Kind::Series => ("ui_nav_series", "series"),
-        Kind::Collections => ("ui_nav_collections", "collection"),
-        Kind::Tags => ("ui_nav_tags", "tag"),
-    };
+    let (title_key, name) = ("ui_nav_tags", "tag");
     let list = {
         let env = env.clone();
         move || -> View {
-            let signal = match kind {
-                Kind::Authors => &state.authors,
-                Kind::Series => &state.series,
-                Kind::Collections => &state.collections,
-                Kind::Tags => &state.tags,
-            };
-            let Some(items) = signal.get() else {
+            let Some(items) = state.tags.get() else {
                 return waiting(&env);
             };
             if items.is_empty() {
@@ -508,15 +549,10 @@ pub(crate) fn book(env: &Env, state: &State, id: String) -> View {
                     .child(link(&href).class("sc-quiet").text(label)),
             );
         }
-        let href = env.library(&BookQuery::default().with("collection", &book.collection.id));
         facts = facts.child(
             div()
                 .child(span().class("sc-muted").text(env.t.t("ui_collection")))
-                .child(
-                    link(&href)
-                        .class("sc-quiet")
-                        .text(book.collection.name.clone()),
-                ),
+                .child(span().text(book.collection.name.clone())),
         );
         if let Some(year) = book.year {
             facts = facts.child(
@@ -668,4 +704,296 @@ pub(crate) fn book(env: &Env, state: &State, id: String) -> View {
 #[must_use]
 pub fn quote(text: &str) -> String {
     encode(text)
+}
+
+// ── Authors and series ───────────────────────────────────────────────────────
+
+/// The first letters of a name's first and last words: what stands where there is no photo.
+fn initials(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let first = words.first().and_then(|w| w.chars().next());
+    let last = words
+        .last()
+        .filter(|_| words.len() > 1)
+        .and_then(|w| w.chars().next());
+    first
+        .into_iter()
+        .chain(last)
+        .flat_map(char::to_uppercase)
+        .collect()
+}
+
+/// A text box that narrows a list as it is typed in. The words typed are in the signal.
+fn filter_box(env: &Env, typed: &Signal<String>, placeholder_key: &str) -> Element {
+    let on_type = typed.clone();
+    input()
+        .attr("type", "search")
+        .attr("id", "filter")
+        .attr("placeholder", env.t.t(placeholder_key))
+        .class("sc-input sc-filter")
+        .on_input(move |v| on_type.set(v.to_lowercase()))
+}
+
+fn author_card(env: &Env, author: &Author) -> Element {
+    let href = env.library(&BookQuery::default().with("author", &author.id));
+    let picture = if author.has_photo {
+        img()
+            .class("sc-photo")
+            .attr("src", env.api(&format!("/authors/{}/photo", author.id)))
+            .attr("alt", author.name.clone())
+            .attr("loading", "lazy")
+    } else {
+        div()
+            .class("sc-photo sc-nophoto")
+            .child(span().text(initials(&author.name)))
+    };
+    link(&href)
+        .class("sc-card sc-person")
+        .attr("data-author", author.id.clone())
+        .child(div().class("sc-card-cover").child(picture))
+        .child(
+            div()
+                .class("sc-card-body sc-person-body")
+                .child(span().class("sc-card-title").text(author.name.clone()))
+                .child(
+                    p().class("sc-muted").text(
+                        env.t
+                            .tr("ui_books_n", &[("n", author.count.to_string().into())]),
+                    ),
+                ),
+        )
+}
+
+/// The authors as cards, by surname, narrowed by what is typed.
+pub(crate) fn authors(env: &Env, state: &State) -> View {
+    let (env, state) = (env.clone(), state.clone());
+    let typed = create_signal(String::new());
+    let list = {
+        let (env, typed) = (env.clone(), typed.clone());
+        move || -> View {
+            let Some(items) = state.authors.get() else {
+                return waiting(&env);
+            };
+            let words = typed.get();
+            let shown: Vec<&Author> = items
+                .iter()
+                .filter(|a| words.is_empty() || a.name.to_lowercase().contains(words.trim()))
+                .collect();
+            if shown.is_empty() {
+                return p()
+                    .class("fui-empty")
+                    .text(env.t.t("ui_nothing_here"))
+                    .into_view();
+            }
+            div()
+                .class("sc-grid sc-grid-people")
+                .children(shown.into_iter().map(|a| author_card(&env, a).into_view()))
+                .into_view()
+        }
+    };
+    div()
+        .class("sc-page")
+        .child(
+            div()
+                .class("sc-head")
+                .child(h1().text(env.t.t("ui_nav_authors")))
+                .child(filter_box(&env, &typed, "ui_filter_authors")),
+        )
+        .child(View::dynamic(list))
+        .into_view()
+}
+
+/// The picture of a series: up to three of its covers laid over each other, the first on top.
+fn stack(env: &Env, series: &SeriesCard) -> Element {
+    let mut pile = div().class("sc-stack").attr("aria-hidden", "true");
+    if series.covers.is_empty() {
+        return pile.child(
+            div()
+                .class("sc-cover sc-nocover sc-stack-0")
+                .child(span().text(series.name.chars().take(1).collect::<String>())),
+        );
+    }
+    for (i, id) in series.covers.iter().enumerate().rev() {
+        pile = pile.child(
+            img()
+                .class(format!("sc-cover sc-stack-{i}"))
+                .attr("src", env.api(&format!("/books/{id}/cover")))
+                .attr("alt", "")
+                .attr("loading", "lazy"),
+        );
+    }
+    pile
+}
+
+fn series_card(env: &Env, series: &SeriesCard) -> Element {
+    let href = env.library(&BookQuery::default().with("series", &series.id));
+    let mut body = div()
+        .class("sc-card-body")
+        .child(link(&href).class("sc-card-title").text(series.name.clone()));
+    if let Some(author) = &series.author {
+        let to = env.library(&BookQuery::default().with("author", &author.id));
+        body = body.child(link(&to).class("sc-quiet").text(author.name.clone()));
+    }
+    body = body.child(
+        p().class("sc-muted").text(
+            env.t
+                .tr("ui_books_n", &[("n", series.count.to_string().into())]),
+        ),
+    );
+    div()
+        .class("sc-card sc-series")
+        .attr("data-series", series.id.clone())
+        .child(
+            link(&href)
+                .class("sc-card-cover")
+                .attr("aria-label", series.name.clone())
+                .child(stack(env, series)),
+        )
+        .child(body)
+}
+
+/// The series as cards, by name, narrowed by what is typed (in the name or the author's).
+pub(crate) fn series(env: &Env, state: &State) -> View {
+    let (env, state) = (env.clone(), state.clone());
+    let typed = create_signal(String::new());
+    let list = {
+        let (env, typed) = (env.clone(), typed.clone());
+        move || -> View {
+            let Some(items) = state.series.get() else {
+                return waiting(&env);
+            };
+            let words = typed.get();
+            let shown: Vec<&SeriesCard> = items
+                .iter()
+                .filter(|s| {
+                    words.is_empty()
+                        || s.name.to_lowercase().contains(words.trim())
+                        || s.author
+                            .as_ref()
+                            .is_some_and(|a| a.name.to_lowercase().contains(words.trim()))
+                })
+                .collect();
+            if shown.is_empty() {
+                return p()
+                    .class("fui-empty")
+                    .text(env.t.t("ui_nothing_here"))
+                    .into_view();
+            }
+            div()
+                .class("sc-grid")
+                .children(shown.into_iter().map(|s| series_card(&env, s).into_view()))
+                .into_view()
+        }
+    };
+    div()
+        .class("sc-page")
+        .child(
+            div()
+                .class("sc-head")
+                .child(h1().text(env.t.t("ui_nav_series")))
+                .child(filter_box(&env, &typed, "ui_filter_series")),
+        )
+        .child(View::dynamic(list))
+        .into_view()
+}
+
+// ── Metadata ─────────────────────────────────────────────────────────────────
+
+/// Asks about the job now and again until the page is left; faster while it runs.
+fn watch_job(env: &Env, state: &State) {
+    fn tick(env: Env, state: State, alive: Rc<Cell<bool>>) {
+        (env.ask)(Request::Job {
+            from: state.job_offset.get_untracked(),
+        });
+        let wait = if state.job.get_untracked().running {
+            1500
+        } else {
+            6000
+        };
+        let _ = quench_ui::platform::after(wait, move || {
+            if alive.get() {
+                tick(env, state, alive);
+            }
+        });
+    }
+    let alive = Rc::new(Cell::new(true));
+    let gone = Rc::clone(&alive);
+    on_cleanup(move || gone.set(false));
+    tick(env.clone(), state.clone(), alive);
+}
+
+/// The metadata sync: what it does, a button to run it, and its log while it runs.
+pub(crate) fn metadata(env: &Env, state: &State) -> View {
+    watch_job(env, state);
+    let start = |env: &Env, retry: bool| {
+        let ask = Rc::clone(&env.ask);
+        move || {
+            ask(Request::StartJob(StartJob {
+                name: "metadata".to_string(),
+                retry,
+            }));
+            ask(Request::Job { from: 0 });
+        }
+    };
+    let status = {
+        let (env, job) = (env.clone(), state.job.clone());
+        move || -> View {
+            let job = job.get();
+            match (job.running, &job.error, &job.name) {
+                (true, _, _) => badge(&env.t.t("ui_job_running"), "blue").into_view(),
+                (false, Some(why), _) => p()
+                    .class("fui-notice fui-notice-error")
+                    .text(why.clone())
+                    .into_view(),
+                (false, None, Some(_)) => badge(&env.t.t("ui_job_finished"), "green").into_view(),
+                (false, None, None) => badge(&env.t.t("ui_job_idle"), "gray").into_view(),
+            }
+        }
+    };
+    let log = {
+        let log = state.job_log.clone();
+        move || -> View {
+            let text = log.get();
+            if text.is_empty() {
+                View::Empty
+            } else {
+                pre()
+                    .attr("id", "job-log")
+                    .class("sc-log")
+                    .text(text)
+                    .into_view()
+            }
+        }
+    };
+    let busy = state.job.clone();
+    div()
+        .class("sc-page")
+        .child(
+            div()
+                .class("sc-head")
+                .child(h1().text(env.t.t("ui_nav_metadata"))),
+        )
+        .child(p().class("sc-muted").text(env.t.t("ui_metadata_help")))
+        .child(
+            div()
+                .class("sc-actions")
+                .child(
+                    button()
+                        .attr("id", "run-metadata")
+                        .class("sc-btn sc-primary")
+                        .attr_bool("disabled", move || busy.get().running)
+                        .text(env.t.t("ui_metadata_run"))
+                        .on_click(start(env, false)),
+                )
+                .child(
+                    button()
+                        .attr("id", "retry-metadata")
+                        .class("sc-btn")
+                        .text(env.t.t("ui_metadata_retry"))
+                        .on_click(start(env, true)),
+                )
+                .child(View::dynamic(status)),
+        )
+        .child(View::dynamic(log))
+        .into_view()
 }

@@ -106,10 +106,53 @@ fn the_lists_to_browse_by_each_have_their_path() {
         (Kind::Tags, "/api/v1/tags"),
     ] {
         let (client, seen) = standin(|_| (200, "[]".to_string()));
-        let out = block_on(client.execute(Request::Facets(kind)));
-        assert_eq!(out, [Msg::Facets(kind, vec![])]);
+        let out = block_on(client.execute(Request::Facets(kind, String::new())));
+        let expected = match kind {
+            Kind::Authors => Msg::Authors(vec![]),
+            Kind::Series => Msg::Series(vec![]),
+            Kind::Collections | Kind::Tags => Msg::Facets(kind, vec![]),
+        };
+        assert_eq!(out, [expected]);
         assert_eq!(seen.borrow()[0].1, path);
     }
+}
+
+#[quench_test::test]
+fn the_job_is_read_from_an_offset_and_started_by_a_post() {
+    let (client, seen) = standin(|r| {
+        if r.method == "POST" {
+            (200, r#"{"started":true}"#.to_string())
+        } else {
+            (
+                200,
+                r#"{"name":"metadata","running":true,"error":null,"log":"x\n","offset":2}"#
+                    .to_string(),
+            )
+        }
+    });
+    let out = block_on(client.execute(Request::Job { from: 7 }));
+    assert!(matches!(out.as_slice(), [Msg::Job(j)] if j.running && j.offset == 2));
+    assert_eq!(
+        seen.borrow()[0],
+        ("GET".to_string(), "/api/v1/job?from=7".to_string())
+    );
+    let start = scriptorium_core::StartJob {
+        name: "metadata".into(),
+        retry: true,
+    };
+    let out = block_on(client.execute(Request::StartJob(start.clone())));
+    assert_eq!(out, [Msg::Started(true)]);
+    assert_eq!(
+        seen.borrow()[1],
+        ("POST".to_string(), "/api/v1/jobs".to_string())
+    );
+
+    // One that is running already answers 409: the app is told it was not started.
+    let (busy, _) = standin(|_| (409, r#"{"started":false}"#.to_string()));
+    assert_eq!(
+        block_on(busy.execute(Request::StartJob(start))),
+        [Msg::Started(false)]
+    );
 }
 
 #[quench_test::test]
@@ -283,3 +326,21 @@ fn taking_a_book_off_and_forgetting_a_device_use_delete() {
 }
 
 quench_test::main!();
+
+#[quench_test::test]
+fn the_lists_ask_for_the_library_chosen() {
+    for (kind, path) in [
+        (Kind::Authors, "/api/v1/authors?collection=ebooks%20a"),
+        (Kind::Series, "/api/v1/series?collection=ebooks%20a"),
+        (Kind::Tags, "/api/v1/tags?collection=ebooks%20a"),
+    ] {
+        let (client, seen) = standin(|_| (200, "[]".to_string()));
+        block_on(client.execute(Request::Facets(kind, "ebooks a".into())));
+        assert_eq!(seen.borrow()[0].1, path);
+    }
+    // Choosing a library is the host's own business (it keeps it); nothing is sent.
+    let (client, seen) = standin(|_| (200, "[]".to_string()));
+    let out = block_on(client.execute(Request::Library("ebooks".into())));
+    assert_eq!(out.len(), 0);
+    assert!(seen.borrow().is_empty());
+}

@@ -25,9 +25,13 @@ Names are read as people: `Cheek, Jason`, `J.R.R. Tolkien` and `Aronson E.` all 
 
 An EPUB's own package file is read as well, and laid over what the path says: the series (`calibre:series`, or an EPUB 3 collection) where the path did not name one, and the title where the folder only repeats the series name. The book's size is remembered, so an EPUB is opened again only when the file changed. What it said is applied at every scan, so a rescan does not undo it.
 
+## Names and ISBNs
+
+An author's name is kept in parts as well: `Mahanenko, Vasily` and `Vasily Mahanenko` give the given name `Vasily` and the surname `Mahanenko`; a name of one word is a surname only, and trailing initials (`Tolkien J. R. R.`) are the given name. The authors are listed by surname. Particles (`van`, `de`) are not split off: they stay in the surname the way the folder wrote it. The ISBN an EPUB names (`dc:identifier`, as `urn:isbn:...`, `ISBN ...` or plain) is kept when its check digit is right; it is what the [metadata sync](metadata.md) asks a cover by.
+
 ## Covers
 
-A cover image beside the book wins. Otherwise the cover of the EPUB is taken out and kept in `COVERS_DIR` (the books folder is never written to). Without a persistent `COVERS_DIR` the covers are taken out again after every restart.
+A cover image beside the book wins. Otherwise the cover of the EPUB is taken out and kept in `COVERS_DIR` (the books folder is never written to). A book with neither gets one from the [metadata sync](metadata.md) when it can. Without a persistent `COVERS_DIR` the covers are taken out again after every restart.
 
 ## Rescans
 

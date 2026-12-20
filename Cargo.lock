@@ -2002,6 +2002,7 @@ dependencies = [
  "forge-web",
  "quench-archive",
  "quench-auth",
+ "quench-client",
  "quench-core",
  "quench-db",
  "quench-http",

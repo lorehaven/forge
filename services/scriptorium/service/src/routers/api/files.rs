@@ -1,8 +1,8 @@
 //! The files of a book: a format to download or read, and the cover.
 
-use crate::domain::books;
 use crate::domain::books::Cover;
 use crate::domain::db::{books_dir, covers_dir};
+use crate::domain::{books, facets};
 use crate::routers::api::{ApiError, OptionalClaims, can, json_error};
 use quench_auth::domain::jwt::JwtConfig;
 use quench_core::bytes::Bytes;
@@ -101,7 +101,25 @@ pub async fn cover(
     })
 }
 
+/// The photo of an author, when one was found.
+#[get("/api/v1/authors/{id}/photo")]
+pub async fn photo(
+    Path(id): Path<String>,
+    Inject(db): Inject<Db>,
+    OptionalClaims(claims): OptionalClaims,
+    Inject(config): Inject<JwtConfig>,
+) -> Result<Response, ApiError> {
+    if !can(claims.as_ref(), &config, "read") {
+        return Ok(json_error(StatusCode::FORBIDDEN, "no read access here"));
+    }
+    Ok(match facets::author_photo(&db, &id).await? {
+        Some(name) => serve(&covers_dir(), &name, None).await,
+        None => json_error(StatusCode::NOT_FOUND, "no photo"),
+    })
+}
+
 pub fn register_routes() {
     let _ = file as fn(_, _, _, _, _) -> _;
     let _ = cover as fn(_, _, _, _) -> _;
+    let _ = photo as fn(_, _, _, _) -> _;
 }

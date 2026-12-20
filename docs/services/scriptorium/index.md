@@ -34,6 +34,7 @@ The foundry catalog module `scriptorium` (schema `scriptorium`) owns the tables.
 | [The library](library.md) | How the folder is read: paths, names, EPUB metadata, covers, rescans. |
 | [Reading](reader.md) | The EPUB reading view and how progress is kept. |
 | [Devices](devices.md) | The device manager, the sync, and working offline. |
+| [Metadata](metadata.md) | The sync that finds author photos and missing covers. |
 | [Configuration](configuration.md) | Environment, volumes. |
 | [Data](data.md) | Tables of the `scriptorium` schema. |
 | [Operations](operations.md) | Running, the cluster, health, failure modes. |

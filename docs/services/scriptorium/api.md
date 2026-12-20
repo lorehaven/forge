@@ -18,7 +18,15 @@ Errors are `{"error": "..."}` with the status: `400` for something the caller se
 | `GET /books/{id}` | read | One book with its formats, tags and the caller's state. |
 | `PUT /books/{id}/progress` | read | Body `{status?, percent?, locator?}`; the state after the change. `400` for a status that is not `unread`, `reading`, `read` or a percent outside 0 to 100. |
 | `PUT /books/{id}/tags` | write | Body `{tags: [...]}` replaces the tags (shared by everyone). |
-| `GET /authors`, `/series`, `/collections`, `/tags` | read | `[{id, name, count}]` by name. |
+| `GET /authors?collection=` | read | `[{id, name, given, surname, count, has_photo}]` by surname. |
+| `GET /authors/{id}/photo` | read | The photo the metadata sync kept; `404` without one. |
+| `GET /series?collection=` | read | `[{id, name, author, count, covers}]` by name: `author` is the main author of the first book (or `null`), `covers` are the ids of up to three books that have a cover. |
+| `GET /collections` | read | `[{id, name, count}]` by name: the libraries. |
+| `GET /tags?collection=` | read | `[{id, name, count}]` by name. |
+
+`?collection=` on `/authors`, `/series` and `/tags` narrows the answer (and the counts) to the books of that collection; without it, or empty, it is all of them.
+| `POST /jobs` | write | Body `{name: "metadata", retry?}` starts the [metadata sync](metadata.md): `{started: true}`, or `409 {started: false}` when one is running. |
+| `GET /job?from=` | read | `{name, running, error, log, offset}`: the log from the offset (bytes) given; ask again from the `offset` returned. |
 | `POST /scan` | write | Reads the books folder now: `{books, files, missing}`. |
 
 ## Files and reading
@@ -43,4 +51,4 @@ Errors are `{"error": "..."}` with the status: `400` for something the caller se
 
 ## Browser routes
 
-`/ui`, `/ui/home`, `/ui/books`, `/ui/books/{id}`, `/ui/read/{id}`, `/ui/authors`, `/ui/series`, `/ui/collections`, `/ui/tags`, `/ui/devices` and `/ui/devices/{id}` all serve the same page: the browser client draws the screen from the path. `/ui/assets/*` are the client, its style and scripts. The sign-in routes (`/ui/login`, `/ui/auth/callback`, `/ui/logout`, `/ui/status`, `/ui/refresh`) are the shared ones, see [Common service runtime](../common-runtime.md).
+`/ui`, `/ui/home`, `/ui/books`, `/ui/books/{id}`, `/ui/read/{id}`, `/ui/authors`, `/ui/series`, `/ui/tags`, `/ui/metadata`, `/ui/devices` and `/ui/devices/{id}` all serve the same page: the browser client draws the screen from the path. `/ui/assets/*` are the client, its style and scripts. The sign-in routes (`/ui/login`, `/ui/auth/callback`, `/ui/logout`, `/ui/status`, `/ui/refresh`) are the shared ones, see [Common service runtime](../common-runtime.md).

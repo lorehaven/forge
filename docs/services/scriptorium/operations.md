@@ -33,6 +33,10 @@ Image `scriptorium`, built from `images/Dockerfile.alpine` with `RESOURCE_DIR=we
 
 Release order: Foundry first (its image carries the migrations), then Gatehouse (the client, the permission block and the home card), then Scriptorium.
 
+## Outbound traffic
+
+Only the [metadata sync](metadata.md) goes out: to `openlibrary.org`, `covers.openlibrary.org`, `en.wikipedia.org` and `upload.wikimedia.org` over HTTPS. A cluster that allows no outbound traffic only loses that job; everything else works from the folder and the database.
+
 ## Health
 
 `/health`, `/health/live`, `/health/ready` ([Common service runtime](../common-runtime.md)). The service is ready after Gatehouse's `/health/ready` answers 2xx. A scan error does not affect readiness.
@@ -49,6 +53,8 @@ Release order: Foundry first (its image carries the migrations), then Gatehouse 
 | `503` "the books folder cannot be read" | `BOOKS_DIR` missing or not mounted. The service stays up and rescans at the next interval. |
 | Library empty after the first start | The first scan is still running (it reads every EPUB once), or `BOOKS_DIR` holds no readable formats. See the log line. |
 | A progress or device write answers `400` "that person or book does not exist" | The caller is not in the realm's users (with authentication off: no `dev` user), or the book is gone. |
+| The metadata sync says "do not answer" and stops | Ten requests in a row failed: no network, or the sites refuse the service. What was not answered is not marked as looked for, so the next run tries it again. |
+| An author or book has no picture although it exists online | The sync is strict (the name or title must match, and an author's Wikipedia page must describe a writer); a wrong picture is worse than none. Look again with **Look again for those not found**. |
 | Covers missing after a restart | `COVERS_DIR` is not persistent; they are taken out again at the next scan. |
 | A book disappeared from lists | Its files are gone from the folder: it is marked missing, its progress is kept. |
 | `404` "the browser client is not installed on this server" | `app.wasm` not in `WEB_DIR`. |

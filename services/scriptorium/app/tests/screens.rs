@@ -11,8 +11,8 @@ use quench_ui::test_renderer::NodeId;
 use scriptorium_app::live::Kind;
 use scriptorium_app::{Msg, Request, Scriptorium, Setup, scriptorium};
 use scriptorium_core::{
-    Book, BookDevice, BookPage, BookQuery, Device, DeviceDetail, Facet, Holding, NewDevice,
-    ReaderInfo,
+    Author, Book, BookDevice, BookPage, BookQuery, Device, DeviceDetail, Facet, Holding, Job,
+    NewDevice, ReaderInfo, SeriesCard,
 };
 
 type Asked = Rc<RefCell<Vec<Request>>>;
@@ -49,6 +49,12 @@ impl Live {
 }
 
 fn live(path: &str) -> Live {
+    live_in(path, "")
+}
+
+fn live_in(path: &str, library: &str) -> Live {
+    // Timers move only when told to: the metadata page polls the job, and with none installed a timer runs at once.
+    quench_ui::platform::install(Rc::new(quench_ui::platform::ManualPlatform::new()));
     let asked: Asked = Rc::default();
     let log = asked.clone();
     let history = Rc::new(MemoryHistory::new(path));
@@ -57,6 +63,7 @@ fn live(path: &str) -> Live {
         Setup {
             base: "/scriptorium".into(),
             language: "en-US".into(),
+            library: library.into(),
             login_url: "/scriptorium/ui/login".into(),
             history,
         },
@@ -147,22 +154,211 @@ fn an_empty_answer_says_so() {
 }
 
 #[quench_test::test]
-fn the_lists_to_browse_by_link_to_their_books() {
+fn the_authors_are_cards_with_a_photo_or_initials_and_a_filter_narrows_them() {
     let app = live("/scriptorium/ui/authors");
-    assert!(app.asked().contains(&Request::Facets(Kind::Authors)));
-    app.send(Msg::Facets(
-        Kind::Authors,
-        vec![Facet {
-            id: "a1".into(),
-            name: "Vasily Mahanenko".into(),
-            count: 5,
-        }],
-    ));
-    let row = find(&app.r, "a", ("data-facet", "a1"));
+    assert!(
+        app.asked()
+            .contains(&Request::Facets(Kind::Authors, String::new()))
+    );
+    let author = |id: &str, name: &str, has_photo: bool| Author {
+        id: id.into(),
+        name: name.into(),
+        given: String::new(),
+        surname: String::new(),
+        count: 5,
+        has_photo,
+    };
+    app.send(Msg::Authors(vec![
+        author("a1", "Vasily Mahanenko", true),
+        author("a2", "Ann Leckie", false),
+    ]));
+    let card = find(&app.r, "a", ("data-author", "a1"));
     assert_eq!(
-        app.r.attr(row, "href").as_deref(),
+        app.r.attr(card, "href").as_deref(),
         Some("/scriptorium/ui/books?author=a1")
     );
+    let photo = find(&app.r, "img", ("alt", "Vasily Mahanenko"));
+    assert_eq!(
+        app.r.attr(photo, "src").as_deref(),
+        Some("/scriptorium/api/v1/authors/a1/photo")
+    );
+    // No photo: the initials stand in.
+    assert!(app.text().contains("AL"));
+    app.r.fire(
+        find(&app.r, "input", ("id", "filter")),
+        &Event::Input("leck".into()),
+    );
+    assert!(app.text().contains("Ann Leckie"));
+    assert!(!app.text().contains("Vasily Mahanenko"));
+}
+
+#[quench_test::test]
+fn a_series_is_a_card_with_its_author_and_a_stack_of_covers() {
+    let app = live("/scriptorium/ui/series");
+    assert!(
+        app.asked()
+            .contains(&Request::Facets(Kind::Series, String::new()))
+    );
+    app.send(Msg::Series(vec![
+        SeriesCard {
+            id: "s1".into(),
+            name: "Solo".into(),
+            author: Some(facet("a1", "Vasily Mahanenko")),
+            count: 3,
+            covers: vec!["b1".into(), "b2".into()],
+        },
+        SeriesCard {
+            id: "s2".into(),
+            name: "Other".into(),
+            author: None,
+            count: 1,
+            covers: vec![],
+        },
+    ]));
+    let card = find(&app.r, "div", ("data-series", "s1"));
+    let html = app.r.outer_html(card);
+    assert!(
+        html.contains("/scriptorium/api/v1/books/b1/cover"),
+        "{html}"
+    );
+    assert!(
+        html.contains("/scriptorium/api/v1/books/b2/cover"),
+        "{html}"
+    );
+    assert!(html.contains("Vasily Mahanenko") && html.contains("/scriptorium/ui/books?author=a1"));
+    assert!(html.contains("/scriptorium/ui/books?series=s1"));
+    // A filter finds a series by its author as well.
+    app.r.fire(
+        find(&app.r, "input", ("id", "filter")),
+        &Event::Input("mahanenko".into()),
+    );
+    assert!(app.text().contains("Solo") && !app.text().contains("Other"));
+}
+
+#[quench_test::test]
+fn the_tags_link_to_their_books() {
+    let app = live("/scriptorium/ui/tags");
+    assert!(
+        app.asked()
+            .contains(&Request::Facets(Kind::Tags, String::new()))
+    );
+    app.send(Msg::Facets(Kind::Tags, vec![facet("litrpg", "litrpg")]));
+    let row = find(&app.r, "a", ("data-facet", "litrpg"));
+    assert_eq!(
+        app.r.attr(row, "href").as_deref(),
+        Some("/scriptorium/ui/books?tag=litrpg")
+    );
+}
+
+#[quench_test::test]
+fn the_library_chosen_narrows_the_books_and_every_list_and_is_kept() {
+    // The one chosen last time is the one used from the start.
+    let app = live_in("/scriptorium/ui/books", "psychology");
+    let asked = app.asked();
+    assert!(asked.contains(&Request::Facets(Kind::Collections, String::new())));
+    assert!(
+        asked
+            .iter()
+            .any(|r| matches!(r, Request::Books(q) if q.collection == "psychology"))
+    );
+    app.send(Msg::Facets(
+        Kind::Collections,
+        vec![
+            Facet {
+                id: "ebooks".into(),
+                name: "ebooks".into(),
+                count: 3,
+            },
+            Facet {
+                id: "psychology".into(),
+                name: "psychology".into(),
+                count: 1,
+            },
+        ],
+    ));
+    let picker = find(&app.r, "select", ("id", "library"));
+    assert!(app.r.text_of(picker).contains("All libraries"));
+    assert!(app.r.text_of(picker).contains("ebooks (3)"));
+
+    // Choosing another asks for its books and is handed to the host to keep.
+    app.r.fire(picker, &Event::Input("ebooks".into()));
+    let asked = app.asked();
+    assert!(asked.contains(&Request::Library("ebooks".into())));
+    assert!(
+        asked
+            .iter()
+            .any(|r| matches!(r, Request::Books(q) if q.collection == "ebooks"))
+    );
+
+    // The lists ask for the library too, and again when it changes.
+    let nav = live_in("/scriptorium/ui/authors", "ebooks");
+    assert!(
+        nav.asked()
+            .contains(&Request::Facets(Kind::Authors, "ebooks".into()))
+    );
+    nav.send(Msg::Facets(
+        Kind::Collections,
+        vec![Facet {
+            id: "ebooks".into(),
+            name: "ebooks".into(),
+            count: 3,
+        }],
+    ));
+    nav.r.fire(
+        find(&nav.r, "select", ("id", "library")),
+        &Event::Input(String::new()),
+    );
+    let asked = nav.asked();
+    assert!(asked.contains(&Request::Library(String::new())));
+    assert_eq!(
+        asked.last(),
+        Some(&Request::Facets(Kind::Authors, String::new()))
+    );
+
+    // A library that is gone is dropped from the choice.
+    let gone = live_in("/scriptorium/ui/books", "removed");
+    gone.send(Msg::Facets(
+        Kind::Collections,
+        vec![Facet {
+            id: "ebooks".into(),
+            name: "ebooks".into(),
+            count: 3,
+        }],
+    ));
+    assert!(gone.asked().contains(&Request::Library(String::new())));
+
+    // There is no tab of libraries any more.
+    assert!(!app.r.html().contains("data-nav=\"collections\""));
+}
+
+#[quench_test::test]
+fn the_metadata_page_starts_the_sync_and_shows_its_log_as_it_grows() {
+    let app = live("/scriptorium/ui/metadata");
+    assert!(app.asked().contains(&Request::Job { from: 0 }));
+    app.click("button", "run-metadata");
+    let asked = app.asked();
+    assert!(
+        asked
+            .iter()
+            .any(|r| matches!(r, Request::StartJob(j) if j.name == "metadata" && !j.retry))
+    );
+    app.click("button", "retry-metadata");
+    assert!(
+        app.asked()
+            .iter()
+            .any(|r| matches!(r, Request::StartJob(j) if j.retry))
+    );
+    let job = |log: &str, offset: u64, running: bool| Job {
+        name: Some("metadata".into()),
+        running,
+        error: None,
+        log: log.into(),
+        offset,
+    };
+    app.send(Msg::Job(Box::new(job("one\n", 4, true))));
+    app.send(Msg::Job(Box::new(job("two\n", 8, false))));
+    let log = app.r.text_of(find(&app.r, "pre", ("id", "job-log")));
+    assert_eq!(log, "one\ntwo\n");
 }
 
 #[quench_test::test]

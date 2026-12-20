@@ -9,7 +9,8 @@ use quench_serde::{Deserialize, Serialize};
 use scriptorium_app::live::Kind;
 use scriptorium_app::{Msg, Request};
 use scriptorium_core::{
-    Book, BookDevice, BookPage, Device, DeviceDetail, Facet, Me, Progress, QueueBook, ReaderInfo,
+    Author, Book, BookDevice, BookPage, Device, DeviceDetail, Facet, Job, Me, Progress, QueueBook,
+    ReaderInfo, SeriesCard, Started,
 };
 
 /// A request to send, under the service's prefix.
@@ -153,6 +154,42 @@ impl<T: Transport> Client<T> {
             .map_err(|e| Failure::Offline(format!("the answer is unreadable: {e}")))
     }
 
+    /// A list of what books are browsed by.
+    async fn facets(&self, kind: Kind, library: &str) -> Msg {
+        let scope = if library.is_empty() {
+            String::new()
+        } else {
+            format!("?collection={}", segment(library))
+        };
+        match kind {
+            Kind::Authors => match self
+                .get::<Vec<Author>>(format!("/api/v1/authors{scope}"))
+                .await
+            {
+                Ok(list) => Msg::Authors(list),
+                Err(failure) => failure.read(),
+            },
+            Kind::Series => match self
+                .get::<Vec<SeriesCard>>(format!("/api/v1/series{scope}"))
+                .await
+            {
+                Ok(list) => Msg::Series(list),
+                Err(failure) => failure.read(),
+            },
+            Kind::Collections | Kind::Tags => {
+                let path = if kind == Kind::Collections {
+                    "/api/v1/collections".to_string()
+                } else {
+                    format!("/api/v1/tags{scope}")
+                };
+                match self.get::<Vec<Facet>>(path).await {
+                    Ok(list) => Msg::Facets(kind, list),
+                    Err(failure) => failure.read(),
+                }
+            }
+        }
+    }
+
     async fn devices(&self) -> Msg {
         match self.get::<Vec<Device>>("/api/v1/devices".into()).await {
             Ok(list) => Msg::Devices(list),
@@ -234,7 +271,7 @@ impl<T: Transport> Client<T> {
     /// What the host tells the app about a request. `Language` is the browser's own business.
     pub async fn execute(&self, request: Request) -> Vec<Msg> {
         match request {
-            Request::Language(_) => vec![],
+            Request::Language(_) | Request::Library(_) => vec![],
             Request::Startup => match self.get::<Me>("/api/v1/me".into()).await {
                 Ok(me) => vec![Msg::Me(me.username)],
                 Err(Failure::SignedOut) => vec![Msg::SignedOut],
@@ -279,18 +316,23 @@ impl<T: Transport> Client<T> {
                 Ok(info) => Msg::Reader(Box::new(info)),
                 Err(failure) => failure.read(),
             }],
-            Request::Facets(kind) => {
-                let path = match kind {
-                    Kind::Authors => "/api/v1/authors",
-                    Kind::Series => "/api/v1/series",
-                    Kind::Collections => "/api/v1/collections",
-                    Kind::Tags => "/api/v1/tags",
-                };
-                vec![match self.get::<Vec<Facet>>(path.into()).await {
-                    Ok(list) => Msg::Facets(kind, list),
-                    Err(failure) => failure.read(),
-                }]
-            }
+            Request::Facets(kind, library) => vec![self.facets(kind, &library).await],
+            Request::Job { from } => vec![match self
+                .get::<Job>(format!("/api/v1/job?from={from}"))
+                .await
+            {
+                Ok(job) => Msg::Job(Box::new(job)),
+                Err(failure) => failure.read(),
+            }],
+            Request::StartJob(job) => vec![match self
+                .send::<_, Started>("POST", "/api/v1/jobs".into(), &job)
+                .await
+            {
+                Ok(started) => Msg::Started(started.started),
+                // One is running already.
+                Err(Failure::Other(409, _)) => Msg::Started(false),
+                Err(failure) => failure.write(),
+            }],
             Request::Devices => vec![self.devices().await],
             Request::Device(id) => vec![self.device(&id).await],
             Request::BookDevices(book) => vec![self.book_devices(&book).await],

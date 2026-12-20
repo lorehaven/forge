@@ -1,0 +1,63 @@
+[[migrations]]
+id = "0004-metadata"
+author = "scriptorium-service"
+since = "0.1.0"
+
+# An author's name in its parts, and what is known of them from outside: a photo kept in the covers folder (`photo`, a file name), where
+# it came from (`photo_source`: `openlibrary` or `wikipedia`), the Open Library id the lookup matched, and when it was last looked for, so a
+# run does not ask again about someone no catalogue has a picture of. `name` stays the display name, `sort` "Surname, Given".
+[[migrations.changes]]
+sql = """
+ALTER TABLE ${schema}.authors
+    ADD COLUMN IF NOT EXISTS given_name TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS surname TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS photo TEXT,
+    ADD COLUMN IF NOT EXISTS photo_source TEXT,
+    ADD COLUMN IF NOT EXISTS photo_checked_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS ol_key TEXT;
+"""
+
+# Authors that were stored before the parts were: `sort` is "Surname, Given", or the one name of a person known by one.
+[[migrations.changes]]
+sql = """
+UPDATE ${schema}.authors
+   SET surname = BTRIM(SPLIT_PART(sort, ',', 1)),
+       given_name = CASE WHEN POSITION(',' IN sort) > 0 THEN BTRIM(SUBSTR(sort, POSITION(',' IN sort) + 1)) ELSE '' END
+ WHERE surname = '';
+"""
+
+# A series belongs to its main author, and now says so.
+[[migrations.changes]]
+sql = """
+ALTER TABLE ${schema}.series
+    ADD COLUMN IF NOT EXISTS author_id TEXT REFERENCES ${schema}.authors(id) ON DELETE SET NULL;
+"""
+
+[[migrations.changes]]
+sql = """
+UPDATE ${schema}.series s
+   SET author_id = (
+       SELECT ba.author_id
+         FROM ${schema}.books b
+         JOIN ${schema}.book_authors ba ON ba.book_id = b.id AND ba.position = 0
+        WHERE b.series_id = s.id
+        ORDER BY b.series_index NULLS LAST
+        LIMIT 1)
+ WHERE s.author_id IS NULL;
+"""
+
+# What the lookups need and keep for a book: the ISBN its EPUB gives, a cover found online (a file name in the covers folder, where it
+# came from) and when one was last looked for.
+[[migrations.changes]]
+sql = """
+ALTER TABLE ${schema}.books
+    ADD COLUMN IF NOT EXISTS isbn TEXT,
+    ADD COLUMN IF NOT EXISTS cover_fetched TEXT,
+    ADD COLUMN IF NOT EXISTS cover_source TEXT,
+    ADD COLUMN IF NOT EXISTS cover_checked_at TIMESTAMPTZ;
+"""
+
+[[migrations.changes]]
+sql = """
+CREATE INDEX IF NOT EXISTS authors_sort_idx ON ${schema}.authors (LOWER(sort));
+"""

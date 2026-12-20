@@ -133,6 +133,61 @@ pub struct Facet {
     pub count: i64,
 }
 
+/// An author as the Authors page shows them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Author {
+    pub id: String,
+    /// As shown: "Given Surname".
+    pub name: String,
+    pub given: String,
+    pub surname: String,
+    /// How many books.
+    pub count: i64,
+    /// Whether a photo of them is held (`/api/v1/authors/{id}/photo`).
+    pub has_photo: bool,
+}
+
+/// A series as the Series page shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeriesCard {
+    pub id: String,
+    pub name: String,
+    /// Whose it is: the main author of its books.
+    pub author: Option<Facet>,
+    /// How many books.
+    pub count: i64,
+    /// Up to three of its books that have a cover, in reading order: the picture of the series is these laid over each other.
+    pub covers: Vec<String>,
+}
+
+/// The background job (the metadata sync): what it is doing and what it has written so far.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Job {
+    pub name: Option<String>,
+    pub running: bool,
+    pub error: Option<String>,
+    /// The log from the offset the caller asked for.
+    pub log: String,
+    /// Where the log ends: the offset to ask from next time.
+    pub offset: u64,
+}
+
+/// Starts a job.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartJob {
+    /// `metadata`.
+    pub name: String,
+    /// Look again for what an earlier run found nothing for.
+    #[serde(default)]
+    pub retry: bool,
+}
+
+/// Whether a job was started (not when one is running already).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Started {
+    pub started: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Book {
     pub id: String,

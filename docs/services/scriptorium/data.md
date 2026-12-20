@@ -14,15 +14,16 @@ Scriptorium owns the schema `scriptorium` (foundry module `scriptorium` 0.1.0, r
 | `0001-library` | `authors`, `series`, `books`, `book_authors`, `book_files`, `tags`, `book_tags`, `progress` and their indexes |
 | `0002-epub-metadata` | `books.cover_cache`, `meta_size`, `meta_title`, `meta_series`, `meta_series_index` |
 | `0003-devices` | `devices`, `device_books` and an index |
+| `0004-metadata` | `authors.given_name`, `surname`, `photo`, `photo_source`, `photo_checked_at`, `ol_key`; `series.author_id`; `books.isbn`, `cover_fetched`, `cover_source`, `cover_checked_at`; the index `authors_sort_idx`. Fills the name parts and the series authors of what is there |
 
 ## Library
 
 | Table | Holds |
 |---|---|
-| `authors` | `id`, `key` (unique, from the name), `name` (display), `sort` ("Surname, Given"). |
-| `series` | `id`, `key`, `name`. A series belongs to its main author, so two authors can both have a "Solo". |
-| `books` | One row per book, whatever formats it comes in: `id`, `key` (unique: its folder and file name under the books folder; what stays the same, so progress stays with it), `title`, `sort_key`, `collection`, `series_id`, `series_index`, `year`, `cover_path`, `cover_cache`, `opf_path`, `locked` (edited by hand: a rescan leaves it), `missing` (the files are gone), `scan_id`, `meta_*` (what the EPUB said, see [The library](library.md)), `added_at`, `updated_at`. |
-| `book_authors` | `(book_id, author_id)` and `position` (0 is the main author). |
+| `authors` | `id`, `key` (unique, from the name), `name` (display), `sort` ("Surname, Given"), `given_name` and `surname` (the parts of the name; the surname alone for a name of one word), `photo` (file under `COVERS_DIR`), `photo_source` (`openlibrary` or `wikipedia`), `photo_checked_at` (when the sync last looked), `ol_key` (the Open Library key). |
+| `series` | `id`, `key`, `name`, `author_id` (the main author of its first book). A series belongs to its main author, so two authors can both have a "Solo". |
+| `books` | One row per book, whatever formats it comes in: `id`, `key` (unique: its folder and file name under the books folder; what stays the same, so progress stays with it), `title`, `sort_key`, `collection`, `series_id`, `series_index`, `year`, `cover_path`, `cover_cache`, `isbn` (from the EPUB), `cover_fetched`, `cover_source`, `cover_checked_at` (a cover found online, see [Metadata](metadata.md)), `opf_path`, `locked` (edited by hand: a rescan leaves it), `missing` (the files are gone), `scan_id`, `meta_*` (what the EPUB said, see [The library](library.md)), `added_at`, `updated_at`. |
+| `book_authors` | `(book_id, author_id)` and `position` (0 is the main author). This is what gives a book its author or authors: a book has no `author_id` of its own, so a book of two authors is in both their lists. |
 | `book_files` | One row per format: `(book_id, format)`, `path` under the books folder, `size`. |
 | `tags`, `book_tags` | Shared tags: `name` is unique. |
 

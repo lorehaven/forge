@@ -1,0 +1,532 @@
+//! The metadata sync: pictures of the authors and the books that have none, from Open Library and Wikipedia.
+//!
+//! What the folder and the EPUBs say is kept as they say it; this only fills what is missing. A picture is taken only when what
+//! the catalogue found is plainly the same book or person (see `scriptorium_core::lookup`): a wrong picture is worse than none.
+//! What no catalogue has is noted with the time, so a run asks again only after a month (or when asked to retry).
+//!
+//! The pictures are files in the covers folder (`authors/<id>.jpg`, `fetched/<id>.jpg`); the books folder is never written to.
+
+use crate::domain::db::{ScriptoriumError, covers_dir, pool, schema};
+use crate::domain::jobs::Log;
+use quench_client::transport::Client;
+use quench_db::prelude::Db;
+use quench_serde::Deserialize;
+use scriptorium_core::lookup::{looks_like_writer, same_person, same_title};
+use scriptorium_core::{Person, encode};
+use std::time::Duration;
+
+/// How many answers in a row may fail before the run stops: the network is down, not the pictures missing.
+const MAX_DOWN: u32 = 10;
+/// A picture smaller than this is a placeholder, one larger is not a portrait.
+const MIN_IMAGE: usize = 2 * 1024;
+const MAX_IMAGE: usize = 6 * 1024 * 1024;
+const USER_AGENT: &str = "Scriptorium/0.1 (ebook library metadata sync)";
+
+/// Where the lookups go. Overridable, for a mirror or for tests.
+#[derive(Debug, Clone)]
+pub struct Sources {
+    /// `OPENLIBRARY_URL`.
+    pub openlibrary: String,
+    /// `OPENLIBRARY_COVERS_URL`.
+    pub covers: String,
+    /// `WIKIPEDIA_URL`.
+    pub wikipedia: String,
+    /// `METADATA_DELAY_MS`: the pause between two requests, to be polite.
+    pub delay: Duration,
+}
+
+impl Sources {
+    #[must_use]
+    pub fn from_env() -> Self {
+        let url = |name: &str, default: &str| {
+            quench_core::env::get_or(name, default)
+                .trim_end_matches('/')
+                .to_string()
+        };
+        Self {
+            openlibrary: url("OPENLIBRARY_URL", "https://openlibrary.org"),
+            covers: url("OPENLIBRARY_COVERS_URL", "https://covers.openlibrary.org"),
+            wikipedia: url("WIKIPEDIA_URL", "https://en.wikipedia.org"),
+            delay: Duration::from_millis(
+                quench_core::env::get_or("METADATA_DELAY_MS", "300")
+                    .parse()
+                    .unwrap_or(300),
+            ),
+        }
+    }
+
+    /// Whether a picture may be fetched from `url`: Wikimedia's image host, or the configured Wikipedia (a mirror).
+    fn allows_image(&self, url: &str) -> bool {
+        url.starts_with("https://upload.wikimedia.org/") || url.starts_with(&self.wikipedia)
+    }
+}
+
+/// The network did not answer.
+#[derive(Debug)]
+struct Down;
+
+#[derive(Debug, Default, Deserialize)]
+struct AuthorDocs {
+    #[serde(default)]
+    docs: Vec<AuthorDoc>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct AuthorDoc {
+    #[serde(default)]
+    key: String,
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct BookDocs {
+    #[serde(default)]
+    docs: Vec<BookDoc>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct BookDoc {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    author_name: Vec<String>,
+    #[serde(default)]
+    cover_i: Option<i64>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct Image {
+    #[serde(default)]
+    source: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct Summary {
+    #[serde(default, rename = "type")]
+    kind: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    thumbnail: Option<Image>,
+    #[serde(default)]
+    originalimage: Option<Image>,
+}
+
+/// A picture and where it came from.
+struct Photo {
+    bytes: Vec<u8>,
+    source: &'static str,
+}
+
+/// `jpg` or `png` when the bytes are a picture of a sensible size (an error page is not).
+fn extension(bytes: &[u8]) -> Option<&'static str> {
+    if !(MIN_IMAGE..=MAX_IMAGE).contains(&bytes.len()) {
+        return None;
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("jpg")
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Some("png")
+    } else {
+        None
+    }
+}
+
+fn client() -> Result<Client, String> {
+    Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent(USER_AGENT)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// A page of text: none when it is not there, `Down` when nobody answered.
+async fn text(http: &Client, url: &str, query: &[(&str, &str)]) -> Result<Option<String>, Down> {
+    let response = http.get(url).query(query).send().await.map_err(|_| Down)?;
+    if !response.status().is_success() {
+        return Ok(None);
+    }
+    response.text().await.map(Some).map_err(|_| Down)
+}
+
+/// A picture: none when it is not there or is not a picture.
+async fn picture(http: &Client, url: &str) -> Result<Option<Vec<u8>>, Down> {
+    let response = http.get(url).send().await.map_err(|_| Down)?;
+    if !response.status().is_success() {
+        return Ok(None);
+    }
+    let bytes = response.bytes().await.map_err(|_| Down)?.to_vec();
+    Ok(extension(&bytes).map(|_| bytes))
+}
+
+/// The Open Library id of this person, when its catalogue has them.
+async fn open_library_author(
+    http: &Client,
+    sources: &Sources,
+    person: &Person,
+) -> Result<Option<String>, Down> {
+    let url = format!("{}/search/authors.json", sources.openlibrary);
+    let Some(body) = text(http, &url, &[("q", person.name.as_str()), ("limit", "5")]).await? else {
+        return Ok(None);
+    };
+    let docs: AuthorDocs = quench_serde::json::from_str(&body).unwrap_or_default();
+    Ok(docs
+        .docs
+        .into_iter()
+        .find(|doc| !doc.key.is_empty() && same_person(person, &doc.name))
+        .map(|doc| doc.key))
+}
+
+/// A photo of the person: Open Library's, else Wikipedia's. Also the Open Library id found on the way.
+async fn author_photo(
+    http: &Client,
+    sources: &Sources,
+    person: &Person,
+    known_key: Option<&str>,
+) -> Result<(Option<Photo>, Option<String>), Down> {
+    let key = if let Some(key) = known_key {
+        Some(key.to_string())
+    } else {
+        let found = open_library_author(http, sources, person).await?;
+        tokio::time::sleep(sources.delay).await;
+        found
+    };
+    if let Some(key) = &key {
+        let url = format!("{}/a/olid/{key}-L.jpg?default=false", sources.covers);
+        if let Some(bytes) = picture(http, &url).await? {
+            return Ok((
+                Some(Photo {
+                    bytes,
+                    source: "openlibrary",
+                }),
+                key.clone().into(),
+            ));
+        }
+        tokio::time::sleep(sources.delay).await;
+    }
+    Ok((wikipedia_photo(http, sources, person).await?, key))
+}
+
+async fn wikipedia_photo(
+    http: &Client,
+    sources: &Sources,
+    person: &Person,
+) -> Result<Option<Photo>, Down> {
+    let url = format!(
+        "{}/api/rest_v1/page/summary/{}",
+        sources.wikipedia,
+        encode(&person.name.replace(' ', "_"))
+    );
+    let Some(body) = text(http, &url, &[]).await? else {
+        return Ok(None);
+    };
+    let summary: Summary = quench_serde::json::from_str(&body).unwrap_or_default();
+    let about_them = summary.kind == "standard"
+        && same_person(person, &summary.title)
+        && summary
+            .description
+            .as_deref()
+            .is_some_and(looks_like_writer);
+    if !about_them {
+        return Ok(None);
+    }
+    let Some(image) = summary
+        .thumbnail
+        .or(summary.originalimage)
+        .map(|image| image.source)
+        .filter(|source| sources.allows_image(source))
+    else {
+        return Ok(None);
+    };
+    tokio::time::sleep(sources.delay).await;
+    Ok(picture(http, &image).await?.map(|bytes| Photo {
+        bytes,
+        source: "wikipedia",
+    }))
+}
+
+/// A cover for the book: by its ISBN when it has one, else by title and author.
+async fn book_cover(
+    http: &Client,
+    sources: &Sources,
+    title: &str,
+    isbn: Option<&str>,
+    author: Option<&Person>,
+) -> Result<Option<Photo>, Down> {
+    let found = |bytes| Photo {
+        bytes,
+        source: "openlibrary",
+    };
+    if let Some(isbn) = isbn {
+        let url = format!("{}/b/isbn/{isbn}-L.jpg?default=false", sources.covers);
+        if let Some(bytes) = picture(http, &url).await? {
+            return Ok(Some(found(bytes)));
+        }
+        tokio::time::sleep(sources.delay).await;
+    }
+    let url = format!("{}/search.json", sources.openlibrary);
+    let mut query = vec![
+        ("title", title),
+        ("limit", "5"),
+        ("fields", "title,author_name,cover_i"),
+    ];
+    if let Some(author) = author {
+        query.push(("author", author.surname.as_str()));
+    }
+    let Some(body) = text(http, &url, &query).await? else {
+        return Ok(None);
+    };
+    let docs: BookDocs = quench_serde::json::from_str(&body).unwrap_or_default();
+    let cover = docs.docs.into_iter().find_map(|doc| {
+        let id = doc.cover_i?;
+        let title_fits = same_title(title, &doc.title);
+        let author_fits = author.is_none_or(|a| doc.author_name.iter().any(|n| same_person(a, n)));
+        (title_fits && author_fits).then_some(id)
+    });
+    let Some(id) = cover else {
+        return Ok(None);
+    };
+    tokio::time::sleep(sources.delay).await;
+    let url = format!("{}/b/id/{id}-L.jpg?default=false", sources.covers);
+    Ok(picture(http, &url).await?.map(found))
+}
+
+/// Keeps a picture in the covers folder under `folder`, written whole. The name to store, relative to the covers folder.
+async fn keep(folder: &str, id: &str, bytes: Vec<u8>) -> Result<String, ScriptoriumError> {
+    let extension = extension(&bytes).unwrap_or("jpg");
+    let name = format!("{folder}/{id}.{extension}");
+    let dir = covers_dir().join(folder);
+    let target = covers_dir().join(&name);
+    tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&dir)?;
+        let temp = target.with_extension("tmp");
+        std::fs::write(&temp, bytes)?;
+        std::fs::rename(&temp, &target)
+    })
+    .await
+    .map_err(|e| ScriptoriumError::Folder(e.to_string()))?
+    .map_err(|e| ScriptoriumError::Folder(e.to_string()))?;
+    Ok(name)
+}
+
+/// What one run did.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Counts {
+    pub found: u32,
+    pub nothing: u32,
+}
+
+fn person_of(name: String, given: String, surname: String) -> Person {
+    Person {
+        sort: if given.is_empty() {
+            surname.clone()
+        } else {
+            format!("{surname}, {given}")
+        },
+        name,
+        given,
+        surname,
+    }
+}
+
+async fn authors(
+    db: &Db,
+    http: &Client,
+    sources: &Sources,
+    retry: bool,
+    log: &Log,
+) -> Result<Counts, String> {
+    let pool = pool(db).map_err(|e| e.to_string())?;
+    let schema = schema();
+    let rows = pool
+        .query(
+            &format!(
+                "SELECT a.id, a.name, a.given_name, a.surname, a.ol_key FROM {schema}.authors a \
+                  WHERE a.photo IS NULL \
+                    AND EXISTS (SELECT 1 FROM {schema}.book_authors ba JOIN {schema}.books b ON b.id = ba.book_id AND NOT b.missing \
+                                 WHERE ba.author_id = a.id) \
+                    AND ($1 OR a.photo_checked_at IS NULL OR a.photo_checked_at < NOW() - INTERVAL '30 days') \
+                  ORDER BY LOWER(a.sort)"
+            ),
+            &[&retry],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    log.line(format!(
+        "authors without a photo to look for: {}",
+        rows.len()
+    ));
+    let (mut counts, mut down) = (Counts::default(), 0_u32);
+    for row in &rows {
+        let get = |e: quench_pg::Error| e.to_string();
+        let id: String = row.get("id").map_err(get)?;
+        let name: String = row.get("name").map_err(get)?;
+        let person = person_of(
+            name.clone(),
+            row.get("given_name").map_err(get)?,
+            row.get("surname").map_err(get)?,
+        );
+        let known: Option<String> = row.get("ol_key").map_err(get)?;
+        match author_photo(http, sources, &person, known.as_deref()).await {
+            Err(Down) => {
+                down += 1;
+                log.line(format!("  {name}: no answer"));
+                if down >= MAX_DOWN {
+                    return Err("the catalogues do not answer: stopping (try again later)".into());
+                }
+            }
+            Ok((photo, key)) => {
+                down = 0;
+                if save_author(db, &id, &name, photo, key, log).await? {
+                    counts.found += 1;
+                } else {
+                    counts.nothing += 1;
+                }
+            }
+        }
+        tokio::time::sleep(sources.delay).await;
+    }
+    Ok(counts)
+}
+
+/// Notes what was found of an author (a photo kept, or only that nobody has one). Whether there was a photo.
+async fn save_author(
+    db: &Db,
+    id: &str,
+    name: &str,
+    photo: Option<Photo>,
+    key: Option<String>,
+    log: &Log,
+) -> Result<bool, String> {
+    let pool = pool(db).map_err(|e| e.to_string())?;
+    let schema = schema();
+    let Some(photo) = photo else {
+        pool.execute(
+            &format!(
+                "UPDATE {schema}.authors SET ol_key = COALESCE($2, ol_key), photo_checked_at = NOW() WHERE id = $1"
+            ),
+            &[&id, &key],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        log.line(format!("  {name}: none found"));
+        return Ok(false);
+    };
+    let file = keep("authors", id, photo.bytes)
+        .await
+        .map_err(|e| e.to_string())?;
+    pool.execute(
+        &format!(
+            "UPDATE {schema}.authors SET photo = $2, photo_source = $3, ol_key = COALESCE($4, ol_key), \
+                    photo_checked_at = NOW() WHERE id = $1"
+        ),
+        &[&id, &file, &photo.source, &key],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    log.line(format!("  {name}: photo from {}", photo.source));
+    Ok(true)
+}
+
+async fn covers(
+    db: &Db,
+    http: &Client,
+    sources: &Sources,
+    retry: bool,
+    log: &Log,
+) -> Result<Counts, String> {
+    let pool = pool(db).map_err(|e| e.to_string())?;
+    let schema = schema();
+    let rows = pool
+        .query(
+            &format!(
+                "SELECT b.id, b.title, b.isbn, a.name AS author_name, a.given_name, a.surname \
+                   FROM {schema}.books b \
+                   LEFT JOIN {schema}.book_authors ba ON ba.book_id = b.id AND ba.position = 0 \
+                   LEFT JOIN {schema}.authors a ON a.id = ba.author_id \
+                  WHERE NOT b.missing AND b.cover_path IS NULL AND b.cover_cache IS NULL AND b.cover_fetched IS NULL \
+                    AND ($1 OR b.cover_checked_at IS NULL OR b.cover_checked_at < NOW() - INTERVAL '30 days') \
+                  ORDER BY b.sort_key"
+            ),
+            &[&retry],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    log.line(format!("books without a cover to look for: {}", rows.len()));
+    let (mut counts, mut down) = (Counts::default(), 0_u32);
+    for row in &rows {
+        let get = |e: quench_pg::Error| e.to_string();
+        let id: String = row.get("id").map_err(get)?;
+        let title: String = row.get("title").map_err(get)?;
+        let isbn: Option<String> = row.get("isbn").map_err(get)?;
+        let author_name: Option<String> = row.get("author_name").map_err(get)?;
+        let author = match author_name {
+            Some(name) => Some(person_of(
+                name,
+                row.get("given_name").map_err(get)?,
+                row.get("surname").map_err(get)?,
+            )),
+            None => None,
+        };
+        match book_cover(http, sources, &title, isbn.as_deref(), author.as_ref()).await {
+            Err(Down) => {
+                down += 1;
+                log.line(format!("  {title}: no answer"));
+                if down >= MAX_DOWN {
+                    return Err("the catalogues do not answer: stopping (try again later)".into());
+                }
+            }
+            Ok(Some(photo)) => {
+                down = 0;
+                let file = keep("fetched", &id, photo.bytes)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                pool.execute(
+                    &format!(
+                        "UPDATE {schema}.books SET cover_fetched = $2, cover_source = $3, cover_checked_at = NOW() WHERE id = $1"
+                    ),
+                    &[&id, &file, &photo.source],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+                log.line(format!("  {title}: cover from {}", photo.source));
+                counts.found += 1;
+            }
+            Ok(None) => {
+                down = 0;
+                pool.execute(
+                    &format!("UPDATE {schema}.books SET cover_checked_at = NOW() WHERE id = $1"),
+                    &[&id],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+                log.line(format!("  {title}: none found"));
+                counts.nothing += 1;
+            }
+        }
+        tokio::time::sleep(sources.delay).await;
+    }
+    Ok(counts)
+}
+
+/// The sync: photos for the authors that have none, then covers for the books that have none.
+///
+/// # Errors
+/// The reason the run stopped: the database failed, or the catalogues did not answer ten times in a row.
+pub async fn run(db: &Db, sources: &Sources, retry: bool, log: &Log) -> Result<(), String> {
+    let http = client()?;
+    let photos = authors(db, &http, sources, retry, log).await?;
+    log.line(format!(
+        "authors: {} photos found, {} without",
+        photos.found, photos.nothing
+    ));
+    let books = covers(db, &http, sources, retry, log).await?;
+    log.line(format!(
+        "books: {} covers found, {} without",
+        books.found, books.nothing
+    ));
+    Ok(())
+}

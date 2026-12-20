@@ -13,7 +13,6 @@ ui_nothing_here = Nothing here yet.
 ui_nav_library = Library
 ui_nav_authors = Authors
 ui_nav_series = Series
-ui_nav_collections = Collections
 ui_nav_tags = Tags
 
 # ── Library ──────────────────────────────────────────────────────────────────
@@ -74,3 +73,21 @@ ui_device_empty = Nothing on this device yet. Open a book and send it here.
 ui_forget_device = Forget this device
 ui_back_to_devices = ← Devices
 ui_add_first_device = Add a device to send books to
+
+# ── Authors, series, metadata ────────────────────────────────────────────────
+
+ui_nav_metadata = Metadata
+ui_filter_authors = Find an author
+ui_filter_series = Find a series or an author
+ui_books_n = Books: { $n }
+ui_metadata_help = Photos of the authors and covers of the books that have none are looked for at Open Library and Wikipedia. What the folder and the books say is never changed. Books and authors nobody has a picture of are not asked about again for a month.
+ui_metadata_run = Look for missing photos and covers
+ui_metadata_retry = Look again for those not found
+ui_job_running = Running…
+ui_job_finished = Finished
+ui_job_idle = Not run yet
+
+# ── Libraries ────────────────────────────────────────────────────────────────
+
+ui_library_label = Library
+ui_all_libraries = All libraries

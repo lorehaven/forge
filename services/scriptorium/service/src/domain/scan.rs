@@ -108,6 +108,7 @@ struct Known {
     title: Option<String>,
     series: Option<String>,
     index: Option<i32>,
+    isbn: Option<String>,
 }
 
 /// What the folder says, with what the EPUB says laid over it: the series a path did not name, and a title where the
@@ -150,13 +151,14 @@ async fn store(
             &format!(
                 "INSERT INTO {schema}.books \
                    (id, key, title, sort_key, collection, series_id, series_index, year, cover_path, opf_path, scan_id, \
-                    meta_size, meta_title, meta_series, meta_series_index) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) \
+                    meta_size, meta_title, meta_series, meta_series_index, isbn) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) \
                  ON CONFLICT (key) DO UPDATE SET \
                    scan_id = EXCLUDED.scan_id, missing = FALSE, \
                    cover_path = EXCLUDED.cover_path, opf_path = EXCLUDED.opf_path, \
                    meta_size = EXCLUDED.meta_size, meta_title = EXCLUDED.meta_title, \
                    meta_series = EXCLUDED.meta_series, meta_series_index = EXCLUDED.meta_series_index, \
+                   isbn = EXCLUDED.isbn, \
                    title = CASE WHEN {schema}.books.locked THEN {schema}.books.title ELSE EXCLUDED.title END, \
                    sort_key = CASE WHEN {schema}.books.locked THEN {schema}.books.sort_key ELSE EXCLUDED.sort_key END, \
                    series_id = CASE WHEN {schema}.books.locked THEN {schema}.books.series_id ELSE EXCLUDED.series_id END, \
@@ -180,6 +182,7 @@ async fn store(
                 &known.title,
                 &known.series,
                 &known.index,
+                &known.isbn,
             ],
         )
         .await?;
@@ -253,7 +256,7 @@ async fn read_known(
     });
     let before = pool
         .query_opt(
-            &format!("SELECT meta_size, meta_title, meta_series, meta_series_index FROM {schema}.books WHERE key = $1"),
+            &format!("SELECT meta_size, meta_title, meta_series, meta_series_index, isbn FROM {schema}.books WHERE key = $1"),
             &[&entry.key],
         )
         .await?;
@@ -263,6 +266,7 @@ async fn read_known(
             title: row.get("meta_title")?,
             series: row.get("meta_series")?,
             index: row.get("meta_series_index")?,
+            isbn: row.get("isbn")?,
         },
         None => Known::default(),
     };
@@ -283,6 +287,7 @@ async fn read_known(
             known.title = meta.title;
             known.series = meta.series;
             known.index = meta.series_index;
+            known.isbn = meta.isbn;
             cover = image;
         }
     }
@@ -357,7 +362,7 @@ async fn name_links(
         let row = pool
             .query_one(
                 &format!(
-                    "INSERT INTO {schema}.authors (id, key, name, sort) VALUES ($1, $2, $3, $4) \
+                    "INSERT INTO {schema}.authors (id, key, name, sort, given_name, surname) VALUES ($1, $2, $3, $4, $5, $6) \
                      ON CONFLICT (key) DO UPDATE SET key = EXCLUDED.key RETURNING id"
                 ),
                 &[
@@ -365,6 +370,8 @@ async fn name_links(
                     &author.key(),
                     &author.name,
                     &author.sort,
+                    &author.given,
+                    &author.surname,
                 ],
             )
             .await?;
@@ -382,10 +389,11 @@ async fn name_links(
             let row = pool
                 .query_one(
                     &format!(
-                        "INSERT INTO {schema}.series (id, key, name) VALUES ($1, $2, $3) \
-                         ON CONFLICT (key) DO UPDATE SET key = EXCLUDED.key RETURNING id"
+                        "INSERT INTO {schema}.series (id, key, name, author_id) VALUES ($1, $2, $3, $4) \
+                         ON CONFLICT (key) DO UPDATE SET author_id = COALESCE({schema}.series.author_id, EXCLUDED.author_id) \
+                         RETURNING id"
                     ),
-                    &[&Uuid::new_v4().to_string(), &key, name],
+                    &[&Uuid::new_v4().to_string(), &key, name, &author_ids.first()],
                 )
                 .await?;
             Some(row.get::<String, _>("id")?)

@@ -13,7 +13,6 @@ ui_nothing_here = Jeszcze nic tu nie ma.
 ui_nav_library = Biblioteka
 ui_nav_authors = Autorzy
 ui_nav_series = Serie
-ui_nav_collections = Kolekcje
 ui_nav_tags = Tagi
 
 # ── Biblioteka ───────────────────────────────────────────────────────────────
@@ -74,3 +73,21 @@ ui_device_empty = Na tym urządzeniu jeszcze nic nie ma. Otwórz książkę i wy
 ui_forget_device = Zapomnij to urządzenie
 ui_back_to_devices = ← Urządzenia
 ui_add_first_device = Dodaj urządzenie, na które wyślesz książki
+
+# ── Autorzy, serie, metadane ─────────────────────────────────────────────────
+
+ui_nav_metadata = Metadane
+ui_filter_authors = Znajdź autora
+ui_filter_series = Znajdź serię lub autora
+ui_books_n = Książki: { $n }
+ui_metadata_help = Zdjęcia autorów i okładki książek, które ich nie mają, są szukane w Open Library i Wikipedii. To, co mówią folder i same książki, nigdy się nie zmienia. O książki i autorów, których nikt nie ma w zbiorach, nie pytamy ponownie przez miesiąc.
+ui_metadata_run = Szukaj brakujących zdjęć i okładek
+ui_metadata_retry = Szukaj ponownie tego, czego nie znaleziono
+ui_job_running = W toku…
+ui_job_finished = Zakończono
+ui_job_idle = Jeszcze nie uruchamiano
+
+# ── Biblioteki ───────────────────────────────────────────────────────────────
+
+ui_library_label = Biblioteka
+ui_all_libraries = Wszystkie biblioteki

@@ -13,6 +13,7 @@ pub mod books;
 pub mod devices;
 pub mod facets;
 pub mod files;
+pub mod jobs;
 pub mod people;
 pub mod reader;
 pub mod scan;
@@ -58,6 +59,7 @@ pub fn register_routes() {
     devices::register_routes();
     facets::register_routes();
     files::register_routes();
+    jobs::register_routes();
     people::register_routes();
     reader::register_routes();
     scan::register_routes();

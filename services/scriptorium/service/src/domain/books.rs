@@ -15,7 +15,7 @@ pub struct Filter {
     pub status: Option<String>,
 }
 
-const COLUMNS: &str = "b.id, b.title, b.series_index, b.year, b.collection, b.series_id, b.cover_path, b.cover_cache, \
+const COLUMNS: &str = "b.id, b.title, b.series_index, b.year, b.collection, b.series_id, b.cover_path, b.cover_cache, b.cover_fetched, \
     COALESCE(p.status, 'unread') AS status, COALESCE(p.percent, 0) AS percent, \
     s.name AS series_name";
 
@@ -141,7 +141,7 @@ pub async fn file(db: &Db, id: &str, format: &str) -> Result<Option<String>, Scr
 pub enum Cover {
     /// An image next to the book: a path under the books folder.
     Beside(String),
-    /// One taken out of the EPUB: a name in the covers folder.
+    /// One taken out of the EPUB, or found online: a name in the covers folder.
     Cached(String),
 }
 
@@ -150,7 +150,9 @@ pub async fn cover(db: &Db, id: &str) -> Result<Option<Cover>, ScriptoriumError>
     let schema = schema();
     let row = pool
         .query_opt(
-            &format!("SELECT cover_path, cover_cache FROM {schema}.books WHERE id = $1"),
+            &format!(
+                "SELECT cover_path, cover_cache, cover_fetched FROM {schema}.books WHERE id = $1"
+            ),
             &[&id],
         )
         .await?;
@@ -161,10 +163,11 @@ pub async fn cover(db: &Db, id: &str) -> Result<Option<Cover>, ScriptoriumError>
         match (
             row.get::<Option<String>, _>("cover_path")?,
             row.get::<Option<String>, _>("cover_cache")?,
+            row.get::<Option<String>, _>("cover_fetched")?,
         ) {
-            (Some(path), _) => Some(Cover::Beside(path)),
-            (None, Some(name)) => Some(Cover::Cached(name)),
-            (None, None) => None,
+            (Some(path), _, _) => Some(Cover::Beside(path)),
+            (None, Some(name), _) | (None, None, Some(name)) => Some(Cover::Cached(name)),
+            (None, None, None) => None,
         },
     )
 }
@@ -253,7 +256,8 @@ fn book(row: &quench_pg::Row) -> Result<Book, ScriptoriumError> {
         formats: split("formats", ',')?,
         tags: split("tags", '\n')?,
         has_cover: row.get::<Option<String>, _>("cover_path")?.is_some()
-            || row.get::<Option<String>, _>("cover_cache")?.is_some(),
+            || row.get::<Option<String>, _>("cover_cache")?.is_some()
+            || row.get::<Option<String>, _>("cover_fetched")?.is_some(),
         status: row.get("status")?,
         percent: row.get("percent")?,
     })

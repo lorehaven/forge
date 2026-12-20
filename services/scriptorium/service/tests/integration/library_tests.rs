@@ -194,7 +194,7 @@ async fn books_are_browsed_by_author_series_collection_tag_and_text() {
     let shelf = shelf();
     scan::run_in(&db, &shelf.root).await.expect("scan");
 
-    let authors = facets::authors(&db).await.unwrap();
+    let authors = facets::authors(&db, "").await.unwrap();
     assert_eq!(
         authors
             .iter()
@@ -216,7 +216,7 @@ async fn books_are_browsed_by_author_series_collection_tag_and_text() {
     };
     assert_eq!(all(&db, &by_author).await, ["Solo", "Solo"]);
 
-    let series = facets::series(&db).await.unwrap();
+    let series = facets::series(&db, "").await.unwrap();
     assert_eq!(series.len(), 1);
     let by_series = Filter {
         series: Some(series[0].id.clone()),
@@ -263,7 +263,7 @@ async fn books_are_browsed_by_author_series_collection_tag_and_text() {
         .await
         .unwrap()
     );
-    let tags = facets::tags(&db).await.unwrap();
+    let tags = facets::tags(&db, "").await.unwrap();
     assert_eq!(
         tags.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
         ["classic", "favourite"]
@@ -273,6 +273,24 @@ async fn books_are_browsed_by_author_series_collection_tag_and_text() {
         ..Filter::default()
     };
     assert_eq!(all(&db, &by_tag).await, ["The Kite Runner"]);
+
+    // A library (a collection) narrows the lists of authors, series and tags to its books.
+    let names = |list: Vec<scriptorium_core::Author>| -> Vec<String> {
+        list.into_iter().map(|a| a.name).collect()
+    };
+    assert_eq!(
+        names(facets::authors(&db, "psychology").await.unwrap()),
+        ["E. Aronson"]
+    );
+    assert_eq!(
+        names(facets::authors(&db, "ebooks").await.unwrap()),
+        ["Khaled Hosseini", "Vasily Mahanenko"]
+    );
+    assert!(facets::series(&db, "psychology").await.unwrap().is_empty());
+    assert_eq!(facets::series(&db, "ebooks").await.unwrap().len(), 1);
+    assert!(facets::tags(&db, "psychology").await.unwrap().is_empty());
+    assert_eq!(facets::tags(&db, "ebooks").await.unwrap().len(), 2);
+    assert!(facets::authors(&db, "nowhere").await.unwrap().is_empty());
     let by_name = Filter {
         text: Some("Mahanenko".into()),
         ..Filter::default()
