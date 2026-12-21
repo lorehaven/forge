@@ -1,0 +1,11 @@
+# Android only: the version is the surface crate's (the service and the browser client version on their own).
+[artifacts.programs.scriptorium]
+program = "dev.lorehaven.scriptorium"
+dir = "services/scriptorium"
+version_file = "surface/Cargo.toml"
+
+[[artifacts.programs.scriptorium.targets]]
+platform = "android"
+format = "apk"
+build = ["quench", "build", "apk", "--release"]
+file = "dist/scriptorium-${version_name}-${version_code}.apk"

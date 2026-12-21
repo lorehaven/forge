@@ -40,4 +40,4 @@ quench android build-native --release
 - A book's own styles, fonts, tables and footnote links are not followed.
 - Tags and collections are not browsable.
 - Syncing happens while the app is open, not in the background.
-- No release signing and no CI release.
+- No release key yet: `anvil artifact release scriptorium` needs `services/scriptorium/release.keystore` (alias `release`) and the passwords in `QUENCH_KEYSTORE_PASSWORD` and `QUENCH_KEY_PASSWORD`; Conveyor needs the secret `SCRIPTORIUM_KEYSTORE_B64`.
