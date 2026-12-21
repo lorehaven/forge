@@ -1,0 +1,31 @@
+[package]
+name = "scriptorium-reader"
+autotests = false
+version = "0.1.0"
+edition.workspace = true
+publish = false
+authors = { workspace = true }
+homepage = { workspace = true }
+repository = { workspace = true }
+license = { workspace = true }
+
+# An EPUB opened on the device and cut into screen-sized pages. No screen in it: the caller says how wide text is.
+[lib]
+name = "scriptorium_reader"
+path = "src/lib.rs"
+
+[dependencies]
+quench-archive = { workspace = true }
+quench-html = { workspace = true }
+scriptorium-core = { workspace = true }
+
+[dev-dependencies]
+quench-test = { workspace = true }
+
+[[test]]
+name = "unit"
+path = "tests/unit.rs"
+harness = false
+
+[lints]
+workspace = true

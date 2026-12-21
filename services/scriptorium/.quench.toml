@@ -1,0 +1,7 @@
+# Read by the `quench` command. Packages are scriptorium-app, scriptorium-mobile, scriptorium-surface and so on.
+name = "scriptorium"
+template = "web"
+[android]
+keystore = "release.keystore"
+key_alias = "release"
+package = "dev.lorehaven.scriptorium"

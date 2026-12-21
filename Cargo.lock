@@ -2035,6 +2035,55 @@ dependencies = [
 ]
 
 [[package]]
+name = "scriptorium-host"
+version = "0.1.0"
+dependencies = [
+ "forge-appdir",
+ "gatehouse-client",
+ "quench-client",
+ "quench-image",
+ "quench-serde",
+ "quench-test",
+ "scriptorium-core",
+ "scriptorium-mobile",
+]
+
+[[package]]
+name = "scriptorium-mobile"
+version = "0.1.0"
+dependencies = [
+ "forge-signin",
+ "quench-ui",
+ "scriptorium-core",
+ "scriptorium-reader",
+]
+
+[[package]]
+name = "scriptorium-reader"
+version = "0.1.0"
+dependencies = [
+ "quench-archive",
+ "quench-html",
+ "quench-test",
+ "scriptorium-core",
+]
+
+[[package]]
+name = "scriptorium-surface"
+version = "0.1.0"
+dependencies = [
+ "forge-signin",
+ "quench-android-surface",
+ "quench-style",
+ "quench-text",
+ "quench-ui",
+ "quench-ui-native",
+ "scriptorium-host",
+ "scriptorium-mobile",
+ "scriptorium-reader",
+]
+
+[[package]]
 name = "scriptorium-web"
 version = "0.1.0"
 dependencies = [

@@ -5,6 +5,10 @@ The ebook library and reader. It reads a folder of books (EPUB, MOBI, AZW3, PDF)
 | Crate | Path | Role |
 |---|---|---|
 | `scriptorium-core` | [`core/`](./core/) | Wire model, how paths become books, the EPUB package reader, reading positions, device rules and the offline ledger. No I/O. |
+| `scriptorium-reader` | [`reader/`](./reader/) | An EPUB opened on a device and cut into pages. |
+| `scriptorium-mobile` | [`mobile/`](./mobile/) | The screens of the phone and e-ink app. |
+| `scriptorium-host` | [`host/`](./host/) | The app's session, files on the device, downloads and sync. |
+| `scriptorium-surface` | [`surface/`](./surface/) | The program the Android host (`android/`) runs. |
 | `scriptorium-app` | [`app/`](./app/) | Screens (`quench-ui`) over `Request`/`Msg`. |
 | `scriptorium-web` | [`web/`](./web/) | The browser client (WebAssembly), at `/ui/home`. |
 | `scriptorium` | [`service/`](./service/) | The server: scanner, store, API, EPUB routes, SSO. Binary `scriptorium-service`. |
