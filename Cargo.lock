@@ -2063,6 +2063,7 @@ name = "scriptorium-reader"
 version = "0.1.0"
 dependencies = [
  "quench-archive",
+ "quench-css",
  "quench-html",
  "quench-test",
  "scriptorium-core",

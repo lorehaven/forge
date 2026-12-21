@@ -4,5 +4,5 @@
 pub mod epub;
 pub mod pages;
 
-pub use epub::{Block, Epub, Kind, Run};
-pub use pages::{Item, Line, Page, Screen, Span, page_at, paginate, position};
+pub use epub::{Align, Block, Epub, Kind, Run, Style};
+pub use pages::{Item, Line, Page, Screen, Span, Word, page_at, paginate, position, words};

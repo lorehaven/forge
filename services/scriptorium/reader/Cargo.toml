@@ -16,6 +16,7 @@ path = "src/lib.rs"
 
 [dependencies]
 quench-archive = { workspace = true }
+quench-css = { workspace = true }
 quench-html = { workspace = true }
 scriptorium-core = { workspace = true }
 

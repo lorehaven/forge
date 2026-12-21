@@ -1,6 +1,6 @@
 //! Cutting a chapter into pages: lines broken at the width of the screen, stacked until the page is full.
 
-use crate::epub::{Block, Kind, Run};
+use crate::epub::{Align, Block, Kind, Run, Style};
 
 /// What the text is set on, all in CSS pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -28,7 +28,8 @@ pub struct Line {
     pub height: f32,
     /// The empty space to the left of the text.
     pub indent: f32,
-    pub centred: bool,
+    /// `Justify` only for a line that is to be stretched: the last of a block is `Start`.
+    pub align: Align,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -79,11 +80,14 @@ pub fn page_at(pages: &[Page], at: f32) -> usize {
 }
 
 /// A word and the faces of its parts.
-struct Word {
-    parts: Vec<Run>,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Word {
+    pub parts: Vec<Run>,
 }
 
-fn words(runs: &[Run]) -> Vec<Word> {
+/// The words of a stretch of text, a word in two faces having two parts.
+#[must_use]
+pub fn words(runs: &[Run]) -> Vec<Word> {
     let mut out = Vec::new();
     let mut parts: Vec<Run> = Vec::new();
     for run in runs {
@@ -150,16 +154,16 @@ impl<M: Fn(&str, f32, bool) -> f32> Setter<'_, M> {
         }
     }
 
-    fn width(&self, word: &Word, size: f32, heavy: bool) -> f32 {
+    fn width(&self, word: &Word, size: f32) -> f32 {
         word.parts
             .iter()
-            .map(|p| (self.measure)(&p.text, size, heavy || p.bold))
+            .map(|p| (self.measure)(&p.text, size, p.bold))
             .sum()
     }
 
     /// Cuts a word that is wider than the line into pieces that fit.
-    fn split(&self, word: Word, size: f32, heavy: bool, limit: f32) -> Vec<Word> {
-        if self.width(&word, size, heavy) <= limit {
+    fn split(&self, word: Word, size: f32, limit: f32) -> Vec<Word> {
+        if self.width(&word, size) <= limit {
             return vec![word];
         }
         let mut out = Vec::new();
@@ -167,9 +171,7 @@ impl<M: Fn(&str, f32, bool) -> f32> Setter<'_, M> {
             let mut piece = String::new();
             for c in run.text.chars() {
                 piece.push(c);
-                if (self.measure)(&piece, size, heavy || run.bold) > limit
-                    && piece.chars().count() > 1
-                {
+                if (self.measure)(&piece, size, run.bold) > limit && piece.chars().count() > 1 {
                     piece.pop();
                     out.push(Word {
                         parts: vec![Run {
@@ -192,29 +194,30 @@ impl<M: Fn(&str, f32, bool) -> f32> Setter<'_, M> {
         out
     }
 
-    fn text(&mut self, kind: Kind, runs: &[Run], indented: bool) {
+    fn text(&mut self, kind: Kind, runs: &[Run], style: Style, indented: bool) {
         let heading = kind == Kind::Heading;
-        let size = if heading {
-            (self.screen.size * 1.3).round()
-        } else {
-            self.screen.size
-        };
+        // Also a paragraph the book sets large is a title.
+        let title = heading || style.scale > 1.2;
+        let size = (self.screen.size * style.scale).round();
         let height = self.screen.line_height(size);
         let inset = match kind {
             Kind::Quote | Kind::Item => (size * 1.4).round(),
             Kind::Paragraph | Kind::Heading => 0.0,
         };
-        let first = match kind {
-            Kind::Paragraph if indented => (size * 1.4).round(),
-            _ => 0.0,
+        let first = match style.indent {
+            _ if matches!(style.align, Align::Center | Align::End) => 0.0,
+            Some(indent) => (self.screen.size * indent).round(),
+            None if kind == Kind::Paragraph && indented => (size * 1.4).round(),
+            None => 0.0,
         };
         // A pixel to spare: a line that fits here must not wrap when it is drawn.
         let full = (self.screen.width - inset - 2.0).max(size);
-        let space = (self.measure)("x x", size, heading) - (self.measure)("xx", size, heading);
+        let heavy = runs.first().is_some_and(|r| r.bold);
+        let space = (self.measure)("x x", size, heavy) - (self.measure)("xx", size, heavy);
 
         let mut all: Vec<Word> = Vec::new();
         for word in words(runs) {
-            all.extend(self.split(word, size, heading, full - first));
+            all.extend(self.split(word, size, full - first));
         }
         if kind == Kind::Item && !all.is_empty() {
             all.insert(
@@ -234,7 +237,7 @@ impl<M: Fn(&str, f32, bool) -> f32> Setter<'_, M> {
         let (mut width, mut count) = (0.0, 0);
         let mut indent = first;
         for word in all {
-            let w = self.width(&word, size, heading);
+            let w = self.width(&word, size);
             if !spans.is_empty() && width + space + w > full - indent {
                 lines.push((std::mem::take(&mut spans), indent, count));
                 (width, count, indent) = (0.0, 0, 0.0);
@@ -247,10 +250,6 @@ impl<M: Fn(&str, f32, bool) -> f32> Setter<'_, M> {
             width += w;
             for part in word.parts {
                 count += part.text.chars().count();
-                let part = Run {
-                    bold: heading || part.bold,
-                    ..part
-                };
                 match spans.last_mut() {
                     Some(last) if last.bold == part.bold && last.italic == part.italic => {
                         last.text.push_str(&part.text);
@@ -263,31 +262,32 @@ impl<M: Fn(&str, f32, bool) -> f32> Setter<'_, M> {
             lines.push((spans, indent, count));
         }
 
-        if heading {
-            self.gap(height);
-            // A heading is not left at the foot of a page, away from what it heads.
+        if title {
+            // A title is not left at the foot of a page, away from what it heads.
             #[allow(clippy::cast_precision_loss)]
             self.room(height.mul_add(
                 lines.len() as f32,
                 self.screen.line_height(self.screen.size) * 2.0,
             ));
         }
-        for (spans, indent, count) in lines {
+        let last = lines.len().saturating_sub(1);
+        for (at, (spans, indent, count)) in lines.into_iter().enumerate() {
             self.room(height);
             self.chars += count;
+            let align = match style.align {
+                Align::Justify if at == last => Align::Start,
+                align => align,
+            };
             self.push(
                 Item::Line(Line {
                     spans,
                     size,
                     height,
                     indent: inset + indent,
-                    centred: heading,
+                    align,
                 }),
                 height,
             );
-        }
-        if heading {
-            self.gap(height);
         }
     }
 
@@ -331,10 +331,14 @@ pub fn paginate(
         chars: 0,
     };
     let mut indented = false;
+    // The space the last block asks for below itself; it and the next one's above share it.
+    let mut below = 0.0_f32;
     for block in blocks {
         match block {
-            Block::Text { kind, runs } => {
-                setter.text(*kind, runs, indented);
+            Block::Text { kind, runs, style } => {
+                setter.gap((screen.size * below.max(style.before)).round());
+                setter.text(*kind, runs, *style, indented);
+                below = style.after;
                 indented = *kind == Kind::Paragraph;
             }
             Block::Image(name) => {

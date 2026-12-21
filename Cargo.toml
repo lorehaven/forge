@@ -138,6 +138,7 @@ quench-core = { registry = "ennor", version = "0.1.10" }
 quench-crypto = { registry = "ennor", version = "0.1.11" }
 quench-db = { registry = "ennor", version = "0.2.19" }
 quench-image = { registry = "ennor", version = "0.1.4" }
+quench-css = { registry = "ennor", version = "0.1.6" }
 quench-html = { registry = "ennor", version = "0.1.5" }
 quench-markdown-term = { registry = "ennor", version = "0.1.0" }
 quench-fullstack = { registry = "ennor", version = "0.1.18" }

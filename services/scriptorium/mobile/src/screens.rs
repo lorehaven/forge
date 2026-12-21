@@ -9,7 +9,9 @@ use quench_ui::prelude::*;
 use scriptorium_core::Book;
 use scriptorium_core::offline::{Change, Shelf};
 use scriptorium_core::reader::{Locator, percent};
-use scriptorium_reader::{Epub, Item, Page, Screen, page_at, paginate, position};
+use scriptorium_reader::{
+    Align, Epub, Item, Page, Run, Screen, page_at, paginate, position, words,
+};
 
 use crate::{Msg, Request};
 
@@ -783,24 +785,38 @@ fn library(app: &App) -> View {
         .into_view()
 }
 
+fn face(run: &Run) -> View {
+    let mut style = String::new();
+    if run.bold {
+        style.push_str("font-weight:700;");
+    }
+    if run.italic {
+        style.push_str("font-style:italic;");
+    }
+    span()
+        .attr("style", style)
+        .text(run.text.clone())
+        .into_view()
+}
+
 fn line(item: &Item) -> View {
     match item {
         Item::Line(line) => {
-            let class = if line.centred {
-                "sm-line sm-centred"
-            } else {
-                "sm-line"
+            let class = match line.align {
+                Align::Start => "sm-line",
+                Align::Center => "sm-line sm-centred",
+                Align::End => "sm-line sm-right",
+                Align::Justify => "sm-line sm-justified",
             };
-            let spans = line.spans.iter().map(|s| {
-                let mut style = String::new();
-                if s.bold {
-                    style.push_str("font-weight:700;");
-                }
-                if s.italic {
-                    style.push_str("font-style:italic;");
-                }
-                span().attr("style", style).text(s.text.clone()).into_view()
-            });
+            // A justified line is its words, spread over the width.
+            let spans: Vec<View> = if line.align == Align::Justify {
+                words(&line.spans)
+                    .iter()
+                    .map(|w| div().children(w.parts.iter().map(face)).into_view())
+                    .collect()
+            } else {
+                line.spans.iter().map(face).collect()
+            };
             div()
                 .class(class)
                 .attr(
