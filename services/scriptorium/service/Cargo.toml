@@ -1,6 +1,6 @@
 [package]
 name = "scriptorium"
-version = "0.1.4"
+version = "0.1.5"
 edition = { workspace = true }
 authors = { workspace = true }
 description = "Scriptorium - the ebook library and reader"
