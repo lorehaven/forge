@@ -2157,7 +2157,6 @@ dependencies = [
  "gatehouse-client",
  "phone-signin-wire",
  "quench-android-surface",
- "quench-core",
  "quench-serde",
  "quench-style",
  "quench-test",

@@ -25,7 +25,6 @@ signet-core = { workspace = true }
 gatehouse-client = { workspace = true }
 phone-signin-wire = { workspace = true }
 quench-android-surface = { workspace = true }
-quench-core = { workspace = true }
 quench-serde = { workspace = true }
 quench-style = { workspace = true }
 quench-ui = { workspace = true }
