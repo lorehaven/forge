@@ -49,6 +49,9 @@ members = [
   "services/hoist/net",
   "services/hoist/service",
   "services/hoist/surface",
+  "services/signet/app",
+  "services/signet/core",
+  "services/signet/surface",
   "services/klaxon/app",
   "services/klaxon/core",
   "services/klaxon/surface",
@@ -120,7 +123,7 @@ forge-web = { path = "libs/forge-web" }
 mail-html = { path = "libs/mail-html" }
 mailroom-client = { path = "libs/mailroom-client" }
 libc = { version = "0.2" }
-quench-android-surface = { registry = "ennor", version = "0.1.16" }
+quench-android-surface = { registry = "ennor", version = "0.1.17" }
 quench-desktop-native = { registry = "ennor", version = "0.1.18" }
 quench-style = { registry = "ennor", version = "0.1.5" }
 quench-ui = { registry = "ennor", version = "0.1.9" }
@@ -128,10 +131,10 @@ quench-ui-native = { registry = "ennor", version = "0.1.16" }
 quench-ui-web = { registry = "ennor", version = "0.1.13" }
 quench-archive = { registry = "ennor", version = "0.1.5" }
 quench-args = { registry = "ennor", version = "0.1.5" }
-quench-auth = { registry = "ennor", version = "0.4.24" }
+quench-auth = { registry = "ennor", version = "0.4.25" }
 quench-cache = { registry = "ennor", version = "0.1.24" }
 quench-cli = { registry = "ennor", version = "0.1.17" }
-quench-client = { registry = "ennor", version = "0.2.23" }
+quench-client = { registry = "ennor", version = "0.2.24" }
 quench-config = { registry = "ennor", version = "0.1.16" }
 quench-convert = { registry = "ennor", version = "0.1.6" }
 quench-core = { registry = "ennor", version = "0.1.10" }
@@ -141,9 +144,9 @@ quench-image = { registry = "ennor", version = "0.1.4" }
 quench-css = { registry = "ennor", version = "0.1.6" }
 quench-html = { registry = "ennor", version = "0.1.5" }
 quench-markdown-term = { registry = "ennor", version = "0.1.0" }
-quench-fullstack = { registry = "ennor", version = "0.1.18" }
+quench-fullstack = { registry = "ennor", version = "0.1.19" }
 quench-http = { registry = "ennor", version = "0.1.21" }
-quench-k8s = { registry = "ennor", version = "0.1.11" }
+quench-k8s = { registry = "ennor", version = "0.1.12" }
 quench-layout = { registry = "ennor", version = "0.1.11" }
 quench-sqlite = { registry = "ennor", version = "0.1.2" }
 quench-log = { registry = "ennor", version = "0.1.12" }
@@ -156,7 +159,7 @@ quench-raster = { registry = "ennor", version = "0.1.6" }
 quench-regex = { registry = "ennor", version = "0.1.5" }
 quench-schema = { registry = "ennor", version = "0.1.6" }
 quench-serde = { registry = "ennor", version = "0.1.10" }
-quench-starter = { registry = "ennor", version = "0.4.27" }
+quench-starter = { registry = "ennor", version = "0.4.28" }
 quench-test = { registry = "ennor", version = "0.1.6" }
 quench-test-bdd = { registry = "ennor", version = "0.1.7" }
 quench-tls = { registry = "ennor", version = "0.1.12" }
@@ -215,6 +218,8 @@ forklift-app = { path = "services/forklift/app" }
 forklift-core = { path = "services/forklift/core" }
 forklift-host = { path = "services/forklift/host" }
 forklift-net = { path = "services/forklift/net" }
+signet-app = { path = "services/signet/app" }
+signet-core = { path = "services/signet/core" }
 klaxon-app = { path = "services/klaxon/app" }
 klaxon-core = { path = "services/klaxon/core" }
 folio-app = { path = "services/folio/app" }
@@ -232,6 +237,7 @@ hoist = { path = "services/hoist/service" }
 mailroom-app = { path = "services/mailroom/app" }
 mailroom-core = { path = "services/mailroom/core" }
 mailroom-web = { path = "services/mailroom/web" }
+phone-signin-wire = { path = "libs/phone-signin-wire", registry = "ennor", version = "0.1.0" }
 pulley-wire = { path = "libs/pulley-wire", registry = "ennor", version = "0.1.0" }
 rivet-package = { path = "libs/rivet-package", registry = "ennor", version = "0.1.0" }
 kube-cluster = { path = "libs/kube-cluster", registry = "ennor", version = "0.1.0" }

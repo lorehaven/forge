@@ -13,6 +13,8 @@ mod api_jwks_tests;
 mod api_oauth_tests;
 #[path = "unit/api_pages_tests.rs"]
 mod api_pages_tests;
+#[path = "unit/api_phone_tests.rs"]
+mod api_phone_tests;
 #[path = "unit/api_test_tokens_tests.rs"]
 mod api_test_tokens_tests;
 #[path = "unit/api_users_tests.rs"]
@@ -55,6 +57,8 @@ mod mfa_tests;
 mod notices_tests;
 #[path = "unit/notify_tests.rs"]
 mod notify_tests;
+#[path = "unit/phone_tests.rs"]
+mod phone_tests;
 #[path = "unit/ratelimit_tests.rs"]
 mod ratelimit_tests;
 #[path = "unit/realm_tests.rs"]

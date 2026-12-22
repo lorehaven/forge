@@ -193,6 +193,8 @@ ui_admin_action_disable = Désactiver
 ui_admin_action_enable = Activer
 ui_admin_action_unlock = Déverrouiller
 ui_admin_action_mfa_disable = Forcer la désactivation
+ui_admin_status_phones = Téléphones de connexion
+ui_admin_action_phones_revoke = Tout retirer
 
 ui_admin_ok_created = Utilisateur créé.
 ui_admin_ok_saved = Modifications enregistrées.
@@ -255,6 +257,7 @@ ui_account_mfa_disable = Désactiver l'authentification à deux facteurs
 
 ui_account_mfa_enroll_title = Configurer l'authentification à deux facteurs
 ui_account_mfa_enroll_hint = Scannez ceci avec votre application d'authentification, ou saisissez le secret manuellement ci-dessous.
+ui_account_mfa_open = Ouvrir dans une application d'authentification sur cet appareil
 ui_account_mfa_secret = Secret
 ui_account_mfa_code = Code
 ui_account_mfa_verify = Vérifier et activer
@@ -288,3 +291,30 @@ ui_service_lectern_desc = Documentation : les livres de l'environnement.
 ui_service_gantry_title = Gantry
 ui_service_gantry_desc = Installez, mettez à jour, redimensionnez et échangez ce qui tourne dans le cluster.
 ui_unsubscribe_loading = Vérification du lien...
+
+# Phone sign-in
+ui_login_phone = Se connecter avec le téléphone
+ui_phone_title = Se connecter avec le téléphone
+ui_phone_instruction = Ouvrez l'application Signet sur votre téléphone et scannez ce code. Saisissez ensuite dans l'application le nombre affiché ci-dessous.
+ui_phone_number_label = Nombre à saisir sur le téléphone
+ui_phone_waiting = En attente de votre téléphone…
+ui_phone_busy = Trop de demandes. Patientez un instant…
+ui_phone_denied = Votre téléphone a refusé cette connexion.
+ui_phone_expired = La demande a expiré.
+ui_phone_retry = Réessayer
+ui_phone_back = Utiliser un mot de passe
+ui_phone_open_title = Ouvrir l'application Signet
+ui_phone_open_hint = Touchez le bouton pour continuer dans l'application Signet sur ce téléphone.
+ui_phone_open_button = Ouvrir Signet
+ui_phone_open_invalid = L'application Signet ne peut pas ouvrir ce lien.
+ui_account_phones_title = Téléphones
+ui_account_phones_hint = Un téléphone ajouté ici peut approuver une connexion à la place du mot de passe. Le mot de passe fonctionne toujours.
+ui_account_phones_none = Aucun téléphone configuré.
+ui_account_phone_remove = Retirer
+ui_account_phone_name = Nom du téléphone
+ui_account_phone_password = Votre mot de passe
+ui_account_phone_add = Ajouter un téléphone
+ui_account_phone_scan = Ouvrez l'application Signet sur le téléphone et scannez ce code dans les deux minutes.
+ui_account_phone_wrong_password = Le mot de passe est incorrect.
+ui_account_phone_not_added = Le téléphone n'a pas pu être ajouté. La limite est peut-être atteinte ou le nom n'est pas autorisé.
+ui_account_phone_busy = Trop d'essais. Patientez puis réessayez.

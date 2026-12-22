@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
-use forklift_net::{NetError, Session, login, upload_url};
+use forklift_net::{NetError, Session, login, phone_sign_in, upload_url};
 
 /// What a stand-in server saw of one request.
 #[derive(Clone, Debug, Default)]
@@ -95,6 +95,76 @@ fn stand_in(
         }
         files(seen)
     }))
+}
+
+/// A gatehouse whose phone sign-in is answered with `answers` in turn (the last one again and again).
+fn phone_gatehouse(answers: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<Seen>>>) {
+    let step = Arc::new(Mutex::new(0usize));
+    serve(Box::new(move |seen| {
+        if seen.target.ends_with("/auth/phone/start") {
+            return (
+                201,
+                vec![],
+                r#"{"id":"c1","poll_secret":"s3cret","number":"42","expires_in":120,"link":"forge-phone://signin?c=c1","qr":""}"#.into(),
+            );
+        }
+        let index = {
+            let mut n = step.lock().unwrap();
+            *n += 1;
+            *n - 1
+        };
+        let (status, body) = answers[index.min(answers.len() - 1)].clone();
+        (status, vec![], body)
+    }))
+}
+
+#[quench_test::test]
+fn a_phone_sign_in_shows_its_number_and_ends_with_forklifts_own_session() {
+    let (base, log) = phone_gatehouse(vec![
+        (202, r#"{"state":"pending"}"#.into()),
+        (200, tokens(1, 900)),
+    ]);
+    let shown = Mutex::new(String::new());
+    let mut session = phone_sign_in(
+        &base,
+        |n, link| *shown.lock().unwrap() = format!("{n} {link}"),
+        || false,
+        std::time::Duration::from_millis(5),
+    )
+    .unwrap();
+    assert_eq!(*shown.lock().unwrap(), "42 forge-phone://signin?c=c1");
+    assert_eq!(session.refresh_token(), "refresh-1");
+    assert_eq!(session.fresh_token().unwrap(), "access-1");
+    let seen = log.lock().unwrap().clone();
+    let body = seen
+        .iter()
+        .find(|s| s.target.ends_with("/redeem"))
+        .map(|s| String::from_utf8_lossy(&s.body).into_owned())
+        .unwrap();
+    assert!(
+        body.contains("forklift-desktop") || body.contains("forklift-android"),
+        "{body}"
+    );
+}
+
+#[quench_test::test]
+fn a_refused_expired_or_given_up_phone_sign_in_is_told_apart() {
+    let every = std::time::Duration::from_millis(5);
+    let (base, _) = phone_gatehouse(vec![(403, r#"{"state":"denied"}"#.into())]);
+    assert_eq!(
+        phone_sign_in(&base, |_, _| {}, || false, every).unwrap_err(),
+        NetError::PhoneDenied
+    );
+    let (base, _) = phone_gatehouse(vec![(404, r#"{"state":"gone"}"#.into())]);
+    assert_eq!(
+        phone_sign_in(&base, |_, _| {}, || false, every).unwrap_err(),
+        NetError::PhoneExpired
+    );
+    let (base, _) = phone_gatehouse(vec![(202, r#"{"state":"pending"}"#.into())]);
+    assert_eq!(
+        phone_sign_in(&base, |_, _| {}, || true, every).unwrap_err(),
+        NetError::PhoneExpired
+    );
 }
 
 #[quench_test::test]

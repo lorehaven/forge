@@ -1,0 +1,28 @@
+[[migrations]]
+id = "0014-devices"
+author = "gatehouse-service"
+since = "0.2.5"
+
+# Phones a person signed in on to approve a sign-in without a password (see
+# gatehouse `phone`). Only the PUBLIC half of the device key is stored: the
+# private half never leaves the phone. `public_key` is unique across the whole
+# realm so one key cannot stand for two accounts. `revoked_at` rather than a
+# delete keeps a revoked device distinguishable from an unknown one in logs.
+[[migrations.changes]]
+sql = """
+CREATE TABLE IF NOT EXISTS ${schema}.devices (
+    id           TEXT PRIMARY KEY,
+    username     TEXT NOT NULL REFERENCES ${schema}.users(username) ON DELETE CASCADE,
+    name         TEXT NOT NULL,
+    public_key   TEXT NOT NULL UNIQUE,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_used_at TIMESTAMPTZ,
+    revoked_at   TIMESTAMPTZ
+);
+"""
+
+[[migrations.changes]]
+sql = """
+CREATE INDEX IF NOT EXISTS devices_username
+    ON ${schema}.devices (username);
+"""

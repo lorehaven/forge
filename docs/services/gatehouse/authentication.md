@@ -69,6 +69,10 @@ A person mints `lht_<43 chars>` (`POST /api/v1/me/tokens`); the SHA-256 is store
 
 Enrolment: `GET /api/v1/ui/mfa-enroll` returns a fresh base32 secret, the `otpauth://` URI (issuer `Forge`) and an SVG QR code as a data URI; `POST` with the secret and a current code stores the secret encrypted (same key as signing keys) and sets `mfa_enabled`. Login with MFA: after the password step the server signs `username:expiry:HMAC-SHA256` (key derived from `GATEHOUSE_KEY_ENCRYPTION_KEY`, valid 120 seconds) as the `pending` value; `POST /ui/login/mfa` checks it and the code. A wrong code counts toward the lockout. An administrator can turn a user's MFA off; a person can turn their own off without a code.
 
+## Phone sign-in
+
+An enrolled phone can approve a sign-in instead of a password: [phone sign-in](phone-signin.md). It is an addition; the password login above is unchanged.
+
 ## Sessions
 
 Cache-store keys: `session:{sid}`, `refresh:{token hash}`, `user:{username}` (set of sids), `reuse:{old hash}`; see [data](data.md#cache-store). Revoking is deleting. A password reset, an invitation acceptance, a deletion, or a password an administrator sets for another user ends all that user's sessions. A change of roles or grants does not: the tokens of a session are made from the user's record each time they are renewed, so new access arrives within the access token's life, and an app's long-lived session is not lost when someone saves the user. Disabling an account does not end sessions. A person's own password change does not either.

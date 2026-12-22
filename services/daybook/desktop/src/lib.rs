@@ -152,6 +152,20 @@ impl Platform for Linux {
         self.worker.call(&self.remote, op, then);
     }
 
+    fn phone_sign_in(
+        &self,
+        server: &str,
+        shown: Rc<dyn Fn(String, String)>,
+        then: Box<dyn FnOnce(Result<Reply, NetError>)>,
+    ) {
+        self.worker
+            .phone_sign_in(&self.remote, server, move |n, l| shown(n, l), then);
+    }
+
+    fn phone_cancel(&self) {
+        self.remote.phone_cancel();
+    }
+
     fn replace_reminders(&self, reminders: &[Reminder]) {
         self.alarms.set(reminders);
     }

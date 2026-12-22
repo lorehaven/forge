@@ -20,5 +20,13 @@ quench-ui = { workspace = true }
 scriptorium-core = { workspace = true }
 scriptorium-reader = { workspace = true }
 
+[dev-dependencies]
+quench-test = { workspace = true }
+
+[[test]]
+name = "signin"
+path = "tests/signin.rs"
+harness = false
+
 [lints]
 workspace = true

@@ -94,6 +94,8 @@ pub fn app() -> View {
         Setup {
             // The page's own server: the sign-in form is told so and the address field is left as it is.
             ask_server: false,
+            phone: daybook_app::PhoneIn::No,
+            language: String::new(),
             server: String::new(),
             list: ListRef::Inbox,
             has_session,

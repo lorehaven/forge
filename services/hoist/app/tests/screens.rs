@@ -284,6 +284,8 @@ fn setup(has_session: bool) -> Setup {
         public: false,
         toast_ms: 0,
         loader_min_ms: 0,
+        open_links: false,
+        language: String::new(),
     }
 }
 
@@ -1035,4 +1037,99 @@ fn a_registry_that_cannot_be_reached_is_said_until_it_answers_and_can_be_asked_a
         "{}",
         r.text()
     );
+}
+
+#[quench_test::test]
+fn the_phone_is_another_way_to_sign_in_and_shows_its_number_until_it_ends() {
+    let (r, asked, deliver, _m) = live(false);
+    r.fire(find(&r, "button", ("id", "sign-in-phone")), &Event::Click);
+    assert_eq!(
+        *asked.borrow(),
+        [Request::PhoneSignIn {
+            server: "https://warehouse.example.org".into()
+        }]
+    );
+    deliver(number("42"));
+    assert!(r.text().contains("42"), "{}", r.text());
+    // no phone app on this device (setup says so): nothing to open
+    assert!(!find_opt(&r, "button", ("id", "phone-open")));
+    asked.borrow_mut().clear();
+    r.fire(find(&r, "button", ("id", "phone-cancel")), &Event::Click);
+    assert_eq!(*asked.borrow(), [Request::PhoneCancel]);
+    // the host says it ended: the number goes, the form stays
+    deliver(Msg::LoginFailed(String::new()));
+    assert!(!r.text().contains("Open the Signet app"));
+    assert!(r.text().contains("Sign in to Hoist"));
+    // a refusal on the phone is said, and the number goes with it
+    deliver(number("17"));
+    deliver(Msg::LoginFailed(
+        "the sign-in was refused on the phone".into(),
+    ));
+    assert!(!r.text().contains("Open the Signet app"));
+    assert!(r.text().contains("refused on the phone"), "{}", r.text());
+    // one that worked is a signed-in app
+    deliver(number("17"));
+    deliver(Msg::LoggedIn);
+    assert!(!r.text().contains("Sign in to Hoist"));
+    assert!(!r.text().contains("Open the Signet app"));
+    assert_eq!(asked.borrow().last(), Some(&Request::Catalog));
+}
+
+type Live = (
+    Rc<TestRenderer>,
+    Asked,
+    Rc<dyn Fn(Msg)>,
+    quench_ui::Mount<TestRenderer>,
+);
+
+fn number(n: &str) -> Msg {
+    Msg::PhoneNumber {
+        number: n.into(),
+        link: format!("forge-phone://signin?c=c{n}"),
+    }
+}
+
+fn live_with(setup: Setup) -> Live {
+    let asked: Asked = Rc::new(RefCell::new(Vec::new()));
+    let log = asked.clone();
+    let app = hoist(Rc::new(move |r| log.borrow_mut().push(r)), setup);
+    let r = Rc::new(TestRenderer::new());
+    let mounted = mount(&r, &r.root(), app.view);
+    (r, asked, app.deliver, mounted)
+}
+
+#[quench_test::test]
+fn where_the_phone_app_is_on_the_device_the_number_card_opens_it_with_the_link() {
+    let (r, asked, deliver, _m) = live_with(Setup {
+        open_links: true,
+        ..setup(false)
+    });
+    r.fire(find(&r, "button", ("id", "sign-in-phone")), &Event::Click);
+    assert!(
+        !find_opt(&r, "button", ("id", "phone-open")),
+        "no number yet"
+    );
+    deliver(number("42"));
+    asked.borrow_mut().clear();
+    r.fire(find(&r, "button", ("id", "phone-open")), &Event::Click);
+    assert_eq!(
+        *asked.borrow(),
+        [Request::OpenLink("forge-phone://signin?c=c42".into())]
+    );
+    // the link goes with the sign-in: nothing to open once it ended
+    deliver(Msg::LoginFailed(String::new()));
+    assert!(!find_opt(&r, "button", ("id", "phone-open")));
+}
+
+#[quench_test::test]
+fn the_phone_card_is_written_in_the_language_of_the_system() {
+    let (r, _asked, deliver, _m) = live_with(Setup {
+        language: "pl-PL".into(),
+        ..setup(false)
+    });
+    r.fire(find(&r, "button", ("id", "sign-in-phone")), &Event::Click);
+    deliver(number("42"));
+    let polish = forge_signin::PhoneText::for_language("pl");
+    assert!(r.text().contains(polish.waiting), "{}", r.text());
+    assert!(!r.text().contains("Open the Signet app"), "{}", r.text());
 }

@@ -37,6 +37,11 @@ pub struct Setup {
     /// Gives the keys back to the window. A button that was tapped keeps them, and once it is redrawn they would reach
     /// nobody.
     pub release: Rc<dyn Fn()>,
+    /// The person's language as a tag (`pl-PL`); empty where it is not known. The words of the phone sign-in follow it.
+    pub language: String,
+    /// Whether the Signet app can be on this device (the Android program): the phone sign-in then offers to
+    /// open it (`Request::OpenLink`).
+    pub phone_app: bool,
 }
 
 impl std::fmt::Debug for Setup {
@@ -134,6 +139,10 @@ struct App {
     release: Rc<dyn Fn()>,
     signing: Signal<bool>,
     sign_in_error: Signal<String>,
+    /// The number to type on the phone while a phone sign-in waits; empty otherwise.
+    phone_number: Signal<String>,
+    /// The link the phone app opens on while a phone sign-in waits; empty otherwise.
+    phone_link: Signal<String>,
 }
 
 fn ordered(book: &Book) -> (String, String, i32, String) {
@@ -456,12 +465,20 @@ impl App {
     fn take(&self, msg: Msg) {
         match msg {
             Msg::SignedIn => {
+                self.phone_number.set(String::new());
+                self.phone_link.set(String::new());
                 self.signing.set(false);
                 self.sign_in_error.set(String::new());
                 self.go(Place::Library);
                 (self.ask)(Request::Refresh);
             }
+            Msg::PhoneNumber { number, link } => {
+                self.phone_link.set(link);
+                self.phone_number.set(number);
+            }
             Msg::SignInFailed(why) => {
+                self.phone_number.set(String::new());
+                self.phone_link.set(String::new());
                 self.signing.set(false);
                 self.sign_in_error.set(why);
             }
@@ -522,9 +539,27 @@ impl App {
     }
 }
 
-fn sign_in(app: &App, server: &str) -> View {
+fn sign_in(app: &App, server: &str, language: &str, phone_app: bool) -> View {
     let ask = Rc::clone(&app.ask);
-    forge_signin::form(
+    let phone = {
+        let (start_ask, cancel_ask) = (Rc::clone(&app.ask), Rc::clone(&app.ask));
+        let ended = app.signing.clone();
+        let open_ask = Rc::clone(&app.ask);
+        forge_signin::Phone {
+            text: forge_signin::PhoneText::for_language(language),
+            link: app.phone_link.clone(),
+            open: phone_app.then(|| {
+                Rc::new(move |url| open_ask(Request::OpenLink(url))) as Rc<dyn Fn(String)>
+            }),
+            number: app.phone_number.clone(),
+            start: Rc::new(move |server| start_ask(Request::PhoneSignIn { server })),
+            cancel: Rc::new(move || {
+                cancel_ask(Request::PhoneCancel);
+                ended.set(false);
+            }),
+        }
+    };
+    forge_signin::form_with_phone(
         forge_signin::SignIn {
             app: "Scriptorium",
             server,
@@ -540,6 +575,7 @@ fn sign_in(app: &App, server: &str) -> View {
                 code: c.code,
             });
         }),
+        Some(phone),
     )
 }
 
@@ -985,8 +1021,11 @@ pub fn scriptorium(ask: Rc<dyn Fn(Request)>, setup: Setup) -> Scriptorium {
         release: setup.release,
         signing: create_signal(false),
         sign_in_error: create_signal(String::new()),
+        phone_number: create_signal(String::new()),
+        phone_link: create_signal(String::new()),
     };
     let server = setup.server;
+    let (language, phone_app) = (setup.language, setup.phone_app);
     let shown = app.clone();
     let view = View::lazy(move || {
         View::dynamic(move || {
@@ -994,7 +1033,7 @@ pub fn scriptorium(ask: Rc<dyn Fn(Request)>, setup: Setup) -> Scriptorium {
             // The page of a book is drawn again at every change; the other screens keep their fields and only
             // redraw their own changing parts.
             let inner = match place {
-                Place::SignIn => sign_in(&shown, &server),
+                Place::SignIn => sign_in(&shown, &server, &language, phone_app),
                 Place::Library => library(&shown),
                 Place::Reader => {
                     let shown = shown.clone();

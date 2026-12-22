@@ -24,6 +24,7 @@ name = "gatehouse-service"
 path = "src/main.rs"
 
 [dependencies]
+phone-signin-wire = { workspace = true }
 quench-crypto = { workspace = true }
 quench-qr = { workspace = true }
 quench-log = { workspace = true }
@@ -45,6 +46,7 @@ quench-starter = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+signet-core = { workspace = true }
 quench-test = { workspace = true }
 
 [[test]]

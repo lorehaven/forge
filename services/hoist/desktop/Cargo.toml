@@ -35,6 +35,7 @@ quench-serde = { workspace = true }
 hoist-app = { workspace = true }
 hoist-core = { workspace = true }
 hoist-net = { workspace = true }
+forge-signin = { workspace = true }
 quench-desktop-native = { workspace = true, optional = true }
 quench-style = { workspace = true, optional = true }
 quench-ui = { workspace = true, optional = true }

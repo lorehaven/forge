@@ -98,6 +98,19 @@ pub mod policy {
     pub const NOTIFY_USER: Limit = Limit::per_hour(20);
     pub const NOTIFY_TEMPLATE: Limit = Limit::per_hour(10);
 
+    /// Phone sign-in (see `crate::phone`).
+    ///
+    /// Starting a challenge: per client. Looking at one and answering: per client,
+    /// and answers that fail also count in the shared failed-sign-in bucket and per device. Polling: per challenge and
+    /// per client. Enrolling: per account and per client.
+    pub const PHONE_START_IP: Limit = Limit::new(20, 600);
+    pub const PHONE_LOOK_IP: Limit = Limit::new(120, 600);
+    pub const PHONE_POLL_CHALLENGE: Limit = Limit::new(100, 120);
+    pub const PHONE_POLL_IP: Limit = Limit::new(600, 600);
+    pub const PHONE_DEVICE_FAILURES: Limit = Limit::new(10, 600);
+    pub const PHONE_ENROL_USER: Limit = Limit::per_hour(10);
+    pub const PHONE_ENROL_IP: Limit = Limit::per_hour(30);
+
     /// Default cap on emails sent by the whole estate per day - a little under
     /// the relay's free allowance (300).
     pub const DEFAULT_DAILY_MAIL: usize = 250;

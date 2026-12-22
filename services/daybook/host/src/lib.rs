@@ -35,6 +35,22 @@ pub const REMINDER_DELAY_MS: u64 = 2000;
 pub trait Platform {
     /// Does one call to the services and gives the answer back on the program's thread.
     fn call(&self, op: Op, then: Then<Result<Reply, NetError>>);
+    /// Signs in with the phone: `shown` is told the number to type in the phone app, and `then` how it ended. Waits as long as
+    /// it takes, so it must not queue behind other calls. A platform with no way to do it says so.
+    fn phone_sign_in(
+        &self,
+        _server: &str,
+        _shown: Rc<dyn Fn(String, String)>,
+        then: Then<Result<Reply, NetError>>,
+    ) {
+        then(Err(NetError::Network(
+            "signing in with the phone is not possible here".into(),
+        )));
+    }
+    /// Ends the phone sign-in that is waiting.
+    fn phone_cancel(&self) {}
+    /// Opens a link in the app that handles it (the phone app). A platform that cannot does nothing.
+    fn open_link(&self, _url: &str) {}
     /// Makes the scheduled notifications exactly `reminders` (everything else is cancelled).
     fn replace_reminders(&self, reminders: &[Reminder]);
     /// Asks the person to allow notifications if that is needed; tells whether they are allowed.
@@ -99,6 +115,8 @@ pub struct Controller {
     offline: Cell<bool>,
     retrying: Cell<bool>,
     attempts: Cell<u32>,
+    /// Counts the phone sign-ins, so that the end of one that was given up (or replaced) is not taken for the current one's.
+    phone: Cell<u64>,
 }
 
 impl std::fmt::Debug for Controller {
@@ -134,6 +152,7 @@ impl Controller {
             offline: Cell::new(false),
             retrying: Cell::new(false),
             attempts: Cell::new(0),
+            phone: Cell::new(0),
         })
     }
 
@@ -275,6 +294,12 @@ impl Controller {
                 password,
                 code,
             } => self.login(&server, username, password, code),
+            Request::PhoneSignIn { server } => self.phone_sign_in(&server),
+            Request::OpenLink(url) => self.platform.open_link(&url),
+            Request::PhoneCancel => {
+                self.phone.set(self.phone.get() + 1);
+                self.platform.phone_cancel();
+            }
             Request::Reload => self.sync(),
             Request::Open(list) => self.remember(|s| s.list = list),
             Request::Save { id, draft } => self.save(id.as_deref(), &draft),
@@ -347,6 +372,42 @@ impl Controller {
                     me.load();
                 }
                 Err(e) => (me.emit)(Msg::LoginFailed(e.to_string())),
+            }),
+        );
+    }
+
+    fn phone_sign_in(self: &Rc<Self>, server: &str) {
+        let server = server.trim().trim_end_matches('/').to_string();
+        let turn = self.phone.get() + 1;
+        self.phone.set(turn);
+        let (current, shown) = (Rc::clone(self), Rc::clone(self));
+        let me = Rc::clone(self);
+        let kept_server = server.clone();
+        self.platform.phone_sign_in(
+            &server,
+            Rc::new(move |number, link| {
+                if shown.phone.get() == turn {
+                    (shown.emit)(Msg::PhoneNumber { number, link });
+                }
+            }),
+            Box::new(move |result| {
+                if current.phone.get() != turn {
+                    return;
+                }
+                match result {
+                    Ok(reply) => {
+                        me.remember(|s| {
+                            s.server = kept_server;
+                            // The server says who signed in; without a name the last one stays.
+                            if let Reply::User(name) = reply {
+                                s.user = name;
+                            }
+                        });
+                        (me.emit)(Msg::LoggedIn);
+                        me.load();
+                    }
+                    Err(e) => (me.emit)(Msg::LoginFailed(e.to_string())),
+                }
             }),
         );
     }

@@ -10,7 +10,7 @@ import dev.quench.shell.Plugin
  * the program is told what kind of device it is on, and a reader's side buttons turn pages.
  */
 class SurfaceActivity : ForgeSurfaceActivity() {
-    override fun offered(): List<Plugin> = emptyList()
+    override fun offered(): List<Plugin> = plugins(this)
 
     override fun configure(environment: MutableMap<String, String>) {
         super.configure(environment)

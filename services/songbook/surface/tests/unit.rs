@@ -123,11 +123,148 @@ fn the_sign_in_hands_over_what_was_typed_and_not_twice_while_it_works() {
     );
 }
 
+#[quench_test::test]
+fn the_phone_button_asks_for_the_phone_sign_in_shows_its_number_and_gives_up_when_told() {
+    #[derive(Default)]
+    struct Seen {
+        started: Vec<String>,
+        cancelled: u32,
+    }
+    let ((view, seen, number, busy), _scope) = create_root(|| {
+        let seen: Rc<RefCell<Seen>> = Rc::default();
+        let (start_seen, cancel_seen) = (Rc::clone(&seen), Rc::clone(&seen));
+        let number = create_signal(String::new());
+        let busy = create_signal(false);
+        let view = signin::form_with_phone(
+            "https://h",
+            create_signal(String::new()),
+            &busy,
+            Rc::new(|_, _, _, _| {}),
+            Some(forge_signin::Phone {
+                text: forge_signin::PhoneText::for_language("en"),
+                link: create_signal(String::new()),
+                open: None,
+                number: number.clone(),
+                start: Rc::new(move |server| start_seen.borrow_mut().started.push(server)),
+                cancel: Rc::new(move || cancel_seen.borrow_mut().cancelled += 1),
+            }),
+        );
+        (view, seen, number, busy)
+    });
+    let r = Rc::new(TestRenderer::new());
+    let _m = mount(&r, &r.root(), view);
+    // the button asks for the phone sign-in with the server that was typed, and the form is busy until it ends
+    r.fire(find(&r, "sign-in-phone"), &Event::Click);
+    assert_eq!(seen.borrow().started, ["https://h"]);
+    assert!(busy.get_untracked());
+    r.fire(find(&r, "sign-in-phone"), &Event::Click);
+    assert_eq!(seen.borrow().started.len(), 1, "not twice while it waits");
+    // the number shows when the host has one, and cancel is passed on
+    assert!(!r.text().contains("Open the Signet app"));
+    number.set("42".into());
+    assert_eq!(r.text_of(find(&r, "phone-number")), "42");
+    r.fire(find(&r, "phone-cancel"), &Event::Click);
+    assert_eq!(seen.borrow().cancelled, 1);
+    // the app clears the number when the sign-in ends, whatever way
+    number.set(String::new());
+    assert!(!r.text().contains("Open the Signet app"));
+    // without the phone there is no button
+    let (plain, _s) = create_root(|| {
+        signin::form(
+            "https://h",
+            create_signal(String::new()),
+            &create_signal(false),
+            Rc::new(|_, _, _, _| {}),
+        )
+    });
+    let r2 = Rc::new(TestRenderer::new());
+    let _m2 = mount(&r2, &r2.root(), plain);
+    assert!(
+        r2.document_order()
+            .into_iter()
+            .all(|n| r2.attr(n, "id").as_deref() != Some("sign-in-phone"))
+    );
+}
+
+#[quench_test::test]
+fn the_phone_card_opens_the_phone_app_only_with_a_link_and_a_host_that_can_and_speaks_the_language()
+{
+    let opened: Rc<RefCell<Vec<String>>> = Rc::default();
+    let build = |open: bool, language: &str| {
+        let seen = Rc::clone(&opened);
+        let (parts, scope) = create_root(|| {
+            let (number, link) = (create_signal(String::new()), create_signal(String::new()));
+            let view = signin::form_with_phone(
+                "https://h",
+                create_signal(String::new()),
+                &create_signal(false),
+                Rc::new(|_, _, _, _| {}),
+                Some(forge_signin::Phone {
+                    text: songbook_surface::app::phone_words(Some(language)),
+                    link: link.clone(),
+                    open: open.then(|| {
+                        Rc::new(move |url: String| seen.borrow_mut().push(url))
+                            as Rc<dyn Fn(String)>
+                    }),
+                    number: number.clone(),
+                    start: Rc::new(|_| {}),
+                    cancel: Rc::new(|| {}),
+                }),
+            );
+            (view, number, link)
+        });
+        (parts, scope)
+    };
+    let present = |r: &TestRenderer, id: &str| {
+        r.document_order()
+            .into_iter()
+            .any(|n| r.attr(n, "id").as_deref() == Some(id))
+    };
+    // with the host able to open links: the button shows once the number and the link are there, and asks to open the link
+    let ((view, number, link), _s) = build(true, "en");
+    let r = Rc::new(TestRenderer::new());
+    let _m = mount(&r, &r.root(), view);
+    number.set("42".into());
+    assert!(!present(&r, "phone-open"), "no link yet");
+    link.set("forge-phone://signin?c=c1".into());
+    r.fire(find(&r, "phone-open"), &Event::Click);
+    assert_eq!(*opened.borrow(), ["forge-phone://signin?c=c1"]);
+    // without it the card has no such button
+    let ((view, number, link), _s2) = build(false, "en");
+    let r2 = Rc::new(TestRenderer::new());
+    let _m2 = mount(&r2, &r2.root(), view);
+    number.set("42".into());
+    link.set("forge-phone://signin?c=c1".into());
+    assert!(present(&r2, "phone-number") && !present(&r2, "phone-open"));
+    // the words follow the phone's language: Polish, and English for what is not known
+    let ((view, number, link), _s3) = build(true, "pl-PL");
+    let r3 = Rc::new(TestRenderer::new());
+    let _m3 = mount(&r3, &r3.root(), view);
+    number.set("42".into());
+    link.set("forge-phone://signin?c=c1".into());
+    assert!(
+        r3.text().contains("Otwórz aplikację w telefonie"),
+        "{}",
+        r3.text()
+    );
+    assert!(r3.text().contains("Anuluj"));
+    assert_eq!(
+        songbook_surface::app::phone_words(None).button,
+        forge_signin::PhoneText::for_language("en").button
+    );
+    assert_eq!(
+        songbook_surface::app::phone_words(Some("xx")).cancel,
+        "Cancel"
+    );
+}
+
 // ── The app over a stand-in service ──────────────────────────────────────────
 
 #[derive(Default)]
 struct World {
     seen: Vec<(String, String)>,
+    /// What the phone sign-in's redeem answers, in turn (a 200 is the session).
+    phone_redeems: Vec<u16>,
 }
 
 fn serve(world: Arc<Mutex<World>>) -> String {
@@ -163,12 +300,20 @@ fn answer(mut stream: TcpStream, world: &Mutex<World>) {
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).unwrap();
-    world
-        .lock()
-        .unwrap()
-        .seen
-        .push((target.clone(), auth.clone()));
-    let (status, text) = if target.ends_with("/auth/login") {
+    let mut w = world.lock().unwrap();
+    w.seen.push((target.clone(), auth.clone()));
+    let (status, text) = if target.ends_with("/auth/phone/start") {
+        (
+            201,
+            r#"{"id":"c1","poll_secret":"s3cret","number":"42","expires_in":120,"link":"forge-phone://signin?c=c1"}"#.to_string(),
+        )
+    } else if target.ends_with("/auth/phone/redeem") {
+        match (!w.phone_redeems.is_empty()).then(|| w.phone_redeems.remove(0)) {
+            Some(200) => (200, r#"{"access_token":"access-1","refresh_token":"refresh-phone","token_type":"Bearer","expires_in":900,"username":"alice"}"#.to_string()),
+            Some(code) => (code, "{}".to_string()),
+            None => (404, String::new()),
+        }
+    } else if target.ends_with("/auth/login") {
         (200, r#"{"access_token":"access-1","refresh_token":"refresh-1","token_type":"Bearer","expires_in":900}"#.to_string())
     } else if auth != "Bearer access-1" {
         (401, String::new())
@@ -182,6 +327,7 @@ fn answer(mut stream: TcpStream, world: &Mutex<World>) {
     } else {
         (404, r#"{"error":"nothing here"}"#.to_string())
     };
+    drop(w);
     let _ = write!(
         stream,
         "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
@@ -215,9 +361,9 @@ fn tap(r: &NativeRenderer, node: quench_ui_native::NodeId) {
     }
     let mut all = Vec::new();
     inside(r, node, &mut all);
-    let mut canvas = quench_raster::Canvas::new(420, 800);
+    let mut canvas = quench_raster::Canvas::new(420, 1200);
     r.render(&mut canvas);
-    for y in (0..800).step_by(4) {
+    for y in (0..1200).step_by(4) {
         for x in (0..420).step_by(4) {
             if r.element_at(x as f32, y as f32)
                 .is_some_and(|n| all.contains(&n))
@@ -291,6 +437,67 @@ fn nobody_signed_in_sees_the_sign_in_and_signing_in_shows_the_player_which_asks_
         store.token().is_some(),
         "the session is kept for the next run"
     );
+}
+
+#[quench_test::test]
+fn the_phone_signs_the_app_in_and_giving_up_goes_back_to_the_form() {
+    let world = Arc::new(Mutex::new(World::default()));
+    let base = serve(Arc::clone(&world));
+    let store = Store::new(scratch("app-phone"));
+    let renderer = Rc::new(NativeRenderer::new());
+    songbook_surface::add_styles(&renderer);
+    renderer.set_viewport(420.0, 1200.0);
+    let bridge = Bridge::new();
+    let app = app::build(
+        &renderer,
+        &bridge,
+        Arc::new(Auth::new(store.clone())),
+        &store,
+    );
+    let _m = mount(&renderer, &renderer.root(), app.view);
+    let find_node = |id: &str| {
+        let mut stack = vec![renderer.root()];
+        while let Some(n) = stack.pop() {
+            if renderer.attr(n, "id").as_deref() == Some(id) {
+                return n;
+            }
+            stack.extend(renderer.children(n));
+        }
+        panic!("no #{id}")
+    };
+    // the phone waits (nobody answers yet): its number shows, and Cancel takes it away and leaves the form
+    world.lock().unwrap().phone_redeems = vec![202; 50];
+    assert!(renderer.set_field_value(find_node("server").index(), &base));
+    tap(&renderer, find_node("sign-in-phone"));
+    spin(&renderer, || has(&renderer, "phone-number"));
+    // the link came with the number: the phone app can be opened from the card
+    assert!(has(&renderer, "phone-open"));
+    tap(&renderer, find_node("phone-cancel"));
+    spin(&renderer, || !has(&renderer, "phone-number"));
+    assert!(
+        !has(&renderer, "phone-open"),
+        "the link goes with the number"
+    );
+    assert!(has(&renderer, "signin"));
+    assert!(store.token().is_none());
+    // again, and this time the phone answers: the player comes up on the session the phone made
+    world.lock().unwrap().phone_redeems = vec![202, 200];
+    tap(&renderer, find_node("sign-in-phone"));
+    for _ in 0..800 {
+        renderer.tick();
+        if has(&renderer, "player") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(has(&renderer, "player"), "signed in with the phone");
+    assert_eq!(
+        store.settings().user,
+        "alice",
+        "the name the server gave is kept"
+    );
+    assert!(!has(&renderer, "phone-number"));
+    assert_eq!(store.token().as_deref(), Some("refresh-phone"));
 }
 
 /// A drag or a tap on a slider of the settings reaches the engine as it moves: the native renderer says `input` for a slider

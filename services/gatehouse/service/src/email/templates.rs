@@ -20,6 +20,8 @@ pub enum Kind {
     PasswordChanged,
     MfaEnabled,
     MfaDisabled,
+    /// A phone was added to the account for signing in without a password.
+    PhoneAdded,
     /// A message another service asked gatehouse to send - see `crate::notify`.
     Notification,
 }
@@ -36,6 +38,7 @@ impl Kind {
             Self::PasswordChanged => "password-changed",
             Self::MfaEnabled => "mfa-enabled",
             Self::MfaDisabled => "mfa-disabled",
+            Self::PhoneAdded => "phone-added",
             Self::Notification => "notification",
         }
     }
@@ -259,6 +262,34 @@ const MFA_ENABLED: [Copy; 5] = [
     },
 ];
 
+const PHONE_ADDED: [Copy; 5] = [
+    Copy {
+        lang: "en",
+        subject: "A phone was added for signing in",
+        body: "Hello {username},\n\nA phone was added to your account. It can now approve sign-ins without a password.\n\nIf this was not you, remove the phone on your account page, reset your password right away and tell an administrator.\n",
+    },
+    Copy {
+        lang: "pl",
+        subject: "Dodano telefon do logowania",
+        body: "Cześć {username},\n\nDo Twojego konta dodano telefon. Może on teraz zatwierdzać logowanie bez hasła.\n\nJeśli to nie Ty, usuń telefon na stronie konta, natychmiast zresetuj hasło i powiadom administratora.\n",
+    },
+    Copy {
+        lang: "de",
+        subject: "Ein Telefon zur Anmeldung wurde hinzugefügt",
+        body: "Hallo {username},\n\nIhrem Konto wurde ein Telefon hinzugefügt. Es kann nun Anmeldungen ohne Passwort bestätigen.\n\nFalls Sie das nicht waren, entfernen Sie das Telefon auf Ihrer Kontoseite, setzen Sie Ihr Passwort sofort zurück und informieren Sie einen Administrator.\n",
+    },
+    Copy {
+        lang: "fr",
+        subject: "Un téléphone a été ajouté pour la connexion",
+        body: "Bonjour {username},\n\nUn téléphone a été ajouté à votre compte. Il peut désormais approuver des connexions sans mot de passe.\n\nSi ce n'était pas vous, supprimez le téléphone depuis la page de votre compte, réinitialisez immédiatement votre mot de passe et prévenez un administrateur.\n",
+    },
+    Copy {
+        lang: "es",
+        subject: "Se ha añadido un teléfono para iniciar sesión",
+        body: "Hola {username},\n\nSe ha añadido un teléfono a tu cuenta. Ahora puede aprobar inicios de sesión sin contraseña.\n\nSi no has sido tú, elimina el teléfono en la página de tu cuenta, restablece tu contraseña de inmediato y avisa a un administrador.\n",
+    },
+];
+
 const MFA_DISABLED: [Copy; 5] = [
     Copy {
         lang: "en",
@@ -297,6 +328,7 @@ const fn copies(kind: Kind) -> &'static [Copy; 5] {
         Kind::PasswordChanged => &PASSWORD_CHANGED,
         Kind::MfaEnabled => &MFA_ENABLED,
         Kind::MfaDisabled => &MFA_DISABLED,
+        Kind::PhoneAdded => &PHONE_ADDED,
     }
 }
 

@@ -5,11 +5,13 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use forklift_app::live::{Msg, Request, Setup, forklift};
 use forklift_core::{DEFAULT_SERVER, Found, Manifest, Remote, Settings, storage_name};
-use forklift_net::{Change, NetError, RunLock, Storage, Store, login_with_code};
+use forklift_net::{Change, NetError, RunLock, Storage, Store, login_with_code, phone_sign_in};
 use forklift_surface::worker::{
     Answer as WorkerAnswer, Shared, Worker, session_for, stored_session,
 };
@@ -26,6 +28,29 @@ type MediaEnd = Rc<RefCell<Option<(&'static str, i64, i64)>>>;
 type Maker = Rc<RefCell<Option<Rc<dyn Fn(Manifest)>>>>;
 /// Where the app's `deliver` goes once the app exists.
 type Inbox = Rc<RefCell<Option<Rc<dyn Fn(Msg)>>>>;
+
+/// How often a waiting phone sign-in asks whether the phone has answered.
+const PHONE_POLL: Duration = Duration::from_secs(2);
+
+/// Keeps the session of a sign-in that worked (by password or by the phone): the refresh token, the server, and the
+/// session the worker signs its requests with.
+fn keep_session(store: &Store, session: &Shared, server: &str, signed: &forklift_net::Session) {
+    store.set_token(signed.refresh_token());
+    let mut settings = store.settings();
+    settings.server = server.to_string();
+    store.set_settings(&settings);
+    *session.lock().unwrap() = Some(session_for(store, server, signed.refresh_token()));
+}
+
+/// Opens a link in the app that handles it (the phone app), through the Kotlin `share` plugin.
+fn open_link(bridge: &Bridge, url: String) {
+    bridge.call(
+        "share",
+        "link",
+        object(&[("url", Value::String(url))]),
+        |_| {},
+    );
+}
 
 fn object(pairs: &[(&str, Value)]) -> Value {
     let mut map = Map::new();
@@ -93,6 +118,8 @@ fn folder_name(uri: &str) -> String {
 enum Answer {
     Token(u64, WorkerAnswer),
     Login(Result<(), String>),
+    /// The number to type on the phone while a phone sign-in waits, and the link the phone app opens on.
+    PhoneNumber(String, String),
     /// The manifest, read on another thread.
     Manifest(Box<Manifest>),
 }
@@ -450,6 +477,11 @@ fn main() -> std::io::Result<()> {
                     make(*manifest);
                 }
             }
+            Answer::PhoneNumber(number, link) => {
+                if let Some(d) = app_deliver.borrow().clone() {
+                    d(Msg::PhoneNumber { number, link });
+                }
+            }
             Answer::Login(result) => {
                 let deliver = app_deliver.borrow().clone();
                 match result {
@@ -490,13 +522,17 @@ fn main() -> std::io::Result<()> {
     });
 
     let answers_for_manifest = Mutex::new(answers.clone());
+    // Set to stop the phone sign-in that is waiting (one at a time: a new try ends the one before).
+    let phone_stop = Rc::new(RefCell::new(Arc::new(AtomicBool::new(true))));
     let requests: Rc<dyn Fn(Request)> = {
-        let (controller, session, store, answers, app_deliver) = (
+        let (controller, session, store, answers, app_deliver, phone_stop, bridge) = (
             Rc::clone(&controller),
             Arc::clone(&session),
             store.clone(),
             answers,
             Rc::clone(&app_deliver),
+            Rc::clone(&phone_stop),
+            bridge.clone(),
         );
         Rc::new(move |request| match request {
             Request::Login {
@@ -509,18 +545,42 @@ fn main() -> std::io::Result<()> {
                     (Arc::clone(&session), store.clone(), answers.clone());
                 std::thread::spawn(move || {
                     let result = login_with_code(&server, &username, &password, &code)
-                        .map(|s| {
-                            store.set_token(s.refresh_token());
-                            let mut settings = store.settings();
-                            settings.server.clone_from(&server);
-                            store.set_settings(&settings);
-                            *session.lock().unwrap() =
-                                Some(session_for(&store, &server, s.refresh_token()));
-                        })
+                        .map(|s| keep_session(&store, &session, &server, &s))
                         .map_err(|e| e.to_string());
                     let _ = answers.send(Answer::Login(result));
                 });
             }
+            Request::PhoneSignIn { server } => {
+                let stop = Arc::new(AtomicBool::new(false));
+                phone_stop.borrow().store(true, Ordering::SeqCst);
+                *phone_stop.borrow_mut() = Arc::clone(&stop);
+                let (session, store, answers) =
+                    (Arc::clone(&session), store.clone(), answers.clone());
+                std::thread::spawn(move || {
+                    let numbers = answers.clone();
+                    let result = phone_sign_in(
+                        &server,
+                        |n, link| {
+                            let _ =
+                                numbers.send(Answer::PhoneNumber(n.to_string(), link.to_string()));
+                        },
+                        || stop.load(Ordering::SeqCst),
+                        PHONE_POLL,
+                    );
+                    let result = match result {
+                        Ok(s) => {
+                            keep_session(&store, &session, &server, &s);
+                            Ok(())
+                        }
+                        // Giving up is not a failure to explain.
+                        Err(_) if stop.load(Ordering::SeqCst) => Err(String::new()),
+                        Err(e) => Err(e.to_string()),
+                    };
+                    let _ = answers.send(Answer::Login(result));
+                });
+            }
+            Request::PhoneCancel => phone_stop.borrow().store(true, Ordering::SeqCst),
+            Request::OpenLink(url) => open_link(&bridge, url),
             Request::BackUpNow => {
                 if let Some(c) = controller.borrow().clone() {
                     c.scan(true);
@@ -593,6 +653,8 @@ fn main() -> std::io::Result<()> {
                 forklift_core::Snapshot::default()
             },
             phone: true,
+            language: forge_signin::system_language().unwrap_or_default(),
+            open_links: true,
             offset_minutes: offset_minutes(),
             toast_ms: 4000,
             loader_min_ms: 500,

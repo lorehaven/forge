@@ -10,6 +10,7 @@ use gatehouse_service::audit;
 use gatehouse_service::clients::ClientRow;
 use gatehouse_service::codes::AuthorizationCodeRow;
 use gatehouse_service::notify::prefs::PrefRow;
+use gatehouse_service::phone::DeviceRow;
 use quench_core::time::{Duration, Time};
 use quench_db::prelude::{Crud, Database, Db};
 
@@ -112,7 +113,35 @@ async fn the_gatehouse_rows_round_trip_through_postgres() {
     prefs.create(&pref).await.expect("pref");
     assert!(!prefs.read(&pref.key).await.unwrap().unwrap().enabled);
 
+    // A phone: the unique public key, and revocation, against the real table.
+    let devices = db.repository::<DeviceRow>();
+    let mut device = DeviceRow {
+        id: format!("d{unique}"),
+        username: user.clone(),
+        name: "Pixel".into(),
+        public_key: format!("k{unique}"),
+        created_at: now,
+        last_used_at: None,
+        revoked_at: None,
+    };
+    devices.create(&device).await.expect("device");
+    let twin = DeviceRow {
+        id: format!("e{unique}"),
+        ..device.clone()
+    };
+    assert!(
+        devices.create(&twin).await.is_err(),
+        "one public key cannot be enrolled twice"
+    );
+    device.revoked_at = Some(now);
+    devices.update(&device).await.expect("revoke");
+    let mine = devices.find_by("username", &user).await.unwrap();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].revoked_at, Some(now));
+    assert!(!mine[0].is_usable());
+
     prefs.delete(&pref.key).await.unwrap();
+    devices.delete(&device.id).await.unwrap();
     codes.delete(&code.code_hash).await.unwrap();
     tokens.delete(&token.token_hash).await.unwrap();
     clients.delete(&client.client_id).await.unwrap();

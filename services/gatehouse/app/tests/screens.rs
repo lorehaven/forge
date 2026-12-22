@@ -7,8 +7,9 @@ use std::rc::Rc;
 use gatehouse_app::{Gatehouse, Msg, Request, Setup, gatehouse};
 use gatehouse_core::{
     Account, AdminUser, AdminUserRow, AdminUsers, AuditEntry, AuditLog, CatalogService,
-    ConfirmEmail, Dashboard, Grant, MfaEnrollRequest, MfaEnrollment, ResourceChoice, ResourceKind,
-    ServiceCard, Subscription, UnsubscribeInfo,
+    ConfirmEmail, Dashboard, Grant, MfaEnrollRequest, MfaEnrollment, PhoneChallenge, PhoneCollect,
+    PhoneDevice, PhoneEnrolCode, PhoneEnrolRequest, ResourceChoice, ResourceKind, ServiceCard,
+    Subscription, UnsubscribeInfo,
 };
 use quench_ui::Event;
 use quench_ui::prelude::*;
@@ -16,6 +17,18 @@ use quench_ui::router::{History, MemoryHistory};
 use quench_ui::test_renderer::NodeId;
 
 type Asked = Rc<RefCell<Vec<Request>>>;
+
+thread_local! {
+    static CLOCK: RefCell<Option<Rc<quench_ui::platform::ManualPlatform>>> = const { RefCell::new(None) };
+}
+
+/// Moves this test's clock on. Every test gets a clock of its own: the platform is per thread and the runner reuses threads.
+fn tick(ms: f64) {
+    CLOCK
+        .with(|c| c.borrow().clone())
+        .expect("every test starts with `live`")
+        .advance(ms);
+}
 
 fn find(r: &TestRenderer, tag: &str, attr: (&str, &str)) -> NodeId {
     r.document_order()
@@ -77,6 +90,9 @@ impl Live {
 }
 
 fn live_in(path: &str, language: &str) -> Live {
+    let fresh = Rc::new(quench_ui::platform::ManualPlatform::new());
+    quench_ui::platform::install(fresh.clone());
+    CLOCK.with(|c| *c.borrow_mut() = Some(fresh));
     let asked: Asked = Rc::default();
     let log = asked.clone();
     let history = Rc::new(MemoryHistory::new(path));
@@ -453,7 +469,7 @@ fn account() -> Account {
 #[quench_test::test]
 fn the_account_has_a_form_for_each_thing_posted_where_the_service_listens() {
     let l = live("/gatehouse/ui/account");
-    assert_eq!(l.asked(), [Request::Account]);
+    assert_eq!(l.asked(), [Request::Account, Request::PhoneDevices]);
     l.send(Msg::Account(Box::new(account())));
     for (id, action) in [
         ("profile-form", "/gatehouse/ui/account"),
@@ -618,6 +634,11 @@ fn enrolling_checks_the_code_through_the_api_and_keeps_the_secret_on_a_wrong_one
     })));
     assert!(l.text().contains("JBSWY3DP"));
     assert_eq!(
+        l.attr("a", "mfa-open", "href").as_deref(),
+        Some("otpauth://totp/Forge:ola?secret=JBSWY3DP"),
+        "one tap opens an authenticator app on the same device"
+    );
+    assert_eq!(
         l.attr("img", "qr", "src").as_deref(),
         Some("data:image/png;base64,AAAA")
     );
@@ -646,7 +667,218 @@ fn enrolling_checks_the_code_through_the_api_and_keeps_the_secret_on_a_wrong_one
         l.history.location().url(),
         "/gatehouse/ui/account?ok=mfa_enabled"
     );
-    assert_eq!(l.asked().last().unwrap(), &Request::Account);
+    assert!(l.asked().contains(&Request::Account));
+}
+
+// ── Signing in with a phone ──────────────────────────────────────────────────
+
+fn challenge() -> PhoneChallenge {
+    PhoneChallenge {
+        id: "chal1".into(),
+        poll_secret: "SECRET-never-shown".into(),
+        number: "42".into(),
+        expires_in: 120,
+        link: "https://example.test/gatehouse/ui/phone?c=chal1".into(),
+        qr: "data:image/svg+xml;base64,AAAA".into(),
+    }
+}
+
+#[quench_test::test]
+fn the_login_offers_the_phone_and_keeps_where_the_person_was_going() {
+    let l = live("/gatehouse/ui/login?redirect=%2Fsage");
+    assert_eq!(
+        l.attr("a", "phone-link", "href").as_deref(),
+        Some("/gatehouse/ui/login/phone?redirect=%2Fsage")
+    );
+    assert!(
+        present(&l.r, "login-form"),
+        "the password form is still there"
+    );
+}
+
+#[quench_test::test]
+fn the_phone_screen_shows_the_number_and_the_code_but_never_the_secret() {
+    let l = live("/gatehouse/ui/login/phone?redirect=%2Fsage");
+    assert_eq!(l.asked(), [Request::PhoneStart]);
+    l.send(Msg::PhoneChallenge(Box::new(challenge())));
+    assert!(present(&l.r, "phone-number"));
+    assert!(l.text().contains("42"));
+    assert!(
+        l.attr("img", "qr", "src")
+            .unwrap()
+            .starts_with("data:image/svg+xml")
+    );
+    assert!(!l.html().contains("SECRET-never-shown"), "{}", l.html());
+    assert!(present(&l.r, "phone-waiting"));
+    assert!(present(&l.r, "back-link"), "the password is one click away");
+    assert_no_raw_keys(&l);
+}
+
+#[quench_test::test]
+fn the_phone_screen_asks_now_and_then_and_follows_the_answer() {
+    let l = live("/gatehouse/ui/login/phone?redirect=%2Fsage");
+    // Nothing to collect with before the request is open.
+    tick(2000.0);
+    assert_eq!(l.asked(), [Request::PhoneStart]);
+    l.send(Msg::PhoneChallenge(Box::new(challenge())));
+    tick(2000.0);
+    let collect = Request::PhoneCollect(PhoneCollect {
+        id: "chal1".into(),
+        poll_secret: "SECRET-never-shown".into(),
+        redirect: Some("/sage".into()),
+    });
+    assert_eq!(l.asked().last().unwrap(), &collect);
+    l.send(Msg::PhoneWaiting);
+    tick(2000.0);
+    assert_eq!(l.asked().iter().filter(|r| **r == collect).count(), 2);
+    // Told to wait, it keeps asking.
+    l.send(Msg::PhoneBusy);
+    assert!(l.text().contains("Too many requests"));
+    tick(2000.0);
+    assert_eq!(l.asked().iter().filter(|r| **r == collect).count(), 3);
+
+    l.send(Msg::PhoneApproved("/sage".into()));
+    assert_eq!(l.history.location().url(), "/sage");
+    let asked = l.asked().len();
+    tick(10_000.0);
+    assert_eq!(l.asked().len(), asked, "a screen that is gone stops asking");
+}
+
+#[quench_test::test]
+fn a_refused_or_expired_request_stops_asking_and_can_be_made_again() {
+    let l = live("/gatehouse/ui/login/phone");
+    l.send(Msg::PhoneChallenge(Box::new(challenge())));
+    l.send(Msg::PhoneDenied);
+    assert!(present(&l.r, "phone-ended") && present(&l.r, "phone-retry"));
+    let asked = l.asked().len();
+    tick(6000.0);
+    assert_eq!(
+        l.asked().len(),
+        asked,
+        "nobody asks about a refused request"
+    );
+    assert!(
+        !l.text().contains("42"),
+        "the number is gone with the request"
+    );
+    l.click("button", "phone-retry");
+    assert_eq!(l.asked().last().unwrap(), &Request::PhoneStart);
+    l.send(Msg::PhoneChallenge(Box::new(challenge())));
+    assert!(present(&l.r, "phone-number"));
+
+    l.send(Msg::PhoneGone);
+    assert!(present(&l.r, "phone-ended"));
+    assert_no_raw_keys(&l);
+}
+
+#[quench_test::test]
+fn the_account_lists_the_phones_and_adds_and_removes_them() {
+    let l = live("/gatehouse/ui/account");
+    l.send(Msg::Account(Box::new(account())));
+    l.send(Msg::PhoneDevices(vec![]));
+    assert!(l.text().contains("No phone is set up."));
+    assert!(present(&l.r, "phone-add-form"));
+
+    l.send(Msg::PhoneDevices(vec![
+        PhoneDevice {
+            id: "d1".into(),
+            name: "Pixel".into(),
+            revoked: false,
+        },
+        PhoneDevice {
+            id: "d2".into(),
+            name: "Old one".into(),
+            revoked: true,
+        },
+    ]));
+    assert!(l.text().contains("Pixel"));
+    assert!(
+        !l.text().contains("Old one"),
+        "a removed phone is not listed"
+    );
+    l.click("button", "phone-remove-d1");
+    assert_eq!(
+        l.asked().last().unwrap(),
+        &Request::PhoneRemove("d1".into())
+    );
+
+    // Both the name and the password are needed before anything is asked.
+    l.type_into("input", "phone-name", "Work phone");
+    l.submit("phone-add-form");
+    assert!(
+        !l.asked()
+            .iter()
+            .any(|r| matches!(r, Request::PhoneEnrol(_)))
+    );
+    assert_eq!(
+        l.attr("input", "phone-password", "type").as_deref(),
+        Some("password")
+    );
+    l.type_into("input", "phone-password", "correct horse");
+    l.submit("phone-add-form");
+    assert_eq!(
+        l.asked().last().unwrap(),
+        &Request::PhoneEnrol(PhoneEnrolRequest {
+            name: "Work phone".into(),
+            password: "correct horse".into()
+        })
+    );
+    l.send(Msg::PhoneRefused("ui_account_phone_wrong_password".into()));
+    assert!(present(&l.r, "phone-error"));
+    assert!(!present(&l.r, "phone-code"));
+    l.send(Msg::PhoneEnrolCode(Box::new(PhoneEnrolCode {
+        code: "ONE-TIME-CODE".into(),
+        expires_in: 120,
+        link: "https://example.test/x".into(),
+        qr: "data:image/svg+xml;base64,BBBB".into(),
+    })));
+    assert!(present(&l.r, "phone-qr"));
+    assert!(!present(&l.r, "phone-error"));
+    assert!(
+        !l.html().contains("ONE-TIME-CODE"),
+        "the code travels only inside the image"
+    );
+    assert_no_raw_keys(&l);
+}
+
+#[quench_test::test]
+fn the_page_a_qr_code_opens_has_a_button_for_the_phone_app() {
+    let link = "forge-phone://signin?c=abc123&o=https%3A%2F%2Fennor.example&p=%2Fgatehouse";
+    let encoded = "forge-phone%3A%2F%2Fsignin%3Fc%3Dabc123%26o%3Dhttps%253A%252F%252Fennor.example%26p%3D%252Fgatehouse";
+    let l = live(&format!("/gatehouse/ui/phone/open?l={encoded}"));
+    assert_eq!(l.attr("a", "phone-open", "href").as_deref(), Some(link));
+    assert!(!present(&l.r, "phone-open-invalid"));
+    assert!(l.asked().is_empty(), "the page asks the server for nothing");
+    assert_no_raw_keys(&l);
+}
+
+#[quench_test::test]
+fn the_page_a_qr_code_opens_makes_no_button_of_anything_else() {
+    for bad in [
+        "",
+        "javascript%3Aalert(1)",
+        "https%3A%2F%2Fevil.example%2F",
+        "forge-phone%3A%2F%2Fother%3Fc%3Dabc",
+        "forge-phone%3A%2F%2Fsignin%3Fc%3Dabc%22%20onclick%3D%22x",
+        "forge-phone%3A%2F%2Fsignin%3Fc%3Dabc%3Cscript%3E",
+    ] {
+        let l = live(&format!("/gatehouse/ui/phone/open?l={bad}"));
+        assert!(present(&l.r, "phone-open-invalid"), "{bad}");
+        assert!(!present(&l.r, "phone-open"), "{bad}");
+    }
+    let none = live("/gatehouse/ui/phone/open");
+    assert!(present(&none.r, "phone-open-invalid"));
+}
+
+#[quench_test::test]
+fn the_page_a_qr_code_opens_speaks_the_five_languages() {
+    let encoded = "forge-phone%3A%2F%2Fenrol%3Fcode%3Dabc%26o%3Dhttps%253A%252F%252Fx.test%26p%3D";
+    for language in ["en-US", "pl-PL", "de-DE", "fr-FR", "es-ES"] {
+        let l = live_in(&format!("/gatehouse/ui/phone/open?l={encoded}"), language);
+        assert!(present(&l.r, "phone-open"), "{language}");
+        assert!(l.text().contains("Signet"), "{language}: {}", l.text());
+        assert_no_raw_keys(&l);
+    }
 }
 
 // ── The administration ───────────────────────────────────────────────────────
@@ -817,6 +1049,7 @@ fn user(name: &str) -> AdminUser {
         disabled: false,
         locked: true,
         mfa_enabled: true,
+        phones: 2,
         created_at: "2026-10-01 10:00 UTC".into(),
         last_login_at: None,
         is_self: false,
@@ -893,7 +1126,13 @@ fn the_editor_has_the_role_the_grants_and_every_action_the_viewer_may_take() {
         Some("/gatehouse/ui/admin/users/ola%20k/template")
     );
     let html = l.html();
-    for suffix in ["disable", "unlock", "mfa/disable", "invite"] {
+    for suffix in [
+        "disable",
+        "unlock",
+        "mfa/disable",
+        "invite",
+        "phones/revoke",
+    ] {
         assert!(
             html.contains(&format!("/gatehouse/ui/admin/users/ola%20k/{suffix}\"")),
             "{suffix}"

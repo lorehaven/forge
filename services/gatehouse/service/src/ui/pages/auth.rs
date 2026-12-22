@@ -191,6 +191,20 @@ pub async fn login_mfa(Query(_query): Query<MfaQuery>) -> Response {
     super::client::public()
 }
 
+/// The phone sign-in page: the application shell, which opens a challenge itself.
+#[get("/ui/login/phone")]
+pub async fn login_phone() -> Response {
+    super::client::public()
+}
+
+/// The page a phone-sign-in QR code opens: the shell, with a button for the phone app.
+///
+/// For the camera apps that do not open the phone app's own links; the shell checks the link before it shows the button.
+#[get("/ui/phone/open")]
+pub async fn phone_open() -> Response {
+    super::client::public()
+}
+
 #[derive(Debug, Deserialize)]
 pub struct MfaForm {
     pub pending: String,
@@ -389,6 +403,8 @@ pub fn register_routes() {
     let _ = login_slash as fn(_) -> _;
     let _ = login_submit as fn(_, _, _, _, _, _, _) -> _;
     let _ = login_mfa as fn(_) -> _;
+    let _ = login_phone as fn() -> _;
+    let _ = phone_open as fn() -> _;
     let _ = login_mfa_submit as fn(_, _, _, _, _, _, _) -> _;
     let _ = status as fn(_) -> _;
     let _ = refresh as fn(_) -> _;

@@ -583,7 +583,7 @@ async fn the_budget_is_shared_between_both_kinds_of_email() {
 
 // -- the other kinds ------------------------------------------------
 
-const ALL_KINDS: [Kind; 8] = [
+const ALL_KINDS: [Kind; 9] = [
     Kind::Verification,
     Kind::PasswordReset,
     Kind::Invite,
@@ -592,6 +592,7 @@ const ALL_KINDS: [Kind; 8] = [
     Kind::PasswordChanged,
     Kind::MfaEnabled,
     Kind::MfaDisabled,
+    Kind::PhoneAdded,
 ];
 
 const fn has_link(kind: Kind) -> bool {
@@ -739,6 +740,7 @@ fn mail_variants_map_to_kinds_links_and_addresses() {
         (Mail::PasswordChanged, Kind::PasswordChanged, "", ""),
         (Mail::MfaEnabled, Kind::MfaEnabled, "", ""),
         (Mail::MfaDisabled, Kind::MfaDisabled, "", ""),
+        (Mail::PhoneAdded, Kind::PhoneAdded, "", ""),
     ];
     for (mail, kind, link, new_email) in cases {
         assert_eq!(mail.kind(), kind);
@@ -774,6 +776,7 @@ async fn the_logging_sender_accepts_every_kind() {
         Mail::PasswordChanged,
         Mail::MfaEnabled,
         Mail::MfaDisabled,
+        Mail::PhoneAdded,
     ] {
         LoggingSender.send(&alice(), &mail).await.unwrap();
     }

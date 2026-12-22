@@ -12,5 +12,6 @@ fun plugins(activity: Activity): List<Plugin> = listOf(
     EchoPlugin(),
     NotificationsPlugin(activity),
     DaybookPlugin(activity),
+    SharePlugin(activity),
     // quench:plugins
 )

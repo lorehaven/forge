@@ -206,6 +206,15 @@ fn main() -> std::io::Result<()> {
                     );
                     return;
                 }
+                Request::OpenLink(url) => {
+                    bridge.call(
+                        "share",
+                        "link",
+                        object(&[("url", Value::String(url))]),
+                        |_| {},
+                    );
+                    return;
+                }
                 Request::InstallPublic(app) => {
                     // The install event names what was installed: the app, as the ledger knows builds.
                     *current.borrow_mut() = Some((
@@ -254,6 +263,8 @@ fn main() -> std::io::Result<()> {
             public: true,
             toast_ms: 4000,
             loader_min_ms: 500,
+            open_links: true,
+            language: forge_signin::system_language().unwrap_or_default(),
         },
     );
     let deliver: Deliver = Rc::clone(&app.deliver);

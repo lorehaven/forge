@@ -8,7 +8,7 @@ use std::io::{self, Read};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use quench_android_surface::{Bridge, proto, serve_with};
+use quench_android_surface::{Bridge, Map, Value, proto, serve_with};
 use quench_style::theme::Theme;
 use quench_text::FontSet;
 use quench_ui::event::prevent_default;
@@ -79,6 +79,23 @@ impl<R: Read> Read for Watched<R> {
         self.at += n;
         Ok(n)
     }
+}
+
+/// Opens a link in the app that handles it (the Signet app, for `forge-phone://`) through the Kotlin `share`
+/// plugin; where no app does, nothing happens.
+fn open_link(bridge: &Bridge, url: String) {
+    let mut args = Map::new();
+    args.insert("url", Value::String(url));
+    bridge.call("share", "link", Value::Object(args), |_| {});
+}
+
+/// What the app asks for: the host does it, except opening a link, which needs the Kotlin side.
+fn requests(host: &Arc<Host>, bridge: &Bridge) -> Rc<dyn Fn(scriptorium_mobile::Request)> {
+    let (host, bridge) = (Arc::clone(host), bridge.clone());
+    Rc::new(move |request| match request {
+        scriptorium_mobile::Request::OpenLink(url) => open_link(&bridge, url),
+        other => host.request(other),
+    })
 }
 
 fn device() -> DeviceName {
@@ -171,11 +188,11 @@ fn main() -> io::Result<()> {
                 }
             })
         },
+        language: forge_signin::system_language().unwrap_or_default(),
+        phone_app: true,
     };
-    let requests = {
-        let host = Arc::clone(&host);
-        Rc::new(move |request| host.request(request))
-    };
+    let bridge = Bridge::new();
+    let requests = requests(&host, &bridge);
     let signed_in = setup.signed_in;
     let Scriptorium { view, deliver, key } = scriptorium(requests, setup);
     *inbox.borrow_mut() = Some(deliver);
@@ -201,5 +218,5 @@ fn main() -> io::Result<()> {
         held: Vec::new(),
         at: 0,
     };
-    serve_with(&renderer, input, io::stdout(), &Bridge::new())
+    serve_with(&renderer, input, io::stdout(), &bridge)
 }

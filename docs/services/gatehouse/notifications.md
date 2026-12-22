@@ -17,6 +17,7 @@ Gatehouse is the estate's only sender of mail to people. Other services never ho
 | EmailChange | a person asks to change their address | the new address | 24 hours (`/ui/confirm-email?token=`) |
 | EmailChanged | the change was confirmed | the old address, if it was confirmed | none |
 | PasswordChanged, MfaEnabled, MfaDisabled | the matching self-service or administrator action | the confirmed address | none |
+| PhoneAdded | a phone was added for phone sign-in | the confirmed address | none |
 | Notification | `POST /api/v1/notify` | the confirmed address | unsubscribe link 90 days |
 
 Notification mail carries the headers `List-Unsubscribe: <link>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058); every mail has `Auto-Submitted: auto-generated`.

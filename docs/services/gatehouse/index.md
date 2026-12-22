@@ -41,6 +41,7 @@ Described in [authentication](authentication.md): password login with lockout, o
 
 * [API](api.md) and [openapi.yaml](openapi.yaml): all 85 routes.
 * [Authentication](authentication.md): tokens, cookies, sessions, flows, MFA, application tokens.
+* [Phone sign-in](phone-signin.md): approving a sign-in on an enrolled phone, as an addition to the password; protocol, threat model, tests.
 * [Permissions](permissions.md): roles, catalog, templates, resource-scoped grants, OAuth clients.
 * [Notifications](notifications.md): the notification catalog and mail.
 * [Configuration](configuration.md): every environment variable and config file.

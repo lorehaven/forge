@@ -123,6 +123,56 @@ pub struct AdminUsers {
     pub users: Vec<AdminUserRow>,
 }
 
+/// A phone sign-in the screen has asked for: what it shows, and what it keeps to collect the session with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhoneChallenge {
+    pub id: String,
+    /// Never shown, never in the QR code: only the screen that asked can collect with it.
+    pub poll_secret: String,
+    /// The two digits the person types on the phone.
+    pub number: String,
+    pub expires_in: u64,
+    pub link: String,
+    /// The link as a scannable image (`data:` URI); empty when none could be drawn.
+    #[serde(default)]
+    pub qr: String,
+}
+
+/// What collecting a phone sign-in answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhoneCollect {
+    pub id: String,
+    pub poll_secret: String,
+    /// Where to go after signing in (the service checks it again).
+    #[serde(default)]
+    pub redirect: Option<String>,
+}
+
+/// A phone the person has set up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhoneDevice {
+    pub id: String,
+    pub name: String,
+    pub revoked: bool,
+}
+
+/// Asking for the code that adds a phone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhoneEnrolRequest {
+    pub name: String,
+    pub password: String,
+}
+
+/// The one-time code that adds a phone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhoneEnrolCode {
+    pub code: String,
+    pub expires_in: u64,
+    pub link: String,
+    #[serde(default)]
+    pub qr: String,
+}
+
 /// One administrative action, as the audit log page shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuditEntry {
@@ -192,6 +242,9 @@ pub struct AdminUser {
     pub disabled: bool,
     pub locked: bool,
     pub mfa_enabled: bool,
+    /// How many phones can sign this person in.
+    #[serde(default)]
+    pub phones: u32,
     /// `2026-10-29 10:00 UTC`.
     pub created_at: String,
     #[serde(default)]

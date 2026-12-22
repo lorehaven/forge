@@ -203,6 +203,9 @@ impl<T: Transport> Client<T> {
             Request::Language(_)
             | Request::StopStream
             | Request::SignIn { .. }
+            | Request::PhoneSignIn { .. }
+            | Request::PhoneCancel
+            | Request::OpenLink(_)
             | Request::SignOut
             | Request::Attach { .. }
             | Request::Capture { .. }

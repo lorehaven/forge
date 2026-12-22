@@ -1,0 +1,7 @@
+# Read by the `quench` command. Packages are signet-app, signet-core and so on.
+name = "signet"
+template = "web"
+[android]
+keystore = "release.keystore"
+key_alias = "release"
+package = "dev.lorehaven.signet"

@@ -23,6 +23,15 @@ pub enum Request {
         /// The authenticator's code; empty for an account without one.
         code: String,
     },
+    /// Signs in with the Signet app instead of a password: the host tells the number to show
+    /// ([`Msg::PhoneNumber`]), then that it signed in ([`Msg::LoggedIn`]) or why not ([`Msg::LoginFailed`]).
+    PhoneSignIn {
+        server: String,
+    },
+    /// The person gave up waiting for the phone.
+    PhoneCancel,
+    /// Open a link in the app on this device that handles it (the Signet app, for a phone sign-in).
+    OpenLink(String),
     Catalog,
     Download(Artifact),
     /// Download a build, hand it to the system to install, and remember that it was.
@@ -50,6 +59,12 @@ pub enum Request {
 pub enum Msg {
     /// Signed in; the host keeps the refresh token.
     LoggedIn,
+    /// A phone sign-in is waiting: the two digits to type on the phone, and the link the phone app opens on.
+    PhoneNumber {
+        number: String,
+        link: String,
+    },
+    /// The sign-in failed (empty where the person gave up: nothing to say).
     LoginFailed(String),
     Catalog(Vec<Artifact>),
     CatalogFailed(String),
@@ -102,6 +117,10 @@ impl std::fmt::Debug for Hoist {
 
 /// What the host knows that the app needs.
 #[derive(Debug, Clone)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "a plain bundle of the host's independent switches"
+)]
 pub struct Setup {
     pub server: String,
     /// Whether a refresh token is stored: the app starts by asking for the catalog instead of for a password.
@@ -123,6 +142,11 @@ pub struct Setup {
     /// A host with timers sets a few hundred: a check that answers in 40 ms would otherwise flash for a frame and
     /// look like nothing happened.
     pub loader_min_ms: u32,
+    /// Whether the Signet app can be on this device (the Android program): the phone sign-in then offers to
+    /// open it ([`Request::OpenLink`]).
+    pub open_links: bool,
+    /// The language tag of the system (`pl-PL`; empty when unknown): the phone sign-in's card is written in it.
+    pub language: String,
 }
 
 /// The updates "Update all" still has to do. The installer takes one at a time: the next goes when the one before is
@@ -209,6 +233,10 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
         let entries = create_signal(Vec::<Entry>::new());
         let message = create_signal(String::new());
         let busy = create_signal(false);
+        // The number to type on the phone while a phone sign-in waits; empty otherwise.
+        let phone_number = create_signal(String::new());
+        // The link the phone app opens on, with the number; empty otherwise.
+        let phone_link = create_signal(String::new());
         // Whether the registry could not be reached the last time it was asked.
         let offline = create_signal(false);
         let screen = create_signal(0_usize);
@@ -278,14 +306,23 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
             let (auto_check, every) = (prefs.auto_check.clone(), setup.check_every_ms);
             let (device_in, public_in) = (device.clone(), public.clone());
             let offline = offline.clone();
+            let (phone_number, phone_link) = (phone_number.clone(), phone_link.clone());
             *inbox.borrow_mut() = Some(Rc::new(move |m: Msg| match m {
+                Msg::PhoneNumber { number, link } => {
+                    phone_number.set(number);
+                    phone_link.set(link);
+                }
                 Msg::LoggedIn => {
+                    phone_number.set(String::new());
+                    phone_link.set(String::new());
                     offline.set(false);
                     signed_in.set(true);
                     message.set("Signed in".into());
                     requests(Request::Catalog);
                 }
                 Msg::LoginFailed(why) | Msg::CatalogFailed(why) => {
+                    phone_number.set(String::new());
+                    phone_link.set(String::new());
                     message.set(why);
                     busy.set(false);
                 }
@@ -460,10 +497,27 @@ pub fn hoist(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Hoist {
                 }
             })
         };
-        let (login_requests, login_busy, server) =
-            (Rc::clone(&requests), busy.clone(), setup.server.clone());
-        let build_login =
-            move || login_form(&server, Rc::clone(&login_requests), login_busy.clone());
+        let (login_requests, login_busy, login_number, login_link, server) = (
+            Rc::clone(&requests),
+            busy.clone(),
+            phone_number,
+            phone_link,
+            setup.server.clone(),
+        );
+        let (open_links, language) = (setup.open_links, setup.language.clone());
+        let build_login = move || {
+            login_form(
+                &server,
+                Rc::clone(&login_requests),
+                login_busy.clone(),
+                PhoneCard {
+                    number: login_number.clone(),
+                    link: login_link.clone(),
+                    open_links,
+                    language: &language,
+                },
+            )
+        };
         let (signed, panels_entries, panels_screen) =
             (signed_in.clone(), entries.clone(), screen.clone());
         let panels_device = device;
@@ -744,9 +798,40 @@ fn schedule_check(
     });
 }
 
+/// What the phone sign-in's card is built from.
+struct PhoneCard<'a> {
+    number: Signal<String>,
+    link: Signal<String>,
+    open_links: bool,
+    language: &'a str,
+}
+
 /// The sign-in form: the one every forge app shows. The password goes to the host once and is not kept.
-fn login_form(server: &str, requests: Rc<dyn Fn(Request)>, busy: Signal<bool>) -> View {
-    forge_signin::form(
+fn login_form(
+    server: &str,
+    requests: Rc<dyn Fn(Request)>,
+    busy: Signal<bool>,
+    card: PhoneCard<'_>,
+) -> View {
+    let phone = {
+        let (start, cancel, ended) = (Rc::clone(&requests), Rc::clone(&requests), busy.clone());
+        let open_requests = Rc::clone(&requests);
+        forge_signin::Phone {
+            number: card.number,
+            link: card.link,
+            text: forge_signin::PhoneText::for_language(card.language),
+            open: card.open_links.then(|| {
+                Rc::new(move |link: String| open_requests(Request::OpenLink(link)))
+                    as Rc<dyn Fn(String)>
+            }),
+            start: Rc::new(move |server| start(Request::PhoneSignIn { server })),
+            cancel: Rc::new(move || {
+                cancel(Request::PhoneCancel);
+                ended.set(false);
+            }),
+        }
+    };
+    forge_signin::form_with_phone(
         forge_signin::SignIn {
             app: "Hoist",
             server,
@@ -762,5 +847,6 @@ fn login_form(server: &str, requests: Rc<dyn Fn(Request)>, busy: Signal<bool>) -
                 code: c.code,
             });
         }),
+        Some(phone),
     )
 }

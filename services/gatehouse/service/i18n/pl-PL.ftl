@@ -193,6 +193,8 @@ ui_admin_action_disable = Dezaktywuj
 ui_admin_action_enable = Aktywuj
 ui_admin_action_unlock = Odblokuj
 ui_admin_action_mfa_disable = Wymuś wyłączenie
+ui_admin_status_phones = Telefony do logowania
+ui_admin_action_phones_revoke = Usuń wszystkie
 
 ui_admin_ok_created = Użytkownik utworzony.
 ui_admin_ok_saved = Zmiany zapisane.
@@ -255,6 +257,7 @@ ui_account_mfa_disable = Wyłącz uwierzytelnianie dwuskładnikowe
 
 ui_account_mfa_enroll_title = Skonfiguruj uwierzytelnianie dwuskładnikowe
 ui_account_mfa_enroll_hint = Zeskanuj to aplikacją uwierzytelniającą lub wpisz poniższy sekret ręcznie.
+ui_account_mfa_open = Otwórz w aplikacji uwierzytelniającej na tym urządzeniu
 ui_account_mfa_secret = Sekret
 ui_account_mfa_code = Kod
 ui_account_mfa_verify = Zweryfikuj i włącz
@@ -288,3 +291,30 @@ ui_service_lectern_desc = Dokumentacja: książki środowiska.
 ui_service_gantry_title = Gantry
 ui_service_gantry_desc = Instaluj, aktualizuj, skaluj i podmieniaj to, co działa w klastrze.
 ui_unsubscribe_loading = Sprawdzanie linku...
+
+# Phone sign-in
+ui_login_phone = Zaloguj się telefonem
+ui_phone_title = Zaloguj się telefonem
+ui_phone_instruction = Otwórz aplikację Signet na telefonie i zeskanuj ten kod. Następnie wpisz w aplikacji liczbę widoczną poniżej.
+ui_phone_number_label = Liczba do wpisania w telefonie
+ui_phone_waiting = Czekam na telefon…
+ui_phone_busy = Zbyt wiele żądań. Chwileczkę…
+ui_phone_denied = Telefon odrzucił to logowanie.
+ui_phone_expired = Czas na to żądanie minął.
+ui_phone_retry = Spróbuj ponownie
+ui_phone_back = Użyj hasła
+ui_phone_open_title = Otwórz aplikację Signet
+ui_phone_open_hint = Dotknij przycisku, aby kontynuować w aplikacji Signet na tym telefonie.
+ui_phone_open_button = Otwórz Signet
+ui_phone_open_invalid = Aplikacja Signet nie może otworzyć tego linku.
+ui_account_phones_title = Telefony
+ui_account_phones_hint = Dodany tu telefon może zatwierdzić logowanie zamiast hasła. Hasło nadal działa.
+ui_account_phones_none = Nie ustawiono żadnego telefonu.
+ui_account_phone_remove = Usuń
+ui_account_phone_name = Nazwa telefonu
+ui_account_phone_password = Twoje hasło
+ui_account_phone_add = Dodaj telefon
+ui_account_phone_scan = Otwórz aplikację Signet na telefonie i zeskanuj ten kod w ciągu dwóch minut.
+ui_account_phone_wrong_password = Hasło jest nieprawidłowe.
+ui_account_phone_not_added = Nie udało się dodać telefonu. Możliwe, że osiągnięto limit albo nazwa jest niedozwolona.
+ui_account_phone_busy = Zbyt wiele prób. Odczekaj chwilę i spróbuj ponownie.

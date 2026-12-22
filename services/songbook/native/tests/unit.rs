@@ -453,6 +453,8 @@ struct World {
     valid_access: String,
     refresh_refused: bool,
     library_hits: Vec<String>,
+    /// What the phone sign-in's redeem answers, in turn (a 200 is the session).
+    phone_redeems: Vec<u16>,
 }
 
 fn serve(world: Arc<Mutex<World>>) -> String {
@@ -493,6 +495,20 @@ fn answer(mut stream: TcpStream, world: &Mutex<World>) {
         w.logins += 1;
         w.valid_access = "access-login".into();
         (200, r#"{"access_token":"access-login","refresh_token":"refresh-1","token_type":"Bearer","expires_in":900}"#.to_string())
+    } else if target.ends_with("/auth/phone/start") {
+        (
+            201,
+            r#"{"id":"c1","poll_secret":"s3cret","number":"42","expires_in":120,"link":"forge-phone://signin?c=c1"}"#.to_string(),
+        )
+    } else if target.ends_with("/auth/phone/redeem") {
+        match (!w.phone_redeems.is_empty()).then(|| w.phone_redeems.remove(0)) {
+            Some(200) => {
+                w.valid_access = "access-phone".into();
+                (200, r#"{"access_token":"access-phone","refresh_token":"refresh-phone","token_type":"Bearer","expires_in":900,"username":"alice"}"#.to_string())
+            }
+            Some(code) => (code, "{}".to_string()),
+            None => (404, String::new()),
+        }
     } else if target.ends_with("/auth/refresh") {
         w.refreshes += 1;
         if w.refresh_refused {
@@ -589,6 +605,74 @@ fn a_refusal_of_the_refresh_token_signs_out_but_an_absent_server_does_not() {
         Err(songbook_native::Failure::Unreachable(_))
     ));
     assert!(auth.signed_in());
+}
+
+#[quench_test::test]
+fn the_phone_signs_in_as_the_app_and_a_refusal_or_giving_up_says_so() {
+    let every = std::time::Duration::from_millis(5);
+    let world = Arc::new(Mutex::new(World::default()));
+    let base = serve(Arc::clone(&world));
+    let store = dir("phone");
+    let auth = Auth::new(store.clone());
+    // waiting, then approved: the number is shown once, the session is the same kind as the password's
+    world.lock().unwrap().phone_redeems = vec![202, 202, 200];
+    let shown = Mutex::new(Vec::new());
+    auth.phone_sign_in(
+        &base,
+        |n, link| shown.lock().unwrap().push(format!("{n} {link}")),
+        || false,
+        every,
+    )
+    .unwrap();
+    assert_eq!(*shown.lock().unwrap(), ["42 forge-phone://signin?c=c1"]);
+    assert!(auth.signed_in());
+    // the server says who answered: the session is kept under that name, as after a password sign-in
+    assert_eq!(auth.settings().user, "alice");
+    assert_eq!(store.settings().user, "alice");
+    assert_eq!(store.token().as_deref(), Some("refresh-phone"));
+    assert_eq!(auth.get("/library/overview").map(|_| ()), Ok(()));
+    // a new run resumes it without the phone
+    assert!(Auth::new(store).signed_in());
+
+    // refused on the phone, and run out: said in words, and nobody is signed in
+    for (code, word) in [(403, "refused"), (404, "ran out")] {
+        let auth = Auth::new(dir("phone-refused"));
+        world.lock().unwrap().phone_redeems = vec![code];
+        let e = auth
+            .phone_sign_in(&base, |_, _| {}, || false, every)
+            .unwrap_err();
+        assert!(
+            matches!(&e, songbook_native::Failure::Refused(m) if m.contains(word)),
+            "{e:?}"
+        );
+        assert!(!auth.signed_in());
+    }
+
+    // giving up stops the waiting
+    let auth = Auth::new(dir("phone-cancel"));
+    world.lock().unwrap().phone_redeems = vec![202; 100];
+    let looks = std::sync::atomic::AtomicU32::new(0);
+    let e = auth
+        .phone_sign_in(
+            &base,
+            |_, _| {},
+            || looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= 3,
+            every,
+        )
+        .unwrap_err();
+    assert!(matches!(e, songbook_native::Failure::Refused(_)), "{e:?}");
+    assert!(!auth.signed_in());
+
+    // a server that is not there is unreachable, not refused
+    assert!(matches!(
+        Auth::new(dir("phone-down")).phone_sign_in(
+            "http://127.0.0.1:1",
+            |_, _| {},
+            || false,
+            every
+        ),
+        Err(songbook_native::Failure::Unreachable(_))
+    ));
 }
 
 #[quench_test::test]

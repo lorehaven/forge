@@ -60,6 +60,168 @@ fn submit(r: &TestRenderer) {
     r.fire(form, &Event::Submit);
 }
 
+struct PhonePage {
+    page: Page,
+    number: Signal<String>,
+    link: Signal<String>,
+    asked: Rc<RefCell<Vec<String>>>,
+    cancelled: Rc<RefCell<u32>>,
+    opened: Rc<RefCell<Vec<String>>>,
+}
+
+fn phone_page(ask_server: bool) -> PhonePage {
+    let link = create_signal(String::new());
+    let opened: Rc<RefCell<Vec<String>>> = Rc::default();
+    let o = Rc::clone(&opened);
+    let asked: Rc<RefCell<Vec<String>>> = Rc::default();
+    let cancelled: Rc<RefCell<u32>> = Rc::default();
+    let (busy, error) = (create_signal(false), create_signal(String::new()));
+    let number = create_signal(String::new());
+    let (a, c) = (Rc::clone(&asked), Rc::clone(&cancelled));
+    let view = forge_signin::form_with_phone(
+        SignIn {
+            app: "Daybook",
+            server: "https://ennor.example/",
+            ask_server,
+        },
+        busy.clone(),
+        error.clone(),
+        Rc::new(|_| {}),
+        Some(forge_signin::Phone {
+            text: forge_signin::PhoneText::for_language("en-US"),
+            link: link.clone(),
+            open: Some(Rc::new(move |url| o.borrow_mut().push(url))),
+            number: number.clone(),
+            start: Rc::new(move |s| a.borrow_mut().push(s)),
+            cancel: Rc::new(move || *c.borrow_mut() += 1),
+        }),
+    );
+    let r = Rc::new(TestRenderer::new());
+    let mounted = mount(&r, &r.root(), view);
+    PhonePage {
+        page: Page {
+            r,
+            seen: Rc::default(),
+            busy,
+            error,
+            _mounted: mounted,
+        },
+        number,
+        link,
+        asked,
+        cancelled,
+        opened,
+    }
+}
+
+fn by_id(r: &TestRenderer, id: &str) -> Option<NodeId> {
+    r.document_order()
+        .into_iter()
+        .find(|n| r.attr(*n, "id").as_deref() == Some(id))
+}
+
+#[quench_test::test]
+fn the_phone_button_asks_with_the_server_and_waits_showing_the_number() {
+    let PhonePage {
+        page,
+        number,
+        asked,
+        cancelled,
+        ..
+    } = phone_page(true);
+    assert!(by_id(&page.r, "phone-waiting").is_none());
+    page.r
+        .fire(by_id(&page.r, "sign-in-phone").unwrap(), &Event::Click);
+    assert_eq!(*asked.borrow(), ["https://ennor.example"]);
+    assert!(page.busy.get(), "the form is busy while the phone is asked");
+
+    number.set("42".into());
+    assert!(by_id(&page.r, "phone-waiting").is_some());
+    assert!(page.r.text().contains("42"));
+    assert!(
+        by_id(&page.r, "phone-open").is_none(),
+        "no link yet, nothing to open"
+    );
+
+    page.r
+        .fire(by_id(&page.r, "phone-cancel").unwrap(), &Event::Click);
+    assert_eq!(*cancelled.borrow(), 1);
+    number.set(String::new());
+    assert!(by_id(&page.r, "phone-waiting").is_none());
+}
+
+#[quench_test::test]
+fn the_card_opens_the_phone_app_when_there_is_one_to_open() {
+    let PhonePage {
+        page,
+        number,
+        link,
+        opened,
+        ..
+    } = phone_page(true);
+    number.set("42".into());
+    link.set("forge-phone://signin?c=abc".into());
+    // (the card was drawn before the link: it is drawn again when the number changes)
+    number.set("43".into());
+    page.r
+        .fire(by_id(&page.r, "phone-open").unwrap(), &Event::Click);
+    assert_eq!(*opened.borrow(), ["forge-phone://signin?c=abc"]);
+}
+
+#[quench_test::test]
+fn the_phone_button_checks_the_server_first_and_is_absent_without_a_phone() {
+    let PhonePage {
+        page: ph, asked, ..
+    } = phone_page(true);
+    // Replace the address with a wrong one.
+    ph.r.fire(inputs(&ph.r)[0], &Event::Input("ennor".into()));
+    ph.r.fire(by_id(&ph.r, "sign-in-phone").unwrap(), &Event::Click);
+    assert!(asked.borrow().is_empty());
+    assert_ne!(ph.error.get(), "");
+    assert!(!ph.busy.get());
+
+    let plain = page(true);
+    assert!(
+        by_id(&plain.r, "sign-in-phone").is_none(),
+        "the password-only form is unchanged"
+    );
+}
+
+#[quench_test::test]
+fn the_phone_words_come_in_all_five_languages_and_english_for_any_other() {
+    use forge_signin::PhoneText;
+    let english = PhoneText::for_language("en-US");
+    let mut seen = vec![english.button];
+    for tag in ["pl-PL", "de-DE", "fr-FR", "es-ES"] {
+        let words = PhoneText::for_language(tag);
+        for (name, text) in [
+            ("button", words.button),
+            ("waiting", words.waiting),
+            ("cancel", words.cancel),
+            ("open", words.open),
+        ] {
+            assert!(!text.is_empty(), "{tag} {name}");
+        }
+        assert_ne!(words, english, "{tag} is its own language");
+        assert!(
+            !seen.contains(&words.button),
+            "{tag} differs from the others"
+        );
+        seen.push(words.button);
+    }
+    // The first part of a tag decides; case and separators do not matter.
+    assert_eq!(
+        PhoneText::for_language("pl_PL.UTF-8"),
+        PhoneText::for_language("pl")
+    );
+    assert_eq!(
+        PhoneText::for_language("DE"),
+        PhoneText::for_language("de-AT")
+    );
+    assert_eq!(PhoneText::for_language("sv-SE"), english);
+    assert_eq!(PhoneText::for_language(""), english);
+}
+
 #[quench_test::test]
 fn the_title_names_the_app_and_the_server_is_offered() {
     let p = page(true);

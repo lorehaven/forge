@@ -18,6 +18,17 @@ use quench_ui::prelude::*;
 
 use crate::form::{Context, Target, task_dialog};
 
+/// How the sign-in offers the phone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhoneIn {
+    /// Not at all (a page).
+    No,
+    /// A button and the number to type on the phone (a computer).
+    Card,
+    /// The same, and the phone app is on this device, so the card offers to open it (the Android program).
+    WithApp,
+}
+
 /// What the host knows that the app needs.
 #[derive(Clone)]
 pub struct Setup {
@@ -25,6 +36,10 @@ pub struct Setup {
     pub server: String,
     /// Whether the sign-in asks for the server: a program does, a page is always on its own server.
     pub ask_server: bool,
+    /// Whether the sign-in offers the phone as another way in: a program does (it asks Gatehouse itself), a page does not.
+    pub phone: PhoneIn,
+    /// The person's language (a tag such as `pl-PL`; empty for English): the words of the phone card.
+    pub language: String,
     /// The view that was open.
     pub list: ListRef,
     /// Whether a refresh token is stored: the app starts by loading instead of asking for a password.
@@ -40,6 +55,8 @@ impl std::fmt::Debug for Setup {
         f.debug_struct("Setup")
             .field("server", &self.server)
             .field("ask_server", &self.ask_server)
+            .field("phone", &self.phone)
+            .field("language", &self.language)
             .field("list", &self.list)
             .field("has_session", &self.has_session)
             .field("zone", &self.zone)
@@ -108,6 +125,8 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
     let offline_in = offline.clone();
     let login_busy = create_signal(false);
     let login_error = create_signal(String::new());
+    let phone_number = create_signal(String::new());
+    let phone_link = create_signal(String::new());
     let drawer = create_signal(false);
     let form_open = create_signal(false);
     let form_target: Signal<Option<Target>> = create_signal(None);
@@ -133,6 +152,8 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
             message,
             login_busy,
             login_error,
+            phone_number,
+            phone_link,
             saving,
             save_error,
             form_open,
@@ -145,6 +166,8 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
             message.clone(),
             login_busy.clone(),
             login_error.clone(),
+            phone_number.clone(),
+            phone_link.clone(),
             saving.clone(),
             save_error.clone(),
             form_open.clone(),
@@ -154,11 +177,19 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
         *inbox.borrow_mut() = Some(Rc::new(move |m: Msg| match m {
             Msg::LoggedIn => {
                 login_busy.set(false);
+                phone_number.set(String::new());
+                phone_link.set(String::new());
                 signed_in.set(true);
             }
             Msg::LoginFailed(why) => {
                 login_busy.set(false);
+                phone_number.set(String::new());
+                phone_link.set(String::new());
                 login_error.set(why);
+            }
+            Msg::PhoneNumber { number, link } => {
+                phone_link.set(link);
+                phone_number.set(number);
             }
             Msg::Data(d) => data.set(*d),
             Msg::Saved(Ok(())) => {
@@ -177,6 +208,8 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
             Msg::Show { list, add, task } => show_request.set(Some((list, add, task))),
             Msg::SignedOut => {
                 login_busy.set(false);
+                phone_number.set(String::new());
+                phone_link.set(String::new());
                 signed_in.set(false);
                 data.set(Data::default());
                 login_error.set("Sign in again".into());
@@ -340,6 +373,12 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
             login_busy,
             login_error,
         );
+        let phone = (setup.phone != PhoneIn::No).then(|| PhoneSetup {
+            number: phone_number,
+            link: phone_link,
+            open: setup.phone == PhoneIn::WithApp,
+            text: forge_signin::PhoneText::for_language(&setup.language),
+        });
         View::dynamic(move || {
             if !signed.get() {
                 return login_form(
@@ -348,6 +387,7 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
                     Rc::clone(&requests),
                     busy.clone(),
                     error.clone(),
+                    phone.clone(),
                 );
             }
             tasks_screen(&Screen {
@@ -917,6 +957,21 @@ fn task_row(
         .into_view()
 }
 
+/// The language of the phone or computer as a tag (`pl-PL`), empty when it says none: what `Setup::language` takes.
+#[must_use]
+pub fn system_language() -> String {
+    forge_signin::system_language().unwrap_or_default()
+}
+
+/// What the phone card needs: the signals the host fills, whether the phone app can be opened from here, the words.
+#[derive(Clone)]
+struct PhoneSetup {
+    number: Signal<String>,
+    link: Signal<String>,
+    open: bool,
+    text: forge_signin::PhoneText,
+}
+
 /// The sign-in form: the one every forge app shows. The password goes to the host once and is not kept.
 fn login_form(
     server: &str,
@@ -924,8 +979,35 @@ fn login_form(
     requests: Rc<dyn Fn(Request)>,
     busy: Signal<bool>,
     error: Signal<String>,
+    phone: Option<PhoneSetup>,
 ) -> View {
-    forge_signin::form(
+    // The phone: asked for with the server typed; the form has set `busy`, and the host ends it with `LoggedIn` or `LoginFailed`.
+    let phone = phone.map(|p| {
+        let (start, cancel, busy, number_now, link_now) = (
+            Rc::clone(&requests),
+            Rc::clone(&requests),
+            busy.clone(),
+            p.number.clone(),
+            p.link.clone(),
+        );
+        let opener = Rc::clone(&requests);
+        forge_signin::Phone {
+            text: p.text,
+            link: p.link,
+            open: p.open.then(|| {
+                Rc::new(move |url: String| opener(Request::OpenLink(url))) as Rc<dyn Fn(String)>
+            }),
+            number: p.number,
+            start: Rc::new(move |server| start(Request::PhoneSignIn { server })),
+            cancel: Rc::new(move || {
+                cancel(Request::PhoneCancel);
+                busy.set(false);
+                number_now.set(String::new());
+                link_now.set(String::new());
+            }),
+        }
+    });
+    forge_signin::form_with_phone(
         forge_signin::SignIn {
             app: "Daybook",
             server,
@@ -941,6 +1023,7 @@ fn login_form(
                 code: c.code,
             });
         }),
+        phone,
     )
 }
 

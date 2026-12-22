@@ -46,6 +46,9 @@ impl fmt::Display for Error {
             }
             Self::MfaRequired => f.write_str("enter the code from your authenticator app"),
             Self::InvalidCode => f.write_str("that authenticator code is wrong or has run out"),
+            Self::Status(429) => {
+                f.write_str("too many attempts in a short time: wait a few minutes and try again")
+            }
             Self::Status(code) => write!(f, "the server answered {code}"),
             Self::AccountLocked => f.write_str(
                 "this account is locked after too many wrong passwords: try again in about 15 minutes, or have it unlocked in gatehouse",
@@ -53,8 +56,7 @@ impl fmt::Display for Error {
             Self::AccountDisabled => f.write_str("this account is disabled"),
             Self::EmailUnverified => {
                 f.write_str("confirm the email address of this account first (gatehouse sent a link)")
-            }
-        }
+            }        }
     }
 }
 
@@ -72,6 +74,9 @@ struct Tokens {
     refresh_token: String,
     #[serde(default)]
     expires_in: i64,
+    /// Only a phone sign-in says it: the person did not type a name.
+    #[serde(default)]
+    username: String,
 }
 
 /// How long a call to a service may take (the whole call), and how long a file may take to arrive.
@@ -130,6 +135,8 @@ pub struct Session {
     obtained: Option<Instant>,
     on_refresh: Option<OnRefresh>,
     latest: Option<LatestToken>,
+    /// Who signed in, where the server said so (a phone sign-in does).
+    username: Option<String>,
 }
 
 impl fmt::Debug for Session {
@@ -190,6 +197,7 @@ fn tokens(base: &str, status: u16, text: &str) -> Result<Session, Error> {
                 obtained: Some(Instant::now()),
                 on_refresh: None,
                 latest: None,
+                username: Some(t.username).filter(|name| !name.is_empty()),
             })
         }
         400..=403 if text.contains("mfa_required") => Err(Error::MfaRequired),
@@ -269,6 +277,155 @@ fn sign_in(
     tokens(&base, status, &text)
 }
 
+/// A sign-in waiting for the phone: what the screen shows while the person answers on it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PhoneRequest {
+    /// The two digits the person types on the phone.
+    pub number: String,
+    /// What the phone app opens on (`forge-phone://signin?...`), for a QR code or a button.
+    pub link: String,
+    /// How many seconds the request lives.
+    pub expires_in: u64,
+    id: String,
+    // Whoever holds it collects the session, so it is never printed.
+    secret: String,
+}
+
+impl fmt::Debug for PhoneRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PhoneRequest")
+            .field("number", &self.number)
+            .field("secret", &"<hidden>")
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why a phone sign-in did not end in a session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PhoneError {
+    /// The person said it was not them, on the phone.
+    Denied,
+    /// It ran out of time, was cancelled, or the server no longer knows it.
+    Expired,
+    /// The server could not be asked, or answered something unexpected.
+    Failed(Error),
+}
+
+impl fmt::Display for PhoneError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Denied => f.write_str("the sign-in was refused on the phone"),
+            Self::Expired => f.write_str("the phone sign-in ran out of time: start it again"),
+            Self::Failed(why) => why.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for PhoneError {}
+
+impl From<Error> for PhoneError {
+    fn from(why: Error) -> Self {
+        Self::Failed(why)
+    }
+}
+
+/// Where a phone sign-in stands.
+#[derive(Debug)]
+pub enum PhoneState {
+    /// Not answered yet: ask again in a moment.
+    Pending,
+    /// Approved: the session is the app's own, as after a password sign-in.
+    Approved(Session),
+}
+
+/// Asks Gatehouse for a phone sign-in. Show [`PhoneRequest::number`] (and the link, where the phone can be reached).
+///
+/// # Errors
+/// [`Error`].
+pub fn phone_start(base: &str) -> Result<PhoneRequest, Error> {
+    #[derive(Deserialize)]
+    struct Started {
+        id: String,
+        poll_secret: String,
+        number: String,
+        #[serde(default)]
+        expires_in: u64,
+        link: String,
+    }
+    let base = base_of(base);
+    let (status, text) = post_json(
+        client(),
+        &format!("{base}/gatehouse/api/v1/auth/phone/start"),
+        &json!({}),
+    )?;
+    if status != 201 && status != 200 {
+        return Err(Error::Status(status));
+    }
+    let started: Started = json::from_str(&text).map_err(network)?;
+    Ok(PhoneRequest {
+        number: started.number,
+        link: started.link,
+        expires_in: started.expires_in,
+        id: started.id,
+        secret: started.poll_secret,
+    })
+}
+
+/// Asks whether the phone has answered. `app` is the installed app (`sage-android`), which gets its one long-lived
+/// session as with the password.
+///
+/// # Errors
+/// [`PhoneError`].
+pub fn phone_collect(
+    base: &str,
+    request: &PhoneRequest,
+    app: &str,
+) -> Result<PhoneState, PhoneError> {
+    let base = base_of(base);
+    let (status, text) = post_json(
+        client(),
+        &format!("{base}/gatehouse/api/v1/auth/phone/redeem"),
+        &json!({ "id": request.id, "poll_secret": request.secret, "client": app }),
+    )?;
+    match status {
+        200 => Ok(PhoneState::Approved(tokens(&base, 200, &text)?)),
+        202 => Ok(PhoneState::Pending),
+        403 => Err(PhoneError::Denied),
+        404 => Err(PhoneError::Expired),
+        other => Err(Error::Status(other).into()),
+    }
+}
+
+/// Signs in with the phone: asks, hands the request to `shown` (the screen shows the number), and waits until the
+/// phone answers, the time runs out or `cancelled` says so. Blocking: run it on a worker thread.
+///
+/// # Errors
+/// [`PhoneError`] ([`PhoneError::Expired`] also when cancelled or out of time).
+pub fn phone_sign_in(
+    base: &str,
+    app: &str,
+    shown: impl FnOnce(&PhoneRequest),
+    cancelled: impl Fn() -> bool,
+    every: Duration,
+) -> Result<Session, PhoneError> {
+    let request = phone_start(base)?;
+    shown(&request);
+    let until = Instant::now() + Duration::from_secs(request.expires_in.clamp(1, 600));
+    while Instant::now() < until && !cancelled() {
+        std::thread::sleep(every);
+        if cancelled() {
+            break;
+        }
+        // A hiccup in the network does not end the sign-in: the next look may work.
+        match phone_collect(base, &request, app) {
+            Ok(PhoneState::Approved(session)) => return Ok(session),
+            Ok(PhoneState::Pending) | Err(PhoneError::Failed(Error::Network(_))) => {}
+            Err(other) => return Err(other),
+        }
+    }
+    Err(PhoneError::Expired)
+}
+
 impl Session {
     /// A session from a refresh token kept from an earlier one (use [`refresh`](Self::refresh) before the first
     /// request).
@@ -282,6 +439,7 @@ impl Session {
             obtained: None,
             on_refresh: None,
             latest: None,
+            username: None,
         }
     }
 
@@ -388,6 +546,13 @@ impl Session {
     #[must_use]
     pub fn base(&self) -> &str {
         &self.base
+    }
+
+    /// Who signed in, when the server said so: a phone sign-in does (the person typed no name). `None` after a
+    /// password sign-in (the caller knows the name) and for a resumed session.
+    #[must_use]
+    pub fn username(&self) -> Option<&str> {
+        self.username.as_deref()
     }
 
     /// Makes a request with the bearer token: `send` is given the client to use (the one for calls, which must

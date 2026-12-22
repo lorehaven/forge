@@ -29,6 +29,17 @@ impl From<gatehouse_client::Error> for NetError {
     }
 }
 
+impl From<gatehouse_client::PhoneError> for NetError {
+    fn from(e: gatehouse_client::PhoneError) -> Self {
+        use gatehouse_client::PhoneError as E;
+        match e {
+            E::Denied => Self::PhoneDenied,
+            E::Expired => Self::PhoneExpired,
+            E::Failed(why) => why.into(),
+        }
+    }
+}
+
 /// How long a call to a service may take. Set once and before the first call (the first call fixes them).
 pub fn set_timeouts(call: Duration, transfer: Duration) {
     gatehouse_client::set_timeouts(call, transfer);
@@ -72,6 +83,28 @@ pub fn login_with_code(
     )?))
 }
 
+/// Signs in with the phone: `shown` gets the two digits and the link of the phone app.
+///
+/// Then this waits until the phone answers, the time runs out or `cancelled` says so. Blocking: run it on a thread of its own.
+///
+/// # Errors
+/// [`NetError::PhoneDenied`], [`NetError::PhoneExpired`] (also when cancelled), or what reaching the server gave.
+pub fn phone_sign_in(
+    base: &str,
+    shown: impl FnOnce(&str, &str),
+    cancelled: impl Fn() -> bool,
+    poll_every: Duration,
+) -> Result<Session, NetError> {
+    gatehouse_client::trace_var("DAYBOOK_TRACE");
+    Ok(Session(gatehouse_client::phone_sign_in(
+        base,
+        CLIENT,
+        |request| shown(&request.number, &request.link),
+        cancelled,
+        poll_every,
+    )?))
+}
+
 /// A signed-in session against one server.
 #[derive(Clone, Debug)]
 pub struct Session(gatehouse_client::Session);
@@ -82,6 +115,12 @@ impl Session {
     pub fn resume(base: &str, refresh_token: &str) -> Self {
         gatehouse_client::trace_var("DAYBOOK_TRACE");
         Self(gatehouse_client::Session::resume(base, refresh_token))
+    }
+
+    /// Who signed in, when the server said (after a phone sign-in it does; a resumed session does not know).
+    #[must_use]
+    pub fn username(&self) -> Option<&str> {
+        self.0.username()
     }
 
     /// The token to store: the new one after every refresh.

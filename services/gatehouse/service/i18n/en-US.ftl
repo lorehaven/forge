@@ -193,6 +193,8 @@ ui_admin_action_disable = Disable
 ui_admin_action_enable = Enable
 ui_admin_action_unlock = Unlock
 ui_admin_action_mfa_disable = Force disable
+ui_admin_status_phones = Phones that sign in
+ui_admin_action_phones_revoke = Remove all
 
 ui_admin_ok_created = User created.
 ui_admin_ok_saved = Changes saved.
@@ -255,6 +257,7 @@ ui_account_mfa_disable = Turn off two-factor authentication
 
 ui_account_mfa_enroll_title = Set up two-factor authentication
 ui_account_mfa_enroll_hint = Scan this with your authenticator app, or enter the secret below manually.
+ui_account_mfa_open = Open in an authenticator app on this device
 ui_account_mfa_secret = Secret
 ui_account_mfa_code = Code
 ui_account_mfa_verify = Verify and enable
@@ -288,3 +291,30 @@ ui_service_lectern_desc = Documentation: the books of the estate.
 ui_service_gantry_title = Gantry
 ui_service_gantry_desc = Install, upgrade, scale and swap what runs in the cluster.
 ui_unsubscribe_loading = Checking the link...
+
+# Phone sign-in
+ui_login_phone = Sign in with your phone
+ui_phone_title = Sign in with your phone
+ui_phone_instruction = Open the Signet app on your phone and scan this code. Then type the number shown below into the app.
+ui_phone_number_label = Number to type on your phone
+ui_phone_waiting = Waiting for your phone…
+ui_phone_busy = Too many requests. Waiting a moment…
+ui_phone_denied = Your phone refused this sign-in.
+ui_phone_expired = This request ran out of time.
+ui_phone_retry = Try again
+ui_phone_back = Use a password instead
+ui_phone_open_title = Open the Signet app
+ui_phone_open_hint = Tap the button to continue in the Signet app on this phone.
+ui_phone_open_button = Open Signet
+ui_phone_open_invalid = The Signet app cannot open this link.
+ui_account_phones_title = Phones
+ui_account_phones_hint = A phone you add here can approve a sign-in instead of a password. The password still works.
+ui_account_phones_none = No phone is set up.
+ui_account_phone_remove = Remove
+ui_account_phone_name = Name of the phone
+ui_account_phone_password = Your password
+ui_account_phone_add = Add a phone
+ui_account_phone_scan = Open the Signet app on the phone and scan this code within two minutes.
+ui_account_phone_wrong_password = The password is not correct.
+ui_account_phone_not_added = The phone could not be added. You may have reached the limit of phones, or the name is not allowed.
+ui_account_phone_busy = Too many tries. Wait a while and try again.

@@ -7,7 +7,7 @@ use std::pin::Pin;
 use gatehouse_app::{Msg, Request};
 use gatehouse_core::{
     Account, AdminUser, AdminUsers, AuditLog, ConfirmEmail, Dashboard, MfaEnrollment,
-    UnsubscribeInfo, segment,
+    PhoneChallenge, PhoneDevice, PhoneEnrolCode, UnsubscribeInfo, segment,
 };
 use quench_serde::json;
 use quench_serde::{Deserialize, Serialize};
@@ -61,6 +61,11 @@ impl Failure {
             Self::Offline(why) => Msg::Failed(format!("cannot reach the service: {why}")),
         }
     }
+}
+
+#[derive(Deserialize)]
+struct PhoneApproved {
+    redirect: String,
 }
 
 #[derive(Deserialize)]
@@ -154,7 +159,39 @@ impl<T: Transport> Client<T> {
         .await
     }
 
+    /// Asks the browser sign-in whether the phone has answered. The service sets the session cookies on the answer that says yes.
+    async fn collect_phone(&self, body: &gatehouse_core::PhoneCollect) -> Msg {
+        let sent = self
+            .transport
+            .send(HttpRequest {
+                method: "POST",
+                path: "/ui/login/phone/redeem".into(),
+                body: Some(json::to_string(body)),
+                form: false,
+            })
+            .await;
+        let response = match sent {
+            Ok(response) => response,
+            Err(why) => return Failure::Offline(why).msg(),
+        };
+        match response.status {
+            200 => json::from_str::<PhoneApproved>(&response.body).map_or_else(
+                |e| Msg::Failed(format!("the answer is unreadable: {e}")),
+                |ok| Msg::PhoneApproved(ok.redirect),
+            ),
+            202 => Msg::PhoneWaiting,
+            403 => Msg::PhoneDenied,
+            404 => Msg::PhoneGone,
+            429 => Msg::PhoneBusy,
+            status => Msg::Failed(format!("the service answered {status}")),
+        }
+    }
+
     /// What the host tells the app about a request. `Language` is the browser's own business.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one arm for each request the app can make"
+    )]
     pub async fn execute(&self, request: Request) -> Vec<Msg> {
         match request {
             Request::Language(_) => vec![],
@@ -217,6 +254,60 @@ impl<T: Transport> Client<T> {
                     |i: UnsubscribeInfo| Msg::UnsubscribeInfo(i),
                 )
                 .await
+            }
+            Request::PhoneStart => vec![match self
+                .post("/api/v1/auth/phone/start", &quench_serde::json!({}))
+                .await
+                .and_then(|body| {
+                    json::from_str::<PhoneChallenge>(&body)
+                        .map_err(|e| Failure::Offline(format!("the answer is unreadable: {e}")))
+                }) {
+                Ok(challenge) => Msg::PhoneChallenge(Box::new(challenge)),
+                Err(Failure::Other(429)) => Msg::PhoneBusy,
+                Err(failure) => failure.msg(),
+            }],
+            Request::PhoneCollect(body) => vec![self.collect_phone(&body).await],
+            Request::PhoneDevices => {
+                self.read("/api/v1/me/devices".into(), |d: Vec<PhoneDevice>| {
+                    Msg::PhoneDevices(d)
+                })
+                .await
+            }
+            Request::PhoneEnrol(body) => vec![match self
+                .post("/api/v1/me/devices/enrol", &body)
+                .await
+            {
+                Ok(text) => json::from_str::<PhoneEnrolCode>(&text).map_or_else(
+                    |e| Msg::Failed(format!("the answer is unreadable: {e}")),
+                    |code| Msg::PhoneEnrolCode(Box::new(code)),
+                ),
+                // The password was not right (it counts toward the lockout), or the limit of phones is reached.
+                Err(Failure::Forbidden) => {
+                    Msg::PhoneRefused("ui_account_phone_wrong_password".into())
+                }
+                Err(Failure::Refused(_)) => Msg::PhoneRefused("ui_account_phone_not_added".into()),
+                Err(Failure::Other(429)) => Msg::PhoneRefused("ui_account_phone_busy".into()),
+                Err(failure) => failure.msg(),
+            }],
+            Request::PhoneRemove(id) => {
+                let sent = self
+                    .call(HttpRequest {
+                        method: "DELETE",
+                        path: format!("/api/v1/me/devices/{}", segment(&id)),
+                        body: None,
+                        form: false,
+                    })
+                    .await;
+                match sent {
+                    // Whatever happened, the list is what is true now.
+                    Ok(_) | Err(Failure::NotFound) => {
+                        self.read("/api/v1/me/devices".into(), |d: Vec<PhoneDevice>| {
+                            Msg::PhoneDevices(d)
+                        })
+                        .await
+                    }
+                    Err(failure) => vec![failure.msg()],
+                }
             }
             Request::Unsubscribe(token) => vec![match self
                 .call(HttpRequest {

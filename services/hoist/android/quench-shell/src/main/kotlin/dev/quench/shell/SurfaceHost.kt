@@ -61,6 +61,9 @@ class SurfaceHost(private val context: Context, private val listener: Listener) 
                     environment()["HOME"] = context.filesDir.absolutePath
                     // The program reads the time zone from here (an app that shows or computes local times needs it).
                     environment()["TZ"] = java.util.TimeZone.getDefault().id
+                    // The language the person chose for the phone (`pl-PL`): the program reads it with
+                    // `quench_android_surface::system_language` to start in it.
+                    environment()["QUENCH_LANGUAGE"] = java.util.Locale.getDefault().toLanguageTag()
                     // Where frames spend their time, in the log once a second (debug builds only).
                     if (debuggable()) environment()["QUENCH_FRAME_STATS"] = "1"
                     configure(environment())

@@ -15,6 +15,16 @@ pub enum Request {
         /// The authenticator's code; empty for an account without one.
         code: String,
     },
+    /// Sign in with the phone instead of a password: Gatehouse gives a number, the person approves it in the Gatehouse phone
+    /// app. The host tells the number ([`Msg::PhoneNumber`]), then that it signed in ([`Msg::LoggedIn`]) or why not.
+    PhoneSignIn {
+        /// The server typed (empty where the app does not ask for one).
+        server: String,
+    },
+    /// The person gave up waiting for the phone.
+    PhoneCancel,
+    /// Open a link in the app that handles it (the phone app, on a phone that has it). Where the host cannot, nothing happens.
+    OpenLink(String),
     /// Read everything again (pull to refresh).
     Reload,
     /// The view the person opened (kept for the next start).
@@ -65,6 +75,11 @@ pub enum Request {
 pub enum Msg {
     LoggedIn,
     LoginFailed(String),
+    /// A phone sign-in waits: the number to type in the phone app, and the link the phone app opens on.
+    PhoneNumber {
+        number: String,
+        link: String,
+    },
     /// Everything, after a load or a change (optimistic ones included).
     Data(Box<Data>),
     /// A save has finished: the form may close, or stay with the reason.

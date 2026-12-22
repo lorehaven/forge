@@ -1,7 +1,9 @@
 //! The person's own account: profile and picture, address, notifications, password and MFA; and enrolling an authenticator.
 //! The forms are posted by the browser to `/ui/account...`, which redirects back here with `?ok=` or `?err=`.
 
-use gatehouse_core::{Account, MfaDraft, file_name, notice};
+use std::rc::Rc;
+
+use gatehouse_core::{Account, MfaDraft, PhoneEnrolRequest, file_name, notice};
 use quench_ui::form::Field;
 use quench_ui::prelude::*;
 use quench_ui::router::{RouteContext, link};
@@ -13,7 +15,10 @@ pub fn account(env: &Env, state: &State, ctx: &RouteContext) -> View {
     let flash = notice::account(&query(ctx));
     state.account.set(None);
     (env.ask)(Request::Account);
-    let (env, account) = (env.clone(), state.account.clone());
+    state.phones.set(None);
+    state.phone_code.set(None);
+    (env.ask)(Request::PhoneDevices);
+    let (env, state, account) = (env.clone(), state.clone(), state.account.clone());
     View::dynamic(move || {
         account.get().map_or_else(
             || waiting(&env),
@@ -26,9 +31,117 @@ pub fn account(env: &Env, state: &State, ctx: &RouteContext) -> View {
                     .child(notifications_panel(&env, &account))
                     .child(password_panel(&env))
                     .child(mfa_panel(&env, &account))
+                    .child(phones_panel(&env, &state))
                     .into_view()
             },
         )
+    })
+}
+
+/// The phones that can approve a sign-in, and the way to add one: the password again, then a code for the phone to scan.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one view tree: the list, the form and the code share the same signals"
+)]
+fn phones_panel(env: &Env, state: &State) -> View {
+    let name = Field::new("phone-name", "");
+    let password = Field::new("phone-password", "");
+    let (env, phones, code, refused) = (
+        env.clone(),
+        state.phones.clone(),
+        state.phone_code.clone(),
+        state.refused.clone(),
+    );
+    View::dynamic(move || {
+        let mut list = div().attr("id", "phones");
+        match phones.get() {
+            None => list = list.child(waiting(&env)),
+            Some(devices) if devices.iter().all(|d| d.revoked) => {
+                list = list.child(hint(&env, "ui_account_phones_none"));
+            }
+            Some(devices) => {
+                for device in devices.into_iter().filter(|d| !d.revoked) {
+                    let ask = Rc::clone(&env.ask);
+                    let id = device.id.clone();
+                    list = list.child(
+                        div()
+                            .class("gh-row")
+                            .child(span().class("gh-phone-name").text(device.name))
+                            .child(
+                                button()
+                                    .attr("type", "button")
+                                    .attr("id", format!("phone-remove-{}", device.id))
+                                    .class("gh-btn")
+                                    .on_click(move || ask(Request::PhoneRemove(id.clone())))
+                                    .text(env.t.t("ui_account_phone_remove")),
+                            ),
+                    );
+                }
+            }
+        }
+        let send = {
+            let (ask, name, password) = (Rc::clone(&env.ask), name.clone(), password.clone());
+            move || {
+                let (name, password) = (name.value_untracked(), password.value_untracked());
+                if !name.trim().is_empty() && !password.is_empty() {
+                    ask(Request::PhoneEnrol(PhoneEnrolRequest {
+                        name: name.trim().to_string(),
+                        password,
+                    }));
+                }
+            }
+        };
+        let mut add = form()
+            .attr("id", "phone-add-form")
+            .class("gh-form")
+            .on_submit(send)
+            .child(row(
+                &env,
+                "phone-name",
+                "ui_account_phone_name",
+                name.input().class("gh-input").attr("maxlength", "40"),
+            ))
+            .child(row(
+                &env,
+                "phone-password",
+                "ui_account_phone_password",
+                password
+                    .input()
+                    .class("gh-input")
+                    .attr("type", "password")
+                    .attr("autocomplete", "current-password"),
+            ))
+            .child(submit(&env, "ui_account_phone_add"));
+        if let Some(key) = refused.get() {
+            add = add.child(
+                p().attr("id", "phone-error")
+                    .class("fui-notice fui-notice-error gh-notice")
+                    .attr("role", "alert")
+                    .text(env.t.t(&key)),
+            );
+        }
+        let mut body = div()
+            .child(hint(&env, "ui_account_phones_hint"))
+            .child(list)
+            .child(add);
+        if let Some(code) = code.get() {
+            body = body.child(
+                div()
+                    .attr("id", "phone-code")
+                    .child(hint(&env, "ui_account_phone_scan"))
+                    .child(
+                        div().class("gh-qr").child(
+                            img()
+                                .attr("id", "phone-qr")
+                                .attr("src", code.qr)
+                                .attr("alt", "QR code")
+                                .attr("width", "200")
+                                .attr("height", "200"),
+                        ),
+                    ),
+            );
+        }
+        panel(&env, "ui_account_phones_title", body).into_view()
     })
 }
 
@@ -408,6 +521,12 @@ pub fn mfa_enroll(env: &Env, state: &State, _ctx: &RouteContext) -> View {
             );
         }
         form = form
+            .child(
+                // On the phone itself: one tap opens the authenticator app, no QR code to scan.
+                a().attr("id", "mfa-open")
+                    .attr("href", enrollment.uri.clone())
+                    .text(env.t.t("ui_account_mfa_open")),
+            )
             .child(p().class("gh-mono").text(enrollment.uri.clone()))
             .child(
                 label()

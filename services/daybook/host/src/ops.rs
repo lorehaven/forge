@@ -45,6 +45,8 @@ pub enum Op {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
     Done,
+    /// A sign-in that knows who signed in.
+    User(String),
     Loaded(Box<Data>),
     Task(Box<Task>),
     Project(Project),

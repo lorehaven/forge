@@ -13,5 +13,6 @@ fun plugins(activity: Activity): List<Plugin> = listOf(
     FilesPlugin(activity),
     DevicePlugin(activity),
     RestorePlugin(activity),
+    SharePlugin(activity),
     // quench:plugins
 )

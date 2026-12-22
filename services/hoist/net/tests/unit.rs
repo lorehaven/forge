@@ -16,6 +16,8 @@ struct State {
     refresh: String,
     issued: u32,
     catalog_status: u16,
+    /// What the stand-in answers a phone sign-in's poll (0 approves it).
+    phone_status: u16,
     /// What the stand-in answers on Entmoot (0 is `200`).
     public_status: u16,
     /// Whether the last file from the store came with an `Authorization` header.
@@ -107,6 +109,20 @@ fn serve(state: &Arc<Mutex<State>>, mut stream: TcpStream) {
             "401 Unauthorized",
             b"{\"error\":\"invalid_credentials\"}",
         ),
+        ("POST", "/gatehouse/api/v1/auth/phone/start") => respond(
+            &mut stream,
+            "201 Created",
+            br#"{"id":"c1","poll_secret":"s3cret","number":"42","expires_in":120,"link":"forge-phone://signin?c=c1","qr":""}"#,
+        ),
+        ("POST", "/gatehouse/api/v1/auth/phone/redeem") => match s.phone_status {
+            0 => {
+                // a phone sign-in's answer also says who signed in
+                let t = tokens(&mut s).replace('}', ",\"username\":\"alice\"}");
+                respond(&mut stream, "200 OK", t.as_bytes());
+            }
+            202 => respond(&mut stream, "202 Accepted", b"{\"state\":\"pending\"}"),
+            _ => respond(&mut stream, "403 Forbidden", b"{\"state\":\"denied\"}"),
+        },
         ("POST", "/gatehouse/api/v1/auth/refresh") => {
             // The refresh token rotates: only the latest is good.
             if body.contains(&format!("\"{}\"", s.refresh)) && !s.refresh.is_empty() {
@@ -600,4 +616,44 @@ fn only_a_registry_that_did_not_answer_counts_as_unreachable() {
     ] {
         assert!(!answered.is_unreachable(), "{answered}");
     }
+}
+
+#[quench_test::test]
+fn a_phone_sign_in_shows_its_number_and_ends_with_a_session_or_says_why_not() {
+    let (base, state) = start();
+    let every = std::time::Duration::from_millis(5);
+    let number = Mutex::new(String::new());
+    let link = Mutex::new(String::new());
+    let session = hoist_net::phone_sign_in(
+        &base,
+        |n, l| {
+            *number.lock().unwrap() = n.to_string();
+            *link.lock().unwrap() = l.to_string();
+        },
+        || false,
+        every,
+    )
+    .unwrap();
+    assert_eq!(*number.lock().unwrap(), "42");
+    assert_eq!(*link.lock().unwrap(), "forge-phone://signin?c=c1");
+    // the server says who signed in
+    assert_eq!(session.username(), Some("alice"));
+    assert_eq!(session.refresh_token(), "refresh-1");
+    // the phone said no
+    state.lock().unwrap().phone_status = 403;
+    assert_eq!(
+        hoist_net::phone_sign_in(&base, |_, _| {}, || false, every).unwrap_err(),
+        NetError::PhoneDenied
+    );
+    // given up while waiting
+    state.lock().unwrap().phone_status = 202;
+    assert_eq!(
+        hoist_net::phone_sign_in(&base, |_, _| {}, || true, every).unwrap_err(),
+        NetError::PhoneExpired
+    );
+    // a server that is not there
+    assert!(matches!(
+        hoist_net::phone_sign_in("http://127.0.0.1:1", |_, _| {}, || false, every).unwrap_err(),
+        NetError::Network(_)
+    ));
 }

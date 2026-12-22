@@ -19,6 +19,14 @@ pub enum Request {
         password: String,
         code: String,
     },
+    /// Sign in with the Signet app instead of a password (`server` as typed).
+    PhoneSignIn {
+        server: String,
+    },
+    /// The person gave up waiting for the phone.
+    PhoneCancel,
+    /// Open a link in the app that handles it (the phone app's, on a phone that has it).
+    OpenLink(String),
     SignOut,
     /// Ask the service for the library and sync; what is on the device is shown meanwhile.
     Refresh,
@@ -44,6 +52,11 @@ pub enum Request {
 pub enum Msg {
     SignedIn,
     SignInFailed(String),
+    /// A phone sign-in is waiting: the two digits the person types on the phone, and the link the phone app opens on.
+    PhoneNumber {
+        number: String,
+        link: String,
+    },
     /// Gatehouse no longer takes the session. Nothing else signs a person out.
     SignedOut,
     Library(Vec<Book>),

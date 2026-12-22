@@ -1,10 +1,12 @@
 //! The talk to the services, as plain operations: what the controller asks for, and what comes back. [`Remote`] does
 //! them with a real session; a test answers them itself.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use daybook_core::Data;
-use daybook_net::{NetError, Session, Store, login_with_code};
+use daybook_net::{NetError, Session, Store, login_with_code, phone_sign_in};
 
 pub use crate::ops::{Op, Reply};
 
@@ -30,10 +32,15 @@ pub fn stored_session(store: &Store, server: &str) -> Option<Session> {
     store.token().map(|t| session_for(store, server, &t))
 }
 
+/// How often a waiting phone sign-in asks whether the phone has answered.
+const PHONE_POLL: Duration = Duration::from_secs(2);
+
 /// Does the operations against the real services.
 pub struct Remote {
     session: Shared,
     store: Store,
+    /// Set to stop the phone sign-in that is waiting.
+    phone_stop: Mutex<Arc<AtomicBool>>,
 }
 
 impl std::fmt::Debug for Remote {
@@ -52,7 +59,58 @@ impl Remote {
         Arc::new(Self {
             session: Arc::new(Mutex::new(session)),
             store,
+            phone_stop: Mutex::new(Arc::new(AtomicBool::new(true))),
         })
+    }
+
+    /// Keeps the session of a sign-in that worked (the refresh token goes to the store, and follows it from then on).
+    fn adopt(&self, guard: &mut Option<Session>, session: Session) {
+        self.store.set_token(session.refresh_token());
+        let (keep, follow) = (self.store.clone(), self.store.clone());
+        *guard = Some(
+            session
+                .keeping_tokens(move |t| keep.set_token(t))
+                .following(move || follow.token()),
+        );
+    }
+
+    /// Signs in with the phone: `shown` gets the number to type in the phone app, and this waits (blocking: call it on a
+    /// thread of its own, not the worker's) until the phone answers, [`phone_cancel`](Self::phone_cancel) is called or the
+    /// time runs out. One at a time: a new try ends the one still waiting.
+    ///
+    /// # Errors
+    /// [`NetError`]; [`NetError::PhoneExpired`] also when it was cancelled.
+    pub fn phone_sign_in(
+        &self,
+        server: &str,
+        shown: impl FnOnce(&str, &str),
+    ) -> Result<Option<String>, NetError> {
+        let stop = Arc::new(AtomicBool::new(false));
+        {
+            let mut current = self
+                .phone_stop
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            current.store(true, Ordering::SeqCst);
+            *current = Arc::clone(&stop);
+        }
+        let session = phone_sign_in(server, shown, || stop.load(Ordering::SeqCst), PHONE_POLL)?;
+        // An approval that came as the person gave up is not kept.
+        if stop.load(Ordering::SeqCst) {
+            return Err(NetError::PhoneExpired);
+        }
+        let user = session.username().map(str::to_string);
+        let mut guard = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        self.adopt(&mut guard, session);
+        Ok(user)
+    }
+
+    /// Ends the phone sign-in that is waiting, if there is one.
+    pub fn phone_cancel(&self) {
+        self.phone_stop
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .store(true, Ordering::SeqCst);
     }
 
     /// Whether anyone is signed in.
@@ -78,13 +136,7 @@ impl Remote {
                 code,
             } => {
                 let session = login_with_code(&server, &username, &password, &code)?;
-                self.store.set_token(session.refresh_token());
-                let (keep, follow) = (self.store.clone(), self.store.clone());
-                *guard = Some(
-                    session
-                        .keeping_tokens(move |t| keep.set_token(t))
-                        .following(move || follow.token()),
-                );
+                self.adopt(&mut guard, session);
                 Ok(Reply::Done)
             }
             Op::Logout => {

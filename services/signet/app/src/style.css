@@ -1,0 +1,15 @@
+#signet{display:flex;flex-direction:column;min-height:100vh;padding:3.5rem 1.5rem 1.5rem}
+.ap-title{margin:0 0 1rem;font-size:1.5rem;font-weight:400}
+.ap-card{margin:.5rem 0 1rem;padding:1.25rem;background:var(--fa-surface);border:1px solid var(--fa-border);border-radius:12px}
+.ap-line{margin:.25rem 0;color:var(--fa-text-3);font-size:.9375rem}
+.ap-strong{margin:.25rem 0;font-size:1.125rem}
+.ap-number{display:block;width:100%;box-sizing:border-box;min-height:64px;font-size:2rem;text-align:center;letter-spacing:.5rem}
+.ap-actions{display:flex;gap:.75rem;margin:1.5rem 0 1rem}
+.ap-actions button{flex:1;min-height:52px}
+.ap-error{margin:.5rem 0;padding:.875rem 1rem;border-radius:10px;border:1px solid var(--fa-error-line);background:var(--fa-error-soft);color:var(--fa-error-text)}
+.ap-ok{margin:.5rem 0;padding:.875rem 1rem;border-radius:10px;border:1px solid var(--fa-border);background:var(--fa-surface-2)}
+.ap-code{margin:.25rem 0;font-size:2rem;letter-spacing:.15rem;font-variant-numeric:tabular-nums}
+.ap-form{margin:.5rem 0}
+.ap-text{display:block;width:100%;box-sizing:border-box;min-height:52px;padding:0 .875rem;font-size:1rem}
+.ap-more{margin:1rem 0}
+.ap-more button,#signet>div>button{margin-top:.75rem}

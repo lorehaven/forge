@@ -243,6 +243,7 @@ async fn admin_app_with_mailer(
         .provide(mailer)
         .provide(PublicBase::resolve("https://mail.example.test", ""))
         .provide_arc(Arc::new(VerificationTokens::in_memory()))
+        .provide_arc(Arc::new(gatehouse_service::PhoneStore::in_memory()))
         .provide_arc(sessions())
         .build()
         .await
@@ -504,6 +505,55 @@ async fn disable_user_mfa_turns_it_off() {
         .await;
     assert_eq!(resp.status(), StatusCode::FOUND);
     assert!(location(resp).contains("ok=saved"));
+}
+
+#[quench_test::test]
+async fn an_administrator_can_end_every_phone_of_a_person() {
+    use gatehouse_service::phone::DeviceRow;
+    use quench_db::prelude::Crud;
+    let _guard = auth_disabled_guard().await;
+    let db = db().await;
+    seed_user(&db, "admin", vec![Role::Admin], &[]).await;
+    seed_user(&db, "target", vec![Role::User], &[]).await;
+    seed_user(&db, "other", vec![Role::User], &[]).await;
+    for (id, owner) in [("d1", "target"), ("d2", "target"), ("d3", "other")] {
+        db.repository::<DeviceRow>()
+            .create(&DeviceRow {
+                id: id.into(),
+                username: owner.into(),
+                name: "Pixel".into(),
+                public_key: "k".into(),
+                created_at: quench_core::time::Time::now(),
+                last_used_at: None,
+                revoked_at: None,
+            })
+            .await
+            .unwrap();
+    }
+    let (app, container) = admin_app(JwtConfig::for_tests(), db.clone()).await;
+    let resp = app
+        .call(post("/ui/admin/users/target/phones/revoke", &container))
+        .await;
+    assert_eq!(resp.status(), StatusCode::FOUND);
+    assert!(location(resp).contains("ok=saved"));
+    let usable = |id: &'static str| {
+        let db = db.clone();
+        async move {
+            db.repository::<DeviceRow>()
+                .read(id)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_usable()
+        }
+    };
+    assert!(!usable("d1").await && !usable("d2").await);
+    assert!(usable("d3").await, "somebody else's phone is not touched");
+
+    let resp = app
+        .call(post("/ui/admin/users/nobody/phones/revoke", &container))
+        .await;
+    assert!(location(resp).contains("err="));
 }
 
 #[quench_test::test]

@@ -20,12 +20,41 @@ pub struct Mobile {
     pub server: String,
     /// Whether a session from an earlier run exists, so the sign-in is skipped.
     pub signed_in: bool,
+    /// Whether the phone app is on this device and the host can open a link for it (the Android program).
+    pub opens_links: bool,
 }
 
 /// The sign-in form: the one every forge app shows. The password goes to the host once and is not kept.
 pub(crate) fn sign_in(env: &Env, state: &State, mobile: &Mobile) -> View {
     let (ask, origin) = (Rc::clone(&env.ask), state.origin.clone());
-    forge_signin::form(
+    let phone = {
+        let (start_ask, cancel_ask, origin, signing) = (
+            Rc::clone(&env.ask),
+            Rc::clone(&env.ask),
+            state.origin.clone(),
+            state.signing.clone(),
+        );
+        let (number, ended) = (state.phone_number.clone(), state.signing.clone());
+        let (link, open_ask) = (state.phone_link.clone(), Rc::clone(&env.ask));
+        forge_signin::Phone {
+            number,
+            text: forge_signin::PhoneText::for_language(&env.t.language()),
+            link,
+            open: mobile.opens_links.then(|| {
+                Rc::new(move |url: String| open_ask(Request::OpenLink(url))) as Rc<dyn Fn(String)>
+            }),
+            start: Rc::new(move |server| {
+                origin.set(server.clone());
+                signing.set(true);
+                start_ask(Request::PhoneSignIn { server });
+            }),
+            cancel: Rc::new(move || {
+                cancel_ask(Request::PhoneCancel);
+                ended.set(false);
+            }),
+        }
+    };
+    forge_signin::form_with_phone(
         forge_signin::SignIn {
             app: "Sage",
             server: &mobile.server,
@@ -42,6 +71,7 @@ pub(crate) fn sign_in(env: &Env, state: &State, mobile: &Mobile) -> View {
                 code: c.code,
             });
         }),
+        Some(phone),
     )
 }
 

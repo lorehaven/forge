@@ -14,10 +14,18 @@ use quench_tz::Zone;
 type Then<T> = Box<dyn FnOnce(T)>;
 type Call = (Op, Then<Result<Reply, NetError>>);
 type Later = (u64, Box<dyn FnOnce()>);
+type PhoneCall = (
+    String,
+    Rc<dyn Fn(String, String)>,
+    Then<Result<Reply, NetError>>,
+);
 
 #[derive(Default)]
 struct Fake {
     calls: RefCell<Vec<Call>>,
+    phone: RefCell<Vec<PhoneCall>>,
+    phone_cancelled: RefCell<u32>,
+    opened: RefCell<Vec<String>>,
     later: RefCell<Vec<Later>>,
     reminders: RefCell<Vec<Vec<Reminder>>>,
     signed_out: RefCell<u32>,
@@ -27,6 +35,20 @@ struct Fake {
 impl Platform for Fake {
     fn call(&self, op: Op, then: Then<Result<Reply, NetError>>) {
         self.calls.borrow_mut().push((op, then));
+    }
+    fn phone_sign_in(
+        &self,
+        server: &str,
+        shown: Rc<dyn Fn(String, String)>,
+        then: Then<Result<Reply, NetError>>,
+    ) {
+        self.phone.borrow_mut().push((server.into(), shown, then));
+    }
+    fn phone_cancel(&self) {
+        *self.phone_cancelled.borrow_mut() += 1;
+    }
+    fn open_link(&self, url: &str) {
+        self.opened.borrow_mut().push(url.into());
     }
     fn replace_reminders(&self, reminders: &[Reminder]) {
         self.reminders.borrow_mut().push(reminders.to_vec());
@@ -439,6 +461,149 @@ fn signing_in_keeps_the_server_and_loads() {
             .iter()
             .any(|m| matches!(m, Msg::LoginFailed(_)))
     );
+}
+
+#[quench_test::test]
+fn a_phone_sign_in_tells_its_number_then_signs_in_and_loads() {
+    let r = rig("phone-ok");
+    r.c.request(Request::PhoneSignIn {
+        server: " https://x.example/ ".into(),
+    });
+    let (server, shown, then) = r.fake.phone.borrow_mut().remove(0);
+    assert_eq!(server, "https://x.example");
+    shown("42".into(), "forge-phone://signin?c=c1".into());
+    assert!(r.out.borrow().contains(&Msg::PhoneNumber {
+        number: "42".into(),
+        link: "forge-phone://signin?c=c1".into()
+    }));
+    r.c.request(Request::Login {
+        server: "x".into(),
+        username: "bob".into(),
+        password: "p".into(),
+        code: String::new(),
+    });
+    r.fake.answer(Ok(Reply::Done));
+    assert_eq!(r.c.settings().user, "bob");
+    r.fake.calls.borrow_mut().clear();
+    // the name the server gave replaces the old one; without a name the old one stays
+    then(Ok(Reply::User("alice".into())));
+    assert_eq!(r.c.settings().user, "alice");
+    assert!(r.out.borrow().contains(&Msg::LoggedIn));
+    assert_eq!(r.c.settings().server, "https://x.example");
+    assert!(matches!(r.fake.calls.borrow()[0].0, Op::Load));
+}
+
+#[quench_test::test]
+fn a_phone_sign_in_that_does_not_know_the_name_keeps_the_old_one() {
+    let r = rig("phone-noname");
+    r.c.request(Request::Login {
+        server: "x".into(),
+        username: "bob".into(),
+        password: "p".into(),
+        code: String::new(),
+    });
+    r.fake.answer(Ok(Reply::Done));
+    r.fake.calls.borrow_mut().clear();
+    r.c.request(Request::PhoneSignIn { server: "x".into() });
+    let (_, _, then) = r.fake.phone.borrow_mut().remove(0);
+    then(Ok(Reply::Done));
+    assert_eq!(r.c.settings().user, "bob");
+}
+
+#[quench_test::test]
+fn opening_a_link_goes_to_the_platform() {
+    let r = rig("open-link");
+    r.c.request(Request::OpenLink("forge-phone://signin?c=c1".into()));
+    assert_eq!(*r.fake.opened.borrow(), ["forge-phone://signin?c=c1"]);
+}
+
+#[quench_test::test]
+fn a_phone_sign_in_that_fails_says_why_and_one_given_up_is_forgotten() {
+    let r = rig("phone-fail");
+    r.c.request(Request::PhoneSignIn {
+        server: "https://x.example".into(),
+    });
+    let (_, _, then) = r.fake.phone.borrow_mut().remove(0);
+    then(Err(NetError::PhoneDenied));
+    assert!(r.out.borrow().contains(&Msg::LoginFailed(
+        "the sign-in was refused on the phone".into()
+    )));
+    // giving up reaches the platform, and what the old try still tells is not heard
+    r.out.borrow_mut().clear();
+    r.c.request(Request::PhoneSignIn {
+        server: "https://x.example".into(),
+    });
+    let (_, shown, then) = r.fake.phone.borrow_mut().remove(0);
+    r.c.request(Request::PhoneCancel);
+    assert_eq!(*r.fake.phone_cancelled.borrow(), 1);
+    shown("99".into(), String::new());
+    then(Ok(Reply::Done));
+    assert!(r.out.borrow().is_empty(), "{:?}", r.out.borrow());
+    assert!(r.fake.calls.borrow().is_empty());
+}
+
+#[quench_test::test]
+fn a_detached_job_tells_how_it_goes_on_the_programs_thread_and_does_not_hold_up_the_queue() {
+    use std::sync::mpsc::channel;
+    let (tx, rx) = channel();
+    let tx = std::sync::Mutex::new(tx);
+    let worker = daybook_host::worker::Worker::new(move |id, a| {
+        let _ = tx.lock().unwrap().send((id, a));
+    });
+    let told: Rc<RefCell<Vec<String>>> = Rc::default();
+    let (gate_tx, gate_rx) = channel::<()>();
+    let (log_progress, log_end) = (Rc::clone(&told), Rc::clone(&told));
+    worker.detached(
+        move |tell: &dyn Fn(String)| {
+            tell("42".to_string());
+            let _ = gate_rx.recv();
+            "done".to_string()
+        },
+        move |n| log_progress.borrow_mut().push(format!("number {n}")),
+        move |end| log_end.borrow_mut().push(end),
+    );
+    // while it waits, an ordinary job still runs
+    let sum: Rc<RefCell<Option<u32>>> = Rc::default();
+    let got = Rc::clone(&sum);
+    worker.enqueue(|| 2 + 3, move |n| *got.borrow_mut() = Some(n));
+    for _ in 0..2 {
+        let (id, answer) = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        worker.complete(id, answer);
+    }
+    assert_eq!(*sum.borrow(), Some(5));
+    assert_eq!(*told.borrow(), ["number 42"]);
+    gate_tx.send(()).unwrap();
+    let (id, answer) = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    worker.complete(id, answer);
+    assert_eq!(*told.borrow(), ["number 42", "done"]);
+}
+
+#[quench_test::test]
+fn a_phone_with_nothing_behind_it_says_so() {
+    struct Bare;
+    impl Platform for Bare {
+        fn call(&self, _: Op, _: Then<Result<Reply, NetError>>) {}
+        fn replace_reminders(&self, _: &[Reminder]) {}
+        fn now(&self) -> Time {
+            Time::from_unix(1)
+        }
+        fn zone(&self) -> Zone {
+            Zone::named("Europe/Warsaw").unwrap()
+        }
+        fn later(&self, _: u64, _: Box<dyn FnOnce()>) {}
+    }
+    let out: Rc<RefCell<Vec<Msg>>> = Rc::default();
+    let log = Rc::clone(&out);
+    let dir = std::env::temp_dir().join("daybook-phone-bare");
+    let c = Controller::new(
+        Rc::new(Bare),
+        Store::new(&dir),
+        Rc::new(move |m| log.borrow_mut().push(m)),
+    );
+    c.request(Request::PhoneSignIn {
+        server: "https://x.example".into(),
+    });
+    assert!(matches!(out.borrow().as_slice(), [Msg::LoginFailed(_)]));
 }
 
 #[quench_test::test]

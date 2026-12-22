@@ -7,9 +7,10 @@
 //! token is sent.
 
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use crate::store::{Settings, Store};
-use gatehouse_client::{Error, Session, client, login_with_code};
+use gatehouse_client::{Error, PhoneError, Session, client, login_with_code, phone_sign_in};
 
 /// The name Gatehouse keeps this app's session under.
 pub const CLIENT: &str = "songbook-android";
@@ -63,6 +64,14 @@ fn refusal(e: &Error) -> Failure {
             Failure::Refused("That authenticator code is wrong or has run out.".into())
         }
         Error::Status(code) => Failure::Refused(format!("The server answered {code}.")),
+    }
+}
+
+/// What a phone sign-in that did not end in a session means, for a person.
+fn phone_refusal(e: &PhoneError) -> Failure {
+    match e {
+        PhoneError::Failed(Error::Network(why)) => Failure::Unreachable(why.clone()),
+        other => Failure::Refused(other.to_string()),
     }
 }
 
@@ -201,16 +210,49 @@ impl Auth {
         }
         let session = login_with_code(&base, user.trim(), password, Some(CLIENT), code)
             .map_err(|e| refusal(&e))?;
+        self.signed_in_with(base, user.trim(), session);
+        Ok(())
+    }
+
+    /// Signs in with the Signet app instead of a password. Blocks until the phone answers, the request runs out or
+    /// `cancelled` says so, so it belongs on a worker thread. `shown` gets the two digits to type on the phone and the link the phone app opens on, once.
+    ///
+    /// # Errors
+    /// [`Failure::Refused`] says why in words (also when it ran out or was cancelled); [`Failure::Unreachable`] when the server
+    /// is not there.
+    pub fn phone_sign_in(
+        &self,
+        address: &str,
+        shown: impl FnOnce(&str, &str),
+        cancelled: impl Fn() -> bool,
+        poll_every: Duration,
+    ) -> Result<(), Failure> {
+        let base = normalise(address);
+        let session = phone_sign_in(
+            &base,
+            CLIENT,
+            |request| shown(&request.number, &request.link),
+            cancelled,
+            poll_every,
+        )
+        .map_err(|e| phone_refusal(&e))?;
+        // The server says who answered on the phone.
+        let user = session.username().unwrap_or_default().to_string();
+        self.signed_in_with(base, &user, session);
+        Ok(())
+    }
+
+    /// Keeps the session of a sign-in that worked, however it was made.
+    fn signed_in_with(&self, base: String, user: &str, session: Session) {
         self.store.set_token(session.refresh_token());
         let settings = Settings {
             server: base,
-            user: user.trim().to_string(),
+            user: user.to_string(),
             open: false,
         };
         self.store.set_settings(&settings);
         *lock(&self.settings) = settings;
         *lock(&self.session) = Some(Self::kept(&self.store, session));
-        Ok(())
     }
 
     pub fn sign_out(&self) {

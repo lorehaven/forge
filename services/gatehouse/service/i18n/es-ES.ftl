@@ -193,6 +193,8 @@ ui_admin_action_disable = Deshabilitar
 ui_admin_action_enable = Habilitar
 ui_admin_action_unlock = Desbloquear
 ui_admin_action_mfa_disable = Forzar desactivación
+ui_admin_status_phones = Teléfonos de acceso
+ui_admin_action_phones_revoke = Quitar todos
 
 ui_admin_ok_created = Usuario creado.
 ui_admin_ok_saved = Cambios guardados.
@@ -255,6 +257,7 @@ ui_account_mfa_disable = Desactivar autenticación en dos pasos
 
 ui_account_mfa_enroll_title = Configurar autenticación en dos pasos
 ui_account_mfa_enroll_hint = Escanea esto con tu aplicación de autenticación, o introduce el secreto manualmente.
+ui_account_mfa_open = Abrir en una aplicación de autenticación de este dispositivo
 ui_account_mfa_secret = Secreto
 ui_account_mfa_code = Código
 ui_account_mfa_verify = Verificar y activar
@@ -288,3 +291,30 @@ ui_service_lectern_desc = Documentación: los libros del entorno.
 ui_service_gantry_title = Gantry
 ui_service_gantry_desc = Instala, actualiza, escala y cambia lo que se ejecuta en el clúster.
 ui_unsubscribe_loading = Comprobando el enlace...
+
+# Phone sign-in
+ui_login_phone = Iniciar sesión con el móvil
+ui_phone_title = Iniciar sesión con el móvil
+ui_phone_instruction = Abre la app Signet en tu móvil y escanea este código. Después escribe en la app el número que aparece abajo.
+ui_phone_number_label = Número para escribir en el móvil
+ui_phone_waiting = Esperando a tu móvil…
+ui_phone_busy = Demasiadas solicitudes. Espera un momento…
+ui_phone_denied = Tu móvil rechazó este inicio de sesión.
+ui_phone_expired = La solicitud caducó.
+ui_phone_retry = Intentar de nuevo
+ui_phone_back = Usar una contraseña
+ui_phone_open_title = Abrir la app Signet
+ui_phone_open_hint = Toca el botón para continuar en la app Signet de este móvil.
+ui_phone_open_button = Abrir Signet
+ui_phone_open_invalid = La app Signet no puede abrir este enlace.
+ui_account_phones_title = Móviles
+ui_account_phones_hint = Un móvil añadido aquí puede aprobar un inicio de sesión en lugar de la contraseña. La contraseña sigue funcionando.
+ui_account_phones_none = No hay ningún móvil configurado.
+ui_account_phone_remove = Quitar
+ui_account_phone_name = Nombre del móvil
+ui_account_phone_password = Tu contraseña
+ui_account_phone_add = Añadir un móvil
+ui_account_phone_scan = Abre la app Signet en el móvil y escanea este código en dos minutos.
+ui_account_phone_wrong_password = La contraseña no es correcta.
+ui_account_phone_not_added = No se pudo añadir el móvil. Quizá se alcanzó el límite o el nombre no está permitido.
+ui_account_phone_busy = Demasiados intentos. Espera un rato e inténtalo de nuevo.

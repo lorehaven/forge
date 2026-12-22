@@ -19,6 +19,7 @@ path = "src/main.rs"
 hoist-app = { workspace = true }
 hoist-core = { workspace = true }
 hoist-desktop = { workspace = true }
+forge-signin = { workspace = true }
 quench-android-surface = { workspace = true }
 quench-style = { workspace = true }
 quench-ui = { workspace = true }

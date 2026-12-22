@@ -8,7 +8,8 @@ use std::rc::Rc;
 
 use gatehouse_core::{
     Account, AdminUser, AdminUsers, AuditLog, ConfirmEmail, Dashboard, MfaEnrollRequest,
-    MfaEnrollment, UnsubscribeInfo,
+    MfaEnrollment, PhoneChallenge, PhoneCollect, PhoneDevice, PhoneEnrolCode, PhoneEnrolRequest,
+    UnsubscribeInfo,
 };
 use quench_ui::i18n::I18n;
 use quench_ui::prelude::*;
@@ -39,6 +40,16 @@ pub enum Request {
     UnsubscribeInfo(String),
     /// End that subscription.
     Unsubscribe(String),
+    /// Open a phone sign-in for this screen.
+    PhoneStart,
+    /// Ask whether the phone has answered.
+    PhoneCollect(PhoneCollect),
+    /// The phones the person has set up.
+    PhoneDevices,
+    /// Ask for the code that adds a phone.
+    PhoneEnrol(PhoneEnrolRequest),
+    /// Remove a phone (by id).
+    PhoneRemove(String),
     /// The person chose a language (the host keeps it for next time).
     Language(String),
 }
@@ -70,6 +81,23 @@ pub enum Msg {
     Failed(String),
     /// The session ended: the person has to sign in again.
     SignedOut,
+    /// A phone sign-in is open.
+    PhoneChallenge(Box<PhoneChallenge>),
+    /// The phone has not answered yet.
+    PhoneWaiting,
+    /// The phone said no.
+    PhoneDenied,
+    /// The request ran out of time or was used up.
+    PhoneGone,
+    /// The phone said yes and the session cookies are set: go here.
+    PhoneApproved(String),
+    /// Too many requests: wait.
+    PhoneBusy,
+    PhoneDevices(Vec<PhoneDevice>),
+    /// The code that adds a phone.
+    PhoneEnrolCode(Box<PhoneEnrolCode>),
+    /// The phone could not be added; the text is a translation key.
+    PhoneRefused(String),
 }
 
 /// What the host knows that the app needs.
@@ -173,6 +201,11 @@ pub(crate) struct State {
     pub problem: Signal<Option<Problem>>,
     /// The translation key of why a code was refused.
     pub refused: Signal<Option<String>>,
+    pub phone: Signal<Option<PhoneChallenge>>,
+    /// How the open phone sign-in stands: `waiting`, `denied`, `gone` or `busy`.
+    pub phone_stage: Signal<String>,
+    pub phones: Signal<Option<Vec<PhoneDevice>>>,
+    pub phone_code: Signal<Option<PhoneEnrolCode>>,
 }
 
 type Inbox = Rc<RefCell<Option<Rc<dyn Fn(Msg)>>>>;
@@ -206,7 +239,7 @@ fn receive(state: &State, router: &Router, base: &str, m: Msg) {
             state.enrollment.set(Some(*enrollment));
         }
         Msg::MfaEnabled => router.navigate(&format!("{base}/ui/account?ok=mfa_enabled")),
-        Msg::MfaRefused(key) => state.refused.set(Some(key)),
+        Msg::MfaRefused(key) | Msg::PhoneRefused(key) => state.refused.set(Some(key)),
         Msg::AdminUsers(users) => {
             state.problem.set(None);
             state.admin_users.set(Some(*users));
@@ -227,6 +260,23 @@ fn receive(state: &State, router: &Router, base: &str, m: Msg) {
         Msg::Forbidden => state.problem.set(Some(Problem::Forbidden)),
         Msg::Failed(why) => state.problem.set(Some(Problem::Failed(why))),
         Msg::SignedOut => state.problem.set(Some(Problem::SignedOut)),
+        Msg::PhoneChallenge(challenge) => {
+            state.phone_stage.set("waiting".into());
+            state.phone.set(Some(*challenge));
+        }
+        Msg::PhoneWaiting => state.phone_stage.set("waiting".into()),
+        Msg::PhoneDenied => state.phone_stage.set("denied".into()),
+        Msg::PhoneGone => state.phone_stage.set("gone".into()),
+        Msg::PhoneBusy => state.phone_stage.set("busy".into()),
+        Msg::PhoneApproved(target) => router.navigate(&target),
+        Msg::PhoneDevices(devices) => {
+            state.problem.set(None);
+            state.phones.set(Some(devices));
+        }
+        Msg::PhoneEnrolCode(code) => {
+            state.refused.set(None);
+            state.phone_code.set(Some(*code));
+        }
     }
 }
 
@@ -246,6 +296,10 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
         invalid_link: create_signal(false),
         problem: create_signal(None),
         refused: create_signal(None),
+        phone: create_signal(None),
+        phone_stage: create_signal("waiting".to_string()),
+        phones: create_signal(None),
+        phone_code: create_signal(None),
     };
     let router = Router::new(Rc::clone(&setup.history));
     router.provide();
@@ -292,6 +346,8 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox) -> View {
                 .route(&ui("/login"), screen(screens::login))
                 .route(&ui("/login/"), screen(screens::login))
                 .route(&ui("/login/mfa"), screen(screens::login_mfa))
+                .route(&ui("/login/phone"), screen(screens::login_phone))
+                .route(&ui("/phone/open"), screen(screens::phone_open))
                 .route(&ui("/register"), screen(screens::register))
                 .route(&ui("/register/"), screen(screens::register))
                 .route(&ui("/forgot-password"), screen(screens::forgot_password))

@@ -6,9 +6,10 @@
 
 pub mod store;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gatehouse_client::{Error, Session};
 use quench_client::blocking::Response;
@@ -23,6 +24,9 @@ pub use store::{Settings, Store};
 
 /// Where Scriptorium is under the server.
 pub const PREFIX: &str = "/scriptorium";
+
+/// How often a waiting phone sign-in asks whether the phone has answered.
+const PHONE_POLL: Duration = Duration::from_secs(2);
 
 /// The name gatehouse keeps this app's session under.
 const CLIENT: &str = if cfg!(target_os = "android") {
@@ -67,6 +71,8 @@ struct Shared {
     shelf: Mutex<()>,
     device: DeviceName,
     deliver: Deliver,
+    /// Set to stop the phone sign-in that is waiting.
+    phone_stop: Mutex<Arc<AtomicBool>>,
 }
 
 impl Shared {
@@ -387,6 +393,7 @@ impl Host {
             shelf: Mutex::new(()),
             device,
             deliver: Box::new(deliver),
+            phone_stop: Mutex::new(Arc::new(AtomicBool::new(true))),
         });
         if let Some(token) = token {
             let session = shared.session_for(Session::resume(&settings.server, &token));
@@ -441,6 +448,18 @@ impl Host {
                 let shared = Arc::clone(&self.shared);
                 std::thread::spawn(move || sign_in(&shared, &server, &username, &password, &code));
             }
+            Request::PhoneSignIn { server } => {
+                // One at a time: a new try ends the one still waiting.
+                let stop = Arc::new(AtomicBool::new(false));
+                {
+                    let mut current = lock(&self.shared.phone_stop);
+                    current.store(true, Ordering::SeqCst);
+                    *current = Arc::clone(&stop);
+                }
+                let shared = Arc::clone(&self.shared);
+                std::thread::spawn(move || phone_sign_in(&shared, &server, &stop));
+            }
+            Request::PhoneCancel => lock(&self.shared.phone_stop).store(true, Ordering::SeqCst),
             Request::SignOut => {
                 *lock(&self.shared.session) = None;
                 store.clear_token();
@@ -461,6 +480,8 @@ impl Host {
             Request::Cover(id) => {
                 let _ = self.covers.send(id);
             }
+            // Opened by the program that has the screen, which can reach other apps.
+            Request::OpenLink(_) => {}
             Request::Size(size) => {
                 let mut settings = store.settings();
                 settings.size = size;
@@ -524,19 +545,49 @@ pub fn thumbnail(bytes: Vec<u8>) -> Vec<u8> {
 
 fn sign_in(shared: &Shared, server: &str, username: &str, password: &str, code: &str) {
     match gatehouse_client::login_with_code(server, username, password, Some(CLIENT), code) {
-        Ok(session) => {
-            shared.store.set_token(session.refresh_token());
-            let mut settings = shared.store.settings();
-            // Another person or server: the old registration is not theirs.
-            if settings.user != username || settings.server != session.base() {
-                settings.device.clear();
-            }
-            settings.server = session.base().to_string();
-            settings.user = username.to_string();
-            shared.store.set_settings(&settings);
-            *lock(&shared.session) = Some(shared.session_for(session));
-            shared.tell(Msg::SignedIn);
-        }
+        Ok(session) => signed_in_with(shared, session, username),
         Err(e) => shared.tell(Msg::SignInFailed(e.to_string())),
     }
+}
+
+fn phone_sign_in(shared: &Shared, server: &str, stop: &AtomicBool) {
+    let result = gatehouse_client::phone_sign_in(
+        server,
+        CLIENT,
+        |request| {
+            shared.tell(Msg::PhoneNumber {
+                number: request.number.clone(),
+                link: request.link.clone(),
+            });
+        },
+        || stop.load(Ordering::SeqCst),
+        PHONE_POLL,
+    );
+    match result {
+        Ok(session) => {
+            // The server says who signed in; the old name is kept only where it did not.
+            let username = session
+                .username()
+                .map_or_else(|| shared.store.settings().user, str::to_string);
+            signed_in_with(shared, session, &username);
+        }
+        // Giving up is not a failure to explain.
+        Err(_) if stop.load(Ordering::SeqCst) => shared.tell(Msg::SignInFailed(String::new())),
+        Err(e) => shared.tell(Msg::SignInFailed(e.to_string())),
+    }
+}
+
+/// Keeps the session of a sign-in that worked, however it was made.
+fn signed_in_with(shared: &Shared, session: Session, username: &str) {
+    shared.store.set_token(session.refresh_token());
+    let mut settings = shared.store.settings();
+    // Another person or server: the old registration is not theirs.
+    if settings.user != username || settings.server != session.base() {
+        settings.device.clear();
+    }
+    settings.server = session.base().to_string();
+    settings.user = username.to_string();
+    shared.store.set_settings(&settings);
+    *lock(&shared.session) = Some(shared.session_for(session));
+    shared.tell(Msg::SignedIn);
 }

@@ -491,6 +491,7 @@ dependencies = [
 name = "forklift-desktop"
 version = "0.2.8"
 dependencies = [
+ "forge-signin",
  "forklift-app",
  "forklift-core",
  "forklift-host",
@@ -528,6 +529,7 @@ dependencies = [
 name = "forklift-surface"
 version = "0.1.0"
 dependencies = [
+ "forge-signin",
  "forklift-app",
  "forklift-core",
  "forklift-host",
@@ -622,6 +624,7 @@ dependencies = [
  "gatehouse-core",
  "gatehouse-web",
  "mailroom-client",
+ "phone-signin-wire",
  "quench-auth",
  "quench-cache",
  "quench-client",
@@ -637,6 +640,7 @@ dependencies = [
  "quench-starter",
  "quench-test",
  "quench-tz",
+ "signet-core",
  "tokio",
 ]
 
@@ -869,6 +873,7 @@ dependencies = [
 name = "hoist-desktop"
 version = "0.2.8"
 dependencies = [
+ "forge-signin",
  "hoist-app",
  "hoist-core",
  "hoist-net",
@@ -896,6 +901,7 @@ dependencies = [
 name = "hoist-surface"
 version = "0.1.0"
 dependencies = [
+ "forge-signin",
  "hoist-app",
  "hoist-core",
  "hoist-desktop",
@@ -1116,6 +1122,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "phone-signin-wire"
+version = "0.1.0"
+dependencies = [
+ "quench-serde",
+ "quench-test",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1156,9 +1170,9 @@ dependencies = [
 
 [[package]]
 name = "quench-android-surface"
-version = "0.1.16"
+version = "0.1.17"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "6bd4606325e33ab09aaf25c6b9f065e4d79431db0e38ecd568647837e946aa33"
+checksum = "c7bb938eaf34a486c132a8d25d5be3b0e5cd51d114fee9cc09e038fa23c5fb4b"
 dependencies = [
  "quench-raster",
  "quench-serde",
@@ -1194,9 +1208,9 @@ dependencies = [
 
 [[package]]
 name = "quench-auth"
-version = "0.4.24"
+version = "0.4.25"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "e0cb86a58a35aebaa2286bc6d5759b489a52233ac1ebdf5ece19a0b0a0ad6cad"
+checksum = "259c3c1694da2b4be73aa0f2619428453e255ff7bbcc1928adef9ab51f42a608"
 dependencies = [
  "quench-cache",
  "quench-client",
@@ -1232,9 +1246,9 @@ dependencies = [
 
 [[package]]
 name = "quench-client"
-version = "0.2.23"
+version = "0.2.24"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "95a4e566be67868f746d4e837efece01e866cbb9b79089722448ee33c93678d7"
+checksum = "6d319247ac6fb8d2c953798f5c358f4ab788c9b70e34289a0f4960e74f6eeeb3"
 dependencies = [
  "quench-core",
  "quench-log",
@@ -1346,9 +1360,9 @@ dependencies = [
 
 [[package]]
 name = "quench-fullstack"
-version = "0.1.18"
+version = "0.1.19"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "624c86cbddb75faed58a73bc16d9053045f9a5ce461c74209dc83a8f2a8ab64a"
+checksum = "87db0665e5708ae9647ccf42a911210c37018a29be39befa24aa9d698cf45fe5"
 dependencies = [
  "quench-archive",
  "quench-auth",
@@ -1417,9 +1431,9 @@ dependencies = [
 
 [[package]]
 name = "quench-k8s"
-version = "0.1.11"
+version = "0.1.12"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "6da9c5e9c3af3bf67ae87a3a62d7ede1c984f14b04b5f14d6aad1046acd39c8b"
+checksum = "c6b79d247d464cb0442f43b7342d890527f95ed29d9138b224060ccda294cdc7"
 dependencies = [
  "quench-client",
  "quench-core",
@@ -1593,9 +1607,9 @@ checksum = "de62e24ddc73a7099e29abb21dac915b306730716baac29b6bd0c921249ec376"
 
 [[package]]
 name = "quench-starter"
-version = "0.4.27"
+version = "0.4.28"
 source = "sparse+https://ennor.ddns.net/warehouse/index/"
-checksum = "a29754b81f710727af052344c6c83d925393b2e012c293fa21459646df1a55c2"
+checksum = "fd8ca9253513378b0a72b6bd6b2202d6928b069622b75e295430f04f8e78d522"
 dependencies = [
  "quench-auth",
  "quench-cli",
@@ -1966,6 +1980,7 @@ name = "sage-surface"
 version = "0.2.7"
 dependencies = [
  "forge-shell",
+ "forge-signin",
  "quench-android-surface",
  "quench-core",
  "quench-style",
@@ -2053,6 +2068,7 @@ name = "scriptorium-mobile"
 version = "0.1.0"
 dependencies = [
  "forge-signin",
+ "quench-test",
  "quench-ui",
  "scriptorium-core",
  "scriptorium-reader",
@@ -2111,6 +2127,44 @@ checksum = "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b"
 dependencies = [
  "errno",
  "libc",
+]
+
+[[package]]
+name = "signet-app"
+version = "0.1.0"
+dependencies = [
+ "quench-test",
+ "quench-ui",
+]
+
+[[package]]
+name = "signet-core"
+version = "0.1.0"
+dependencies = [
+ "phone-signin-wire",
+ "quench-core",
+ "quench-crypto",
+ "quench-serde",
+ "quench-test",
+]
+
+[[package]]
+name = "signet-surface"
+version = "0.1.0"
+dependencies = [
+ "forge-appdir",
+ "forge-signin",
+ "gatehouse-client",
+ "phone-signin-wire",
+ "quench-android-surface",
+ "quench-core",
+ "quench-serde",
+ "quench-style",
+ "quench-test",
+ "quench-ui",
+ "quench-ui-native",
+ "signet-app",
+ "signet-core",
 ]
 
 [[package]]

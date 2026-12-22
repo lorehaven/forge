@@ -92,6 +92,8 @@ pub enum Mail<'a> {
     PasswordChanged,
     MfaEnabled,
     MfaDisabled,
+    /// A phone was added to the account for signing in without a password.
+    PhoneAdded,
     /// Something another service asked gatehouse to tell the recipient (see
     /// `crate::notify`). `unsubscribe` is the link that stops this kind of message.
     Notification {
@@ -113,6 +115,7 @@ impl<'a> Mail<'a> {
             Mail::PasswordChanged => Kind::PasswordChanged,
             Mail::MfaEnabled => Kind::MfaEnabled,
             Mail::MfaDisabled => Kind::MfaDisabled,
+            Mail::PhoneAdded => Kind::PhoneAdded,
             Mail::Notification { .. } => Kind::Notification,
         }
     }
@@ -235,7 +238,7 @@ impl Sender for LoggingSender {
             } => quench_log::info!(
                 "email({kind}) to={address} user={user}: {template} (unsubscribe: {unsubscribe})"
             ),
-            Mail::PasswordChanged | Mail::MfaEnabled | Mail::MfaDisabled => {
+            Mail::PasswordChanged | Mail::MfaEnabled | Mail::MfaDisabled | Mail::PhoneAdded => {
                 quench_log::info!("email({kind}) to={address} user={user}");
             }
         }

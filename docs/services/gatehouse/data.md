@@ -5,7 +5,7 @@ grand_parent: Services
 nav_order: 3
 ---
 
-Gatehouse does not migrate its own schema. Foundry applies the catalog modules `auth` (version 0.2.3, `scope = "database"`, default schema `auth`) and `gatehouse` (version 0.1.0, `requires = ["auth@^0.2"]`, "all of its state is the auth module") from `services/foundry/service/migrations/{auth,gatehouse}`. The `${schema}` placeholder is `auth` unless `AUTH_DB_SCHEMA` differs. The `auth` realm is shared: all services authenticate against the same users, only Gatehouse writes them.
+Gatehouse does not migrate its own schema. Foundry applies the catalog modules `auth` (version 0.2.5, `scope = "database"`, default schema `auth`) and `gatehouse` (version 0.1.0, `requires = ["auth@^0.2"]`, "all of its state is the auth module") from `services/foundry/service/migrations/{auth,gatehouse}`. The `${schema}` placeholder is `auth` unless `AUTH_DB_SCHEMA` differs. The `auth` realm is shared: all services authenticate against the same users, only Gatehouse writes them.
 
 ## Migrations of module `auth`, in order
 
@@ -24,6 +24,7 @@ Gatehouse does not migrate its own schema. Foundry applies the catalog modules `
 | `0011-notification-prefs` | 0.2.2 | `notification_prefs` and its index |
 | `0012-app-tokens` | 0.2.3 | `app_tokens` and its index |
 | `0013-audit-log` | 0.2.4 | `audit_log` and its index |
+| `0014-devices` | 0.2.5 | `devices` (phones for [phone sign-in](phone-signin.md)) and its index |
 
 ## Tables
 

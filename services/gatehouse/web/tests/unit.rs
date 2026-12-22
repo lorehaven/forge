@@ -229,3 +229,111 @@ fn the_stylesheet_is_the_apps() {
 }
 
 quench_test::main!();
+
+#[quench_test::test]
+fn a_phone_sign_in_is_opened_and_collected_through_the_service() {
+    let (c, seen) = client(answer(
+        201,
+        r#"{"id":"c1","poll_secret":"s","number":"42","expires_in":120,"link":"https://x.test/ui/phone?c=c1","qr":"data:image/svg+xml;base64,AA"}"#,
+    ));
+    let msgs = block_on(c.execute(Request::PhoneStart));
+    assert!(matches!(msgs.as_slice(), [Msg::PhoneChallenge(c)] if c.number == "42"));
+    assert_eq!(seen.borrow()[0].path, "/api/v1/auth/phone/start");
+    assert_eq!(seen.borrow()[0].method, "POST");
+
+    let body = gatehouse_core::PhoneCollect {
+        id: "c1".into(),
+        poll_secret: "s".into(),
+        redirect: Some("/sage".into()),
+    };
+    for (status, answer_body, expected) in [
+        (202, r#"{"state":"pending"}"#, Msg::PhoneWaiting),
+        (403, r#"{"state":"denied"}"#, Msg::PhoneDenied),
+        (404, r#"{"state":"gone"}"#, Msg::PhoneGone),
+        (429, r#"{"error":"too_many_attempts"}"#, Msg::PhoneBusy),
+        (
+            200,
+            r#"{"state":"approved","redirect":"/sage"}"#,
+            Msg::PhoneApproved("/sage".into()),
+        ),
+    ] {
+        let (c, seen) = client(answer(status, answer_body));
+        let msgs = block_on(c.execute(Request::PhoneCollect(body.clone())));
+        assert_eq!(msgs, [expected], "{status}");
+        // The browser's collect: the one that sets the cookies, and the secret goes in the body, not the address.
+        assert_eq!(seen.borrow()[0].path, "/ui/login/phone/redeem");
+        assert!(
+            seen.borrow()[0]
+                .body
+                .as_deref()
+                .unwrap()
+                .contains("\"poll_secret\":\"s\"")
+        );
+    }
+}
+
+#[quench_test::test]
+fn adding_a_phone_says_why_it_was_refused() {
+    let request = || {
+        Request::PhoneEnrol(gatehouse_core::PhoneEnrolRequest {
+            name: "Pixel".into(),
+            password: "pw".into(),
+        })
+    };
+    for (status, body, expected) in [
+        (
+            403,
+            r#"{"error":"the password is not correct"}"#,
+            "ui_account_phone_wrong_password",
+        ),
+        (
+            409,
+            r#"{"error":"too many phones: remove one first"}"#,
+            "ui_account_phone_not_added",
+        ),
+        (
+            422,
+            r#"{"error":"a phone needs a short plain name"}"#,
+            "ui_account_phone_not_added",
+        ),
+        (
+            429,
+            r#"{"error":"too_many_attempts"}"#,
+            "ui_account_phone_busy",
+        ),
+    ] {
+        let (c, _) = client(answer(status, body));
+        assert_eq!(
+            block_on(c.execute(request())),
+            [Msg::PhoneRefused(expected.into())],
+            "{status}"
+        );
+    }
+    let (c, seen) = client(answer(
+        201,
+        r#"{"code":"K","expires_in":120,"link":"l","qr":"q"}"#,
+    ));
+    let msgs = block_on(c.execute(request()));
+    assert!(matches!(msgs.as_slice(), [Msg::PhoneEnrolCode(_)]));
+    assert_eq!(seen.borrow()[0].path, "/api/v1/me/devices/enrol");
+}
+
+#[quench_test::test]
+fn removing_a_phone_asks_for_the_list_again() {
+    let (c, seen) = client(|r| match r.method {
+        "DELETE" => (204, String::new()),
+        _ => (
+            200,
+            r#"[{"id":"d2","name":"Tab","created_at":"x","last_used_at":null,"revoked":false}]"#
+                .into(),
+        ),
+    });
+    let msgs = block_on(c.execute(Request::PhoneRemove("d 1".into())));
+    assert!(matches!(msgs.as_slice(), [Msg::PhoneDevices(d)] if d.len() == 1));
+    let seen = seen.borrow();
+    assert_eq!(
+        (seen[0].method, seen[0].path.as_str()),
+        ("DELETE", "/api/v1/me/devices/d%201")
+    );
+    assert_eq!(seen[1].path, "/api/v1/me/devices");
+}

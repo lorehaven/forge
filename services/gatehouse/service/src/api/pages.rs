@@ -28,7 +28,7 @@ use gatehouse_core::{
 use quench_auth::domain::auth::{Actions, Role, User};
 use quench_auth::domain::jwt::{Claims, JwtConfig};
 use quench_core::async_trait;
-use quench_db::prelude::Db;
+use quench_db::prelude::{Crud, Db};
 use quench_http::http::StatusCode;
 use quench_http::prelude::{
     FromRequest, HttpError, Inject, Json, Path, Query, Request, Response, get, post,
@@ -361,6 +361,16 @@ async fn admin_user(
         disabled: user.is_disabled(),
         locked: user.is_locked(),
         mfa_enabled: user.mfa_enabled,
+        phones: u32::try_from(
+            db.repository::<crate::phone::DeviceRow>()
+                .find_by("username", &user.username)
+                .await
+                .unwrap_or_default()
+                .iter()
+                .filter(|device| device.is_usable())
+                .count(),
+        )
+        .unwrap_or(u32::MAX),
         created_at: format_timestamp(user.created_at),
         last_login_at: user.last_login_at.map(format_timestamp),
         is_self: user.username == actor.sub,

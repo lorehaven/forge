@@ -26,6 +26,7 @@ path = "tests/headless.rs"
 harness = false
 
 [dependencies]
+forge-signin = { workspace = true }
 forklift-app = { workspace = true }
 forklift-core = { workspace = true }
 forklift-host = { workspace = true }

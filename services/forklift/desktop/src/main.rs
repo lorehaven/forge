@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use forklift_app::live::{Forklift, Msg, Request, Setup, forklift};
 use forklift_core::{DEFAULT_SERVER, Settings};
@@ -13,7 +15,7 @@ use forklift_desktop::{
 };
 use forklift_host::Controller;
 use forklift_host::worker::{Shared, Worker, session_for, stored_session};
-use forklift_net::{RunLock, Store, login_with_code};
+use forklift_net::{RunLock, Store, login_with_code, phone_sign_in};
 use quench_style::theme::Theme;
 use quench_ui::mount;
 use quench_ui_native::NativeRenderer;
@@ -50,6 +52,19 @@ fn background() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// How often a waiting phone sign-in asks whether the phone has answered.
+const PHONE_POLL: Duration = Duration::from_secs(2);
+
+/// Keeps the session of a sign-in that worked (by password or by the phone): the refresh token, the server, and the
+/// session the worker signs its requests with.
+fn keep_session(store: &Store, session: &Shared, server: &str, signed: &forklift_net::Session) {
+    store.set_token(signed.refresh_token());
+    let mut settings = store.settings();
+    settings.server = server.to_string();
+    store.set_settings(&settings);
+    *session.lock().unwrap() = Some(session_for(store, server, signed.refresh_token()));
 }
 
 /// Where the app's `deliver` goes once the app exists.
@@ -146,6 +161,11 @@ fn main() -> std::io::Result<()> {
                         d(Msg::Notice(text));
                     }
                 }
+                Event::PhoneNumber { number, link } => {
+                    if let Some(d) = deliver {
+                        d(Msg::PhoneNumber { number, link });
+                    }
+                }
                 Event::Login(result) => match result {
                     Ok(()) => {
                         if let Some(d) = deliver {
@@ -178,13 +198,16 @@ fn main() -> std::io::Result<()> {
     });
     let platform = Rc::new(Linux::new(worker, Arc::clone(&post), store.clone(), later));
 
+    // Set to stop the phone sign-in that is waiting (one at a time: a new try ends the one before).
+    let phone_stop = Rc::new(RefCell::new(Arc::new(AtomicBool::new(true))));
     let requests: Rc<dyn Fn(Request)> = {
-        let (controller, session, store, post, app_deliver) = (
+        let (controller, session, store, post, app_deliver, phone_stop) = (
             Rc::clone(&controller),
             Arc::clone(&session),
             store.clone(),
             Arc::clone(&post),
             Rc::clone(&app_deliver),
+            Rc::clone(&phone_stop),
         );
         Rc::new(move |request| {
             let c = controller.borrow().clone();
@@ -199,18 +222,45 @@ fn main() -> std::io::Result<()> {
                         (Arc::clone(&session), store.clone(), Arc::clone(&post));
                     std::thread::spawn(move || {
                         let result = login_with_code(&server, &username, &password, &code)
-                            .map(|s| {
-                                store.set_token(s.refresh_token());
-                                let mut settings = store.settings();
-                                settings.server.clone_from(&server);
-                                store.set_settings(&settings);
-                                *session.lock().unwrap() =
-                                    Some(session_for(&store, &server, s.refresh_token()));
-                            })
+                            .map(|s| keep_session(&store, &session, &server, &s))
                             .map_err(|e| e.to_string());
                         post(Event::Login(result));
                     });
                 }
+                Request::PhoneSignIn { server } => {
+                    let stop = Arc::new(AtomicBool::new(false));
+                    phone_stop.borrow().store(true, Ordering::SeqCst);
+                    *phone_stop.borrow_mut() = Arc::clone(&stop);
+                    let (session, store, post) =
+                        (Arc::clone(&session), store.clone(), Arc::clone(&post));
+                    std::thread::spawn(move || {
+                        let shown = Arc::clone(&post);
+                        let result = phone_sign_in(
+                            &server,
+                            |n, link| {
+                                shown(Event::PhoneNumber {
+                                    number: n.to_string(),
+                                    link: link.to_string(),
+                                });
+                            },
+                            || stop.load(Ordering::SeqCst),
+                            PHONE_POLL,
+                        );
+                        let result = match result {
+                            Ok(s) => {
+                                keep_session(&store, &session, &server, &s);
+                                Ok(())
+                            }
+                            // Giving up is not a failure to explain.
+                            Err(_) if stop.load(Ordering::SeqCst) => Err(String::new()),
+                            Err(e) => Err(e.to_string()),
+                        };
+                        post(Event::Login(result));
+                    });
+                }
+                Request::PhoneCancel => phone_stop.borrow().store(true, Ordering::SeqCst),
+                // A computer has no phone app to open (the app never asks: `Setup::open_links` is off).
+                Request::OpenLink(_) => {}
                 Request::BackUpNow => {
                     if let Some(c) = c {
                         c.scan(true);
@@ -285,6 +335,8 @@ fn main() -> std::io::Result<()> {
                 forklift_core::Snapshot::default()
             },
             phone: false,
+            language: forge_signin::system_language().unwrap_or_default(),
+            open_links: false,
             offset_minutes: offset_minutes(),
             toast_ms: 4000,
             loader_min_ms: 500,

@@ -5,7 +5,9 @@ pub mod check;
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::time::Duration;
 
 use hoist_app::live::{Msg, Request};
 use hoist_core::Installed;
@@ -359,6 +361,81 @@ pub fn open_with_desktop(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
+/// How often a waiting phone sign-in asks whether the phone has answered.
+pub const PHONE_POLL: Duration = Duration::from_secs(2);
+
+/// The phone sign-in that waits, if one does. It runs on a thread of its own (the worker goes on with its requests, and
+/// takes the cancel); the session it ends with is left here for the worker to pick up before its next request.
+#[derive(Default)]
+struct PhoneWait {
+    /// Set to stop the one that waits; a new try replaces it.
+    stop: Mutex<Arc<AtomicBool>>,
+    /// The server and the session of a phone sign-in that worked.
+    done: Mutex<Option<(String, Session)>>,
+}
+
+impl PhoneWait {
+    /// Starts a phone sign-in at `url`, ending the one that still waits.
+    fn start(self: &Arc<Self>, url: String, answers: &mpsc::Sender<Msg>, store: &Store) {
+        let stop = Arc::new(AtomicBool::new(false));
+        {
+            let mut current = self.stop.lock().unwrap_or_else(PoisonError::into_inner);
+            current.store(true, Ordering::SeqCst);
+            *current = Arc::clone(&stop);
+        }
+        let (wait, answers, store) = (Arc::clone(self), answers.clone(), store.clone());
+        std::thread::spawn(move || wait.run(&url, &stop, &answers, &store));
+    }
+
+    /// The person gave up waiting.
+    fn cancel(&self) {
+        self.stop
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .store(true, Ordering::SeqCst);
+    }
+
+    fn run(&self, url: &str, stop: &Arc<AtomicBool>, answers: &mpsc::Sender<Msg>, store: &Store) {
+        let result = hoist_net::phone_sign_in(
+            url,
+            |number, link| {
+                let _ = answers.send(Msg::PhoneNumber {
+                    number: number.to_string(),
+                    link: link.to_string(),
+                });
+            },
+            || stop.load(Ordering::SeqCst),
+            PHONE_POLL,
+        );
+        let msg = match result {
+            Ok(session) => {
+                store.write(url, session.refresh_token());
+                *self.done.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some((url.to_string(), kept(session, store, url)));
+                Msg::LoggedIn
+            }
+            // Giving up is not a failure to explain; one a newer try replaced says nothing (the newer one will).
+            Err(_) if stop.load(Ordering::SeqCst) => {
+                let current = self.stop.lock().unwrap_or_else(PoisonError::into_inner);
+                if !Arc::ptr_eq(&current, stop) {
+                    return;
+                }
+                Msg::LoginFailed(String::new())
+            }
+            Err(e) => Msg::LoginFailed(e.to_string()),
+        };
+        let _ = answers.send(msg);
+    }
+
+    /// The session a phone sign-in ended with since the last look.
+    fn take(&self) -> Option<(String, Session)> {
+        self.done
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+}
+
 /// Does what the app asks, one thing at a time, and says what came of it; returns when the app is gone.
 pub fn work(requests: &mpsc::Receiver<Request>, answers: &mpsc::Sender<Msg>, store: &Store) {
     work_with(requests, answers, store, &open_with_desktop);
@@ -384,8 +461,21 @@ pub fn work_with(
     // On Linux a program is published once in each package format; the app shows the one this system installs.
     let formats = (os == "linux").then(|| store.installable_formats());
     let trace = std::env::var_os("HOIST_TRACE").is_some();
+    let phone = Arc::new(PhoneWait::default());
     while let Ok(request) = requests.recv() {
+        if let Some((url, signed_in)) = phone.take() {
+            session = Some(signed_in);
+            server = url;
+        }
         let answer = match request {
+            Request::PhoneSignIn { server: url } => {
+                phone.start(url, answers, store);
+                continue;
+            }
+            Request::PhoneCancel => {
+                phone.cancel();
+                continue;
+            }
             Request::Login {
                 server: url,
                 username,
@@ -476,8 +566,8 @@ pub fn work_with(
                 }
                 continue;
             }
-            // Only a phone has apps to start, and the public catalogue is Android's.
-            Request::Launch(_) | Request::InstallPublic(_) => continue,
+            // Only a phone has apps to start or to open a link in, and the public catalogue is Android's.
+            Request::Launch(_) | Request::OpenLink(_) | Request::InstallPublic(_) => continue,
             Request::PublicPage(asked) => match session.as_mut().map(|s| {
                 s.public_apps(&asked)
                     .map(|page| (page, s.refresh_token().to_string()))

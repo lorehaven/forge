@@ -10,5 +10,6 @@ import android.app.Activity
  */
 fun plugins(activity: Activity): List<Plugin> = listOf(
     PlayerPlugin(activity),
+    SharePlugin(activity),
     // quench:plugins
 )

@@ -7,7 +7,9 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use daybook_core::ListRef;
-use daybook_net::{NetError, Settings, Store, login};
+use std::time::Duration;
+
+use daybook_net::{NetError, Settings, Store, login, phone_sign_in};
 use quench_serde::Value;
 
 /// What a stand-in server saw of one request.
@@ -198,6 +200,86 @@ fn a_delete_with_no_body_is_fine() {
     session.delete_label("l1").unwrap();
     let seen = log.lock().unwrap();
     assert_eq!(seen.iter().filter(|s| s.method == "DELETE").count(), 3);
+}
+
+/// A gatehouse that answers a phone sign-in: the number, then each of `redeem` in turn (the last one for ever).
+fn phone_gatehouse(redeem: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<Seen>>>) {
+    let asked = Arc::new(Mutex::new(0usize));
+    serve(Box::new(move |seen| {
+        if seen.target.ends_with("/auth/phone/start") {
+            return (
+                201,
+                vec![],
+                r#"{"id":"c1","poll_secret":"s3cret","number":"42","expires_in":120,"link":"forge-phone://signin?c=c1","qr":""}"#.into(),
+            );
+        }
+        let n = {
+            let mut n = asked.lock().unwrap();
+            *n += 1;
+            *n - 1
+        };
+        let (status, body) = redeem[n.min(redeem.len() - 1)].clone();
+        (status, vec![], body)
+    }))
+}
+
+#[quench_test::test]
+fn a_phone_sign_in_shows_the_number_and_gets_the_apps_own_session() {
+    let (base, log) = phone_gatehouse(vec![
+        (202, "{}".into()),
+        (
+            200,
+            tokens(7).trim_end_matches('}').to_string() + ",\"username\":\"alice\"}",
+        ),
+    ]);
+    let (mut number, mut link) = (String::new(), String::new());
+    let session = phone_sign_in(
+        &base,
+        |n, l| {
+            number = n.into();
+            link = l.into();
+        },
+        || false,
+        Duration::from_millis(5),
+    )
+    .unwrap();
+    assert_eq!(number, "42");
+    assert_eq!(link, "forge-phone://signin?c=c1");
+    // the server said who signed in
+    assert_eq!(session.username(), Some("alice"));
+    assert_eq!(session.refresh_token(), "refresh-7");
+    // the session is asked for under the program's name, with the secret and no password
+    let redeem = log
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|s| s.target.ends_with("/phone/redeem"))
+        .cloned()
+        .unwrap();
+    let body = String::from_utf8_lossy(&redeem.body);
+    assert!(body.contains("daybook-"), "{body}");
+    assert!(body.contains("s3cret"), "{body}");
+}
+
+#[quench_test::test]
+fn a_refused_or_given_up_phone_sign_in_is_an_error_a_screen_can_say() {
+    let (base, _) = phone_gatehouse(vec![(403, "{}".into())]);
+    let every = Duration::from_millis(5);
+    assert_eq!(
+        phone_sign_in(&base, |_, _| {}, || false, every).unwrap_err(),
+        NetError::PhoneDenied
+    );
+    let (base, _) = phone_gatehouse(vec![(202, "{}".into())]);
+    assert_eq!(
+        phone_sign_in(&base, |_, _| {}, || true, every).unwrap_err(),
+        NetError::PhoneExpired
+    );
+    assert!(
+        phone_sign_in("http://127.0.0.1:1", |_, _| {}, || false, every)
+            .unwrap_err()
+            .to_string()
+            .contains("cannot reach")
+    );
 }
 
 #[quench_test::test]

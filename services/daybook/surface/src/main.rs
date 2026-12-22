@@ -142,6 +142,8 @@ fn main() -> std::io::Result<()> {
         requests,
         Setup {
             ask_server: true,
+            phone: daybook_app::PhoneIn::WithApp,
+            language: daybook_app::system_language(),
             server: if settings.server.is_empty() {
                 DEFAULT_SERVER.to_string()
             } else {

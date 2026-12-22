@@ -187,6 +187,8 @@ fn run(label: &str, css: &str, tasks: usize) {
         Rc::new(|_| {}),
         Setup {
             ask_server: true,
+            phone: daybook_app::PhoneIn::Card,
+            language: daybook_app::system_language(),
             server: "https://ennor.ddns.net".into(),
             list: ListRef::Inbox,
             has_session: true,

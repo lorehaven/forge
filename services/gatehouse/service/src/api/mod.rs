@@ -5,5 +5,6 @@ pub mod jwks;
 pub mod notify;
 pub mod oauth;
 pub mod pages;
+pub mod phone;
 pub mod test_tokens;
 pub mod users;

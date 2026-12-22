@@ -45,6 +45,10 @@ pub enum NetError {
     EmailUnverified,
     /// The public catalogue's service turned the (valid) session away. Not a sign-out: the registry is still open.
     PublicRefused(u16),
+    /// The person said, on the phone, that the sign-in was not theirs.
+    PhoneDenied,
+    /// The phone sign-in ran out of time or was given up.
+    PhoneExpired,
 }
 
 impl fmt::Display for NetError {
@@ -69,6 +73,10 @@ impl fmt::Display for NetError {
             }
             Self::PublicRefused(code) => {
                 write!(f, "the public catalogue is not available ({code})")
+            }
+            Self::PhoneDenied => f.write_str("the sign-in was refused on the phone"),
+            Self::PhoneExpired => {
+                f.write_str("the phone sign-in ran out of time: start it again")
             }
         }
     }
@@ -149,6 +157,36 @@ pub fn login_with_code(
     )?))
 }
 
+/// Signs in with the Signet app.
+///
+/// `shown` is given the two digits the person types on the phone and the link the phone app opens on; the call then waits (asking every `every`) until the
+/// phone answers, the time runs out or `cancelled` says so. Blocking: run it on a worker thread.
+///
+/// # Errors
+/// [`NetError`] ([`NetError::PhoneExpired`] also when cancelled).
+pub fn phone_sign_in(
+    base: &str,
+    shown: impl FnOnce(&str, &str),
+    cancelled: impl Fn() -> bool,
+    every: Duration,
+) -> Result<Session, NetError> {
+    use gatehouse_client::PhoneError;
+    gatehouse_client::trace_var("HOIST_TRACE");
+    gatehouse_client::phone_sign_in(
+        base,
+        CLIENT,
+        |request| shown(&request.number, &request.link),
+        cancelled,
+        every,
+    )
+    .map(Session)
+    .map_err(|e| match e {
+        PhoneError::Denied => NetError::PhoneDenied,
+        PhoneError::Expired => NetError::PhoneExpired,
+        PhoneError::Failed(why) => why.into(),
+    })
+}
+
 /// A signed-in session against one server.
 #[derive(Clone, Debug)]
 pub struct Session(gatehouse_client::Session);
@@ -160,6 +198,12 @@ impl Session {
     pub fn resume(base: &str, refresh_token: &str) -> Self {
         gatehouse_client::trace_var("HOIST_TRACE");
         Self(gatehouse_client::Session::resume(base, refresh_token))
+    }
+
+    /// Who signed in, when the server said so (a phone sign-in does); `None` after a password sign-in.
+    #[must_use]
+    pub fn username(&self) -> Option<&str> {
+        self.0.username()
     }
 
     /// The token to store: the new one after every refresh.

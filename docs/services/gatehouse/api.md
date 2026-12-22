@@ -845,6 +845,23 @@ Idempotent. Another person's token answers 404.
 | 404 | Not the caller's token (empty body). |  |
 | 500 | Store failure. |  |
 
+## phone
+
+Sign-in with a phone app, as an addition to the password. The flow, the signed bytes and the threat model are in [Phone sign-in](phone-signin.md). The `link` of an answer is `forge-phone://signin?c=<id>&o=<origin>&p=<prefix>` or `forge-phone://enrol?code=<code>&o=<origin>&p=<prefix>`; the `qr` image carries the web address `<origin><prefix>/ui/phone/open?l=<that link, percent-encoded>` (a public page with a button that opens the link in the phone app).
+
+| Route | Who | What |
+|---|---|---|
+| POST `/api/v1/auth/phone/start` | anyone (rate limited) | Asks for a sign-in; answers 201 `{id, poll_secret, number, expires_in, link, qr}`. The secret is shown once; only its hash is kept. |
+| GET `/api/v1/auth/phone/challenges/{id}` | anyone with the id | What the phone shows: the nonce, the asker's address and browser. Never the number or the secret. |
+| POST `/api/v1/auth/phone/respond` | an enrolled phone | `{id, device_id, decision, number, signature}`. 204 when taken; a wrong number voids the challenge. |
+| POST `/api/v1/auth/phone/redeem` | the asker, with the secret | `{id, poll_secret, client?}`. 202 pending, 403 denied, 404 gone or unknown, 200 the token pair (as `/auth/login`; with `client` the app's long-lived session) plus `username`, who signed in, so an app does not need to ask. |
+| POST `/ui/login/phone/redeem` | the browser | The same, but the session comes as cookies. |
+| POST `/api/v1/me/devices/enrol` | a signed-in person (password again) | `{name, password}` gives a 120 s one-time code and its QR link. |
+| POST `/api/v1/phone/enrol` | the phone | `{code, public_key, signature}` finishes enrolment; 201 `{device_id, name, username}`. 409 when the person has 5 phones. |
+| GET `/api/v1/me/devices` | a signed-in person | The person's phones. |
+| DELETE `/api/v1/me/devices/{id}` | a signed-in person | Removes a phone and ends the sessions it started. |
+| POST `/ui/admin/users/{username}/phones/revoke` | `edit-user` | Lost phone: ends every phone of the person and the sessions they started (audited `phone-revoke`). |
+
 ## notify
 
 Notifications that other services ask Gatehouse to send.

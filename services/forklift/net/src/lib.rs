@@ -42,6 +42,10 @@ pub enum NetError {
     TooLarge,
     /// The storage is full.
     QuotaFull,
+    /// The person said, on the phone, that the sign-in was not theirs.
+    PhoneDenied,
+    /// A phone sign-in ran out of time, was given up, or is no longer known to the server.
+    PhoneExpired,
 }
 
 impl fmt::Display for NetError {
@@ -53,6 +57,9 @@ impl fmt::Display for NetError {
             }
             Self::MfaRequired => f.write_str("enter the code from your authenticator app"),
             Self::InvalidCode => f.write_str("that authenticator code is wrong or has run out"),
+            Self::Status(429) => {
+                f.write_str("too many attempts in a short time: wait a few minutes and try again")
+            }
             Self::Status(code) => write!(f, "the server answered {code}"),
             Self::AccountLocked => f.write_str(
                 "this account is locked after too many wrong passwords: try again in about 15 minutes, or have it unlocked in gatehouse",
@@ -64,6 +71,10 @@ impl fmt::Display for NetError {
             ),
             Self::TooLarge => f.write_str("the file is larger than the server accepts"),
             Self::QuotaFull => f.write_str("the storage is full"),
+            Self::PhoneDenied => f.write_str("the sign-in was refused on the phone"),
+            Self::PhoneExpired => {
+                f.write_str("the phone sign-in ran out of time: start it again")
+            }
             Self::EmailUnverified => {
                 f.write_str("confirm the email address of this account first (gatehouse sent a link)")
             }
@@ -135,6 +146,36 @@ pub fn login_with_code(
         Some(CLIENT),
         code,
     )?))
+}
+
+/// Signs in with the phone.
+///
+/// Gatehouse is asked for a request, `shown` is given the two digits the person types on the phone and the link the phone app opens on, and this waits (asking every `every`) until the phone answers, the time runs out or `cancelled` says so.
+/// Blocking: run it on a worker thread.
+///
+/// # Errors
+/// [`NetError`] ([`NetError::PhoneExpired`] also when cancelled).
+pub fn phone_sign_in(
+    base: &str,
+    shown: impl FnOnce(&str, &str),
+    cancelled: impl Fn() -> bool,
+    every: Duration,
+) -> Result<Session, NetError> {
+    use gatehouse_client::PhoneError;
+    gatehouse_client::trace_var("FORKLIFT_TRACE");
+    gatehouse_client::phone_sign_in(
+        base,
+        CLIENT,
+        |r| shown(&r.number, &r.link),
+        cancelled,
+        every,
+    )
+    .map(Session)
+    .map_err(|e| match e {
+        PhoneError::Denied => NetError::PhoneDenied,
+        PhoneError::Expired => NetError::PhoneExpired,
+        PhoneError::Failed(why) => why.into(),
+    })
 }
 
 /// A signed-in session against one server.

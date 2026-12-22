@@ -39,6 +39,12 @@ pub fn reminder_args(r: &Reminder) -> Value {
     ])
 }
 
+/// What `share.link` takes.
+#[must_use]
+pub fn link_args(url: &str) -> Value {
+    object(&[("url", Value::String(url.into()))])
+}
+
 /// The ids of the reminders the plugin holds, from its `pending` answer.
 #[must_use]
 pub fn pending_ids(answer: &Value) -> Vec<i32> {
@@ -91,6 +97,24 @@ impl Android {
 impl Platform for Android {
     fn call(&self, op: Op, then: Box<dyn FnOnce(Result<Reply, NetError>)>) {
         self.worker.call(&self.remote, op, then);
+    }
+
+    fn phone_sign_in(
+        &self,
+        server: &str,
+        shown: Rc<dyn Fn(String, String)>,
+        then: Box<dyn FnOnce(Result<Reply, NetError>)>,
+    ) {
+        self.worker
+            .phone_sign_in(&self.remote, server, move |n, l| shown(n, l), then);
+    }
+
+    fn phone_cancel(&self) {
+        self.remote.phone_cancel();
+    }
+
+    fn open_link(&self, url: &str) {
+        self.bridge.call("share", "link", link_args(url), |_| {});
     }
 
     fn replace_reminders(&self, reminders: &[Reminder]) {

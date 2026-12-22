@@ -54,6 +54,10 @@ fn shown(l: &Live, id: &str) -> bool {
 }
 
 fn live(signed_in: bool) -> Live {
+    live_with(signed_in, "en-US", false)
+}
+
+fn live_with(signed_in: bool, language: &str, opens_links: bool) -> Live {
     let fresh = Rc::new(quench_ui::platform::ManualPlatform::new());
     quench_ui::platform::install(fresh);
     let asked: Asked = Rc::default();
@@ -67,12 +71,13 @@ fn live(signed_in: bool) -> Live {
         Setup {
             now_ms: || 1_796_558_400_000,
             base: String::new(),
-            language: "en-US".into(),
+            language: language.into(),
             login_url: String::new(),
             history: Rc::new(MemoryHistory::new("/ui/home")),
             mobile: Some(Mobile {
                 server: "https://example.org".into(),
                 signed_in,
+                opens_links,
             }),
         },
     );
@@ -100,6 +105,39 @@ fn models() -> ModelsView {
         default_search_provider: String::new(),
         accept: String::new(),
     }
+}
+
+#[quench_test::test]
+fn the_phone_is_another_way_to_sign_in_and_shows_its_number_until_it_ends() {
+    let l = live(false);
+    l.asked.borrow_mut().clear();
+    l.r.fire(find(&l.r, "sign-in-phone"), &Event::Click);
+    assert_eq!(
+        l.asked.borrow().as_slice(),
+        [Request::PhoneSignIn {
+            server: "https://example.org".into()
+        }]
+    );
+    (l.deliver)(Msg::PhoneNumber {
+        number: "42".into(),
+        link: "forge-phone://signin?c=42".into(),
+    });
+    assert!(l.r.text().contains("42"));
+    l.asked.borrow_mut().clear();
+    l.r.fire(find(&l.r, "phone-cancel"), &Event::Click);
+    assert_eq!(l.asked.borrow().as_slice(), [Request::PhoneCancel]);
+    // the host says it ended: the number goes, the form stays
+    (l.deliver)(Msg::SignInFailed(String::new()));
+    assert!(!l.r.text().contains("Open the Signet app"));
+    assert!(shown(&l, "login"));
+    // a phone sign-in that worked is a signed-in app
+    (l.deliver)(Msg::PhoneNumber {
+        number: "17".into(),
+        link: String::new(),
+    });
+    (l.deliver)(Msg::SignedIn);
+    assert!(!shown(&l, "login"));
+    assert!(shown(&l, "sage"));
 }
 
 #[quench_test::test]
@@ -351,4 +389,44 @@ fn a_notice_goes_when_the_person_does_something_else() {
     l.r.fire(find(&l.r, "language"), &Event::Click);
     l.r.fire(find(&l.r, "language-de-DE"), &Event::Click);
     assert!(!l.r.html().contains("Unsupported file type"));
+}
+
+fn show_number(l: &Live) {
+    l.r.fire(find(&l.r, "sign-in-phone"), &Event::Click);
+    (l.deliver)(Msg::PhoneNumber {
+        number: "42".into(),
+        link: "forge-phone://signin?c=42".into(),
+    });
+}
+
+#[quench_test::test]
+fn the_phone_app_is_opened_on_the_link_that_came_with_the_number() {
+    let l = live_with(false, "en-US", true);
+    show_number(&l);
+    assert!(l.r.text().contains("Open the phone app"));
+    l.asked.borrow_mut().clear();
+    l.r.fire(find(&l.r, "phone-open"), &Event::Click);
+    assert_eq!(
+        l.asked.borrow().as_slice(),
+        [Request::OpenLink("forge-phone://signin?c=42".into())]
+    );
+    // the link goes with the sign-in
+    (l.deliver)(Msg::SignInFailed(String::new()));
+    assert!(!present(&l.r, "phone-open"));
+}
+
+#[quench_test::test]
+fn there_is_no_open_button_where_the_phone_app_is_not_on_this_device() {
+    let l = live_with(false, "en-US", false);
+    show_number(&l);
+    assert!(l.r.text().contains("42"));
+    assert!(!present(&l.r, "phone-open"));
+}
+
+#[quench_test::test]
+fn the_phone_card_speaks_the_apps_language() {
+    let l = live_with(false, "pl-PL", true);
+    show_number(&l);
+    assert!(l.r.text().contains("Otwórz aplikację w telefonie"));
+    assert!(!l.r.text().contains("Open the phone app"));
 }

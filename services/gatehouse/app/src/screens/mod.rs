@@ -19,8 +19,8 @@ pub(crate) use account::{account, mfa_enroll};
 pub(crate) use admin::{admin_audit, admin_user, admin_users};
 pub(crate) use home::home;
 pub(crate) use public::{
-    accept_invite, confirm_email, forgot_password, login, login_mfa, register, resend,
-    reset_password, unsubscribe,
+    accept_invite, confirm_email, forgot_password, login, login_mfa, login_phone, phone_open,
+    register, resend, reset_password, unsubscribe,
 };
 
 /// What every screen needs of the app.

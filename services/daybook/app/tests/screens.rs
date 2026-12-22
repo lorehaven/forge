@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use daybook_app::{Daybook, Setup, daybook};
+use daybook_app::{Daybook, PhoneIn, Setup, daybook};
 use daybook_core::calendar::{all_day_time, at_local};
 use daybook_core::{Data, Label, ListRef, Msg, Project, Recurrence, Request, Task, Unit};
 use quench_core::date::Date;
@@ -85,6 +85,10 @@ fn live(has_session: bool) -> Live {
 }
 
 fn live_on(has_session: bool, ask_server: bool) -> Live {
+    live_with(has_session, ask_server, false, "")
+}
+
+fn live_with(has_session: bool, ask_server: bool, open_link: bool, language: &str) -> Live {
     let fresh = Rc::new(quench_ui::platform::ManualPlatform::new());
     quench_ui::platform::install(fresh.clone());
     CLOCK.with(|c| *c.borrow_mut() = Some(fresh));
@@ -94,6 +98,12 @@ fn live_on(has_session: bool, ask_server: bool) -> Live {
         Rc::new(move |q| log.borrow_mut().push(q)),
         Setup {
             ask_server,
+            phone: match (ask_server, open_link) {
+                (false, _) => PhoneIn::No,
+                (true, false) => PhoneIn::Card,
+                (true, true) => PhoneIn::WithApp,
+            },
+            language: language.into(),
             server: "https://h.example".into(),
             list: ListRef::Inbox,
             has_session,
@@ -177,6 +187,104 @@ fn without_a_session_the_form_checks_then_hands_the_password_over_once() {
     );
     deliver(Msg::LoggedIn);
     assert!(!present(&r, "form", ("id", "login-form")));
+}
+
+#[quench_test::test]
+fn the_phone_is_another_way_in_and_shows_its_number_until_it_ends() {
+    let (r, asked, deliver, _m) = live(false);
+    click(&r, "sign-in-phone");
+    assert_eq!(
+        *asked.borrow(),
+        [Request::PhoneSignIn {
+            server: "https://h.example".into()
+        }]
+    );
+    asked.borrow_mut().clear();
+    deliver(phone_number("42"));
+    assert!(r.text().contains("42"), "{}", r.text());
+    // giving up is passed on, and the number goes
+    click(&r, "phone-cancel");
+    assert_eq!(*asked.borrow(), [Request::PhoneCancel]);
+    assert!(
+        !present(&r, "button", ("id", "phone-cancel")),
+        "{}",
+        r.text()
+    );
+    // a refusal says why, drops the number and leaves the form
+    click(&r, "sign-in-phone");
+    deliver(phone_number("17"));
+    deliver(Msg::LoginFailed(
+        "the sign-in was refused on the phone".into(),
+    ));
+    assert!(r.text().contains("refused on the phone"), "{}", r.text());
+    assert!(!present(&r, "button", ("id", "phone-cancel")));
+    assert!(present(&r, "form", ("id", "login-form")));
+    // an approval signs in
+    click(&r, "sign-in-phone");
+    deliver(phone_number("58"));
+    deliver(Msg::LoggedIn);
+    assert!(!present(&r, "form", ("id", "login-form")));
+}
+
+fn phone_number(number: &str) -> Msg {
+    Msg::PhoneNumber {
+        number: number.into(),
+        link: "forge-phone://signin?c=c1".into(),
+    }
+}
+
+#[quench_test::test]
+fn the_phone_card_offers_to_open_the_phone_app_with_the_link_that_came_with_the_number() {
+    let (r, asked, deliver, _m) = live_with(false, true, true, "");
+    click(&r, "sign-in-phone");
+    asked.borrow_mut().clear();
+    assert!(!present(&r, "button", ("id", "phone-open")));
+    deliver(phone_number("42"));
+    assert!(present(&r, "button", ("id", "phone-open")), "{}", r.text());
+    click(&r, "phone-open");
+    assert_eq!(
+        *asked.borrow(),
+        [Request::OpenLink("forge-phone://signin?c=c1".into())]
+    );
+    // when it ends the link goes with the number
+    deliver(Msg::LoginFailed("no".into()));
+    click(&r, "sign-in-phone");
+    assert!(!present(&r, "button", ("id", "phone-open")));
+}
+
+#[quench_test::test]
+fn a_computer_has_no_open_button_on_the_phone_card() {
+    let (r, _asked, deliver, _m) = live_with(false, true, false, "");
+    click(&r, "sign-in-phone");
+    deliver(phone_number("42"));
+    assert!(r.text().contains("42"), "{}", r.text());
+    assert!(!present(&r, "button", ("id", "phone-open")), "{}", r.text());
+}
+
+#[quench_test::test]
+fn the_phone_card_speaks_the_language_it_is_given() {
+    let (r, _asked, deliver, _m) = live_with(false, true, true, "pl-PL");
+    assert!(r.text().contains("Zaloguj się telefonem"), "{}", r.text());
+    click(&r, "sign-in-phone");
+    deliver(phone_number("42"));
+    assert!(r.text().contains("Anuluj"), "{}", r.text());
+    assert!(
+        r.text().contains("Otwórz aplikację w telefonie"),
+        "{}",
+        r.text()
+    );
+    let (r, _a, _d, _m) = live_with(false, true, true, "");
+    assert!(r.text().contains("Sign in with your phone"), "{}", r.text());
+}
+
+#[quench_test::test]
+fn a_page_has_no_phone_button() {
+    let (r, _asked, _deliver, _m) = live_on(false, false);
+    assert!(
+        !present(&r, "button", ("id", "sign-in-phone")),
+        "{}",
+        r.text()
+    );
 }
 
 #[quench_test::test]

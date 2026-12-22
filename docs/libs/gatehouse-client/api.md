@@ -32,6 +32,16 @@ Mapping of a token response (`tokens`): `200` parses `{access_token, refresh_tok
 #[must_use] pub fn network(e: impl fmt::Display) -> Error   // Error::Network(e.to_string())
 ```
 
+## Phone sign-in
+
+```rust
+pub fn phone_start(base: &str) -> Result<PhoneRequest, Error>
+pub fn phone_collect(base: &str, request: &PhoneRequest, app: &str) -> Result<PhoneState, PhoneError>
+pub fn phone_sign_in(base, app, shown: impl FnOnce(&PhoneRequest), cancelled: impl Fn() -> bool, every: Duration) -> Result<Session, PhoneError>
+```
+
+`phone_sign_in` is what an app calls on a worker thread: it asks Gatehouse, hands the request to `shown` (the screen shows `PhoneRequest::number`, and the link where the phone can be reached), then asks every `every` until the phone approves (the app's own long-lived session, as with `login_as`), the person refuses, the time runs out (`expires_in`, at most 10 minutes) or `cancelled` says so. A network hiccup while waiting is not the end. `PhoneError` is `Denied`, `Expired` (also for a cancelled or timed-out wait) or `Failed(Error)`; it has a `Display`. `PhoneRequest` keeps the poll secret private and never prints it. The `Session` it returns knows who signed in: `Session::username()` is `Some(name)` after a phone sign-in (Gatehouse sends it with the tokens), `None` for a password sign-in or a resumed session, where the app already knows the name.
+
 ## Clients and timeouts
 
 ```rust

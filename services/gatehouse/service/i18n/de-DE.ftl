@@ -193,6 +193,8 @@ ui_admin_action_disable = Deaktivieren
 ui_admin_action_enable = Aktivieren
 ui_admin_action_unlock = Entsperren
 ui_admin_action_mfa_disable = Erzwungen deaktivieren
+ui_admin_status_phones = Telefone zur Anmeldung
+ui_admin_action_phones_revoke = Alle entfernen
 
 ui_admin_ok_created = Benutzer erstellt.
 ui_admin_ok_saved = Änderungen gespeichert.
@@ -255,6 +257,7 @@ ui_account_mfa_disable = Zwei-Faktor-Authentifizierung deaktivieren
 
 ui_account_mfa_enroll_title = Zwei-Faktor-Authentifizierung einrichten
 ui_account_mfa_enroll_hint = Scannen Sie dies mit Ihrer Authenticator-App oder geben Sie das Geheimnis unten manuell ein.
+ui_account_mfa_open = In einer Authenticator-App auf diesem Gerät öffnen
 ui_account_mfa_secret = Geheimnis
 ui_account_mfa_code = Code
 ui_account_mfa_verify = Verifizieren und aktivieren
@@ -288,3 +291,30 @@ ui_service_lectern_desc = Dokumentation: die Bücher der Umgebung.
 ui_service_gantry_title = Gantry
 ui_service_gantry_desc = Installieren, aktualisieren, skalieren und tauschen, was im Cluster läuft.
 ui_unsubscribe_loading = Der Link wird geprüft...
+
+# Phone sign-in
+ui_login_phone = Mit dem Handy anmelden
+ui_phone_title = Mit dem Handy anmelden
+ui_phone_instruction = Öffne die Signet-App auf deinem Handy und scanne diesen Code. Gib dann die unten angezeigte Zahl in der App ein.
+ui_phone_number_label = Zahl für dein Handy
+ui_phone_waiting = Warte auf dein Handy…
+ui_phone_busy = Zu viele Anfragen. Einen Moment…
+ui_phone_denied = Dein Handy hat diese Anmeldung abgelehnt.
+ui_phone_expired = Die Anfrage ist abgelaufen.
+ui_phone_retry = Erneut versuchen
+ui_phone_back = Stattdessen Passwort verwenden
+ui_phone_open_title = Signet-App öffnen
+ui_phone_open_hint = Tippe auf die Schaltfläche, um in der Signet-App auf diesem Handy fortzufahren.
+ui_phone_open_button = Signet öffnen
+ui_phone_open_invalid = Die Signet-App kann diesen Link nicht öffnen.
+ui_account_phones_title = Handys
+ui_account_phones_hint = Ein hier hinzugefügtes Handy kann eine Anmeldung statt eines Passworts bestätigen. Das Passwort funktioniert weiterhin.
+ui_account_phones_none = Kein Handy eingerichtet.
+ui_account_phone_remove = Entfernen
+ui_account_phone_name = Name des Handys
+ui_account_phone_password = Dein Passwort
+ui_account_phone_add = Handy hinzufügen
+ui_account_phone_scan = Öffne die Signet-App auf dem Handy und scanne diesen Code innerhalb von zwei Minuten.
+ui_account_phone_wrong_password = Das Passwort ist nicht korrekt.
+ui_account_phone_not_added = Das Handy konnte nicht hinzugefügt werden. Vielleicht ist die Höchstzahl erreicht oder der Name nicht erlaubt.
+ui_account_phone_busy = Zu viele Versuche. Warte eine Weile und versuche es erneut.

@@ -37,6 +37,11 @@ pub enum Event {
     },
     /// A sign-in ended.
     Login(Result<(), String>),
+    /// The number to type on the phone while a phone sign-in waits, and the link the phone app opens on.
+    PhoneNumber {
+        number: String,
+        link: String,
+    },
     /// Something to tell the person.
     Notice(String),
 }
@@ -52,6 +57,7 @@ impl std::fmt::Debug for Event {
                 .field("ok", ok)
                 .finish(),
             Self::Login(result) => f.debug_tuple("Login").field(result).finish(),
+            Self::PhoneNumber { .. } => f.write_str("PhoneNumber"),
             Self::Notice(text) => f.debug_tuple("Notice").field(text).finish(),
         }
     }
@@ -545,7 +551,12 @@ pub fn run_background(store: &Store) -> io::Result<Ran> {
                 }
                 controller.upload_event(&event);
             }
-            Ok(Event::Download { .. } | Event::Login(_) | Event::Notice(_))
+            Ok(
+                Event::Download { .. }
+                | Event::Login(_)
+                | Event::PhoneNumber { .. }
+                | Event::Notice(_),
+            )
             | Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }

@@ -38,6 +38,8 @@ fn setup(has_session: bool, confirmed: bool) -> Setup {
         has_session,
         initial: Snapshot::default(),
         phone: true,
+        language: String::new(),
+        open_links: false,
         offset_minutes: 0,
         toast_ms: 0,
         loader_min_ms: 0,
@@ -242,6 +244,110 @@ fn a_failed_login_is_said_and_a_good_one_opens_the_dashboard() {
     assert!(r.text().contains("is wrong") && present(&r, "form", ("id", "login-form")));
     deliver(Msg::LoggedIn);
     assert!(present(&r, "div", ("id", "dashboard")), "{}", r.text());
+}
+
+#[quench_test::test]
+fn the_phone_is_another_way_to_sign_in_and_shows_its_number_until_it_ends() {
+    let (r, asked, deliver, _m) = live(false);
+    asked.borrow_mut().clear();
+    r.fire(find(&r, "button", ("id", "sign-in-phone")), &Event::Click);
+    assert_eq!(
+        *asked.borrow(),
+        [Request::PhoneSignIn {
+            server: "https://h.example".into()
+        }]
+    );
+    deliver(number("42"));
+    assert!(r.text().contains("42"), "{}", r.text());
+    asked.borrow_mut().clear();
+    r.fire(find(&r, "button", ("id", "phone-cancel")), &Event::Click);
+    assert_eq!(*asked.borrow(), [Request::PhoneCancel]);
+    // the host says it ended: the number goes, the form stays
+    deliver(Msg::LoginFailed(String::new()));
+    assert!(!r.text().contains("Open the Signet app"), "{}", r.text());
+    assert!(present(&r, "form", ("id", "login-form")));
+    // a try that is refused says why; one that worked opens the dashboard
+    deliver(number("17"));
+    deliver(Msg::LoginFailed(
+        "the sign-in was refused on the phone".into(),
+    ));
+    assert!(r.text().contains("refused on the phone") && !r.text().contains("17"));
+    deliver(number("17"));
+    deliver(Msg::LoggedIn);
+    assert!(present(&r, "div", ("id", "dashboard")), "{}", r.text());
+}
+
+fn number(n: &str) -> Msg {
+    Msg::PhoneNumber {
+        number: n.into(),
+        link: format!("forge-phone://signin?c={n}"),
+    }
+}
+
+/// The app signed out, with a setup changed by `tweak`.
+fn signed_out_with(tweak: impl FnOnce(&mut Setup)) -> Live {
+    let fresh = Rc::new(quench_ui::platform::ManualPlatform::new());
+    quench_ui::platform::install(fresh.clone());
+    CLOCK.with(|c| *c.borrow_mut() = Some(fresh));
+    let asked: Asked = Rc::default();
+    let log = asked.clone();
+    let mut s = setup(false, true);
+    tweak(&mut s);
+    let Forklift { view, deliver } = forklift(Rc::new(move |q| log.borrow_mut().push(q)), s);
+    let r = Rc::new(TestRenderer::new());
+    let mounted = mount(&r, &r.root(), view);
+    (r, asked, deliver, mounted)
+}
+
+#[quench_test::test]
+fn the_phone_app_is_opened_on_the_link_that_came_with_the_number() {
+    let (r, asked, deliver, _m) = signed_out_with(|s| s.open_links = true);
+    r.fire(find(&r, "button", ("id", "sign-in-phone")), &Event::Click);
+    // no number yet: nothing to open
+    assert!(!present(&r, "button", ("id", "phone-open")));
+    deliver(number("42"));
+    asked.borrow_mut().clear();
+    r.fire(find(&r, "button", ("id", "phone-open")), &Event::Click);
+    assert_eq!(
+        *asked.borrow(),
+        [Request::OpenLink("forge-phone://signin?c=42".into())]
+    );
+    // the sign-in ends: the link goes with the number
+    deliver(Msg::LoginFailed(String::new()));
+    deliver(Msg::PhoneNumber {
+        number: "17".into(),
+        link: String::new(),
+    });
+    assert!(!present(&r, "button", ("id", "phone-open")));
+}
+
+#[quench_test::test]
+fn a_computer_has_no_open_the_phone_app_button() {
+    let (r, _asked, deliver, _m) = signed_out_with(|s| s.open_links = false);
+    r.fire(find(&r, "button", ("id", "sign-in-phone")), &Event::Click);
+    deliver(number("42"));
+    assert!(r.text().contains("42"), "{}", r.text());
+    assert!(!present(&r, "button", ("id", "phone-open")));
+}
+
+#[quench_test::test]
+fn the_phone_card_speaks_the_language_of_the_device() {
+    let (r, _a, deliver, _m) = signed_out_with(|s| s.language = "pl-PL".into());
+    assert!(r.text().contains("Zaloguj się telefonem"), "{}", r.text());
+    r.fire(find(&r, "button", ("id", "sign-in-phone")), &Event::Click);
+    deliver(number("42"));
+    assert!(r.text().contains("Anuluj"), "{}", r.text());
+    let (r, _a, _d, _m) = signed_out_with(|s| s.language = "de_DE.UTF-8".into());
+    assert!(
+        r.text().contains("Mit dem Telefon anmelden"),
+        "{}",
+        r.text()
+    );
+    // English for a language there are no words for, and when none is known
+    let (r, _a, _d, _m) = signed_out_with(|s| s.language = "ja".into());
+    assert!(r.text().contains("Sign in with your phone"), "{}", r.text());
+    let (r, _a, _d, _m) = signed_out_with(|_| {});
+    assert!(r.text().contains("Sign in with your phone"), "{}", r.text());
 }
 
 #[quench_test::test]

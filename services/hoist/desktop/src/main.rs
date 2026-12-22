@@ -107,6 +107,8 @@ fn main() -> std::io::Result<()> {
             public: false,
             toast_ms: 4000,
             loader_min_ms: 500,
+            open_links: false,
+            language: forge_signin::system_language().unwrap_or_default(),
         },
     );
     let deliver = Rc::clone(&app.deliver);

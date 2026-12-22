@@ -20,6 +20,8 @@ struct State {
     refresh: String,
     issued: u32,
     catalog_status: u16,
+    /// What the stand-in answers a phone sign-in's poll (0 approves it).
+    phone_status: u16,
     file: Vec<u8>,
     requests: Vec<String>,
 }
@@ -92,6 +94,20 @@ fn serve(state: &Arc<Mutex<State>>, mut stream: TcpStream) {
             "401 Unauthorized",
             b"{\"error\":\"invalid_credentials\"}",
         ),
+        ("POST", "/gatehouse/api/v1/auth/phone/start") => respond(
+            &mut stream,
+            "201 Created",
+            br#"{"id":"c1","poll_secret":"s3cret","number":"42","expires_in":120,"link":"forge-phone://signin?c=c1","qr":""}"#,
+        ),
+        ("POST", "/gatehouse/api/v1/auth/phone/redeem") => match s.phone_status {
+            0 => {
+                // a phone sign-in's answer also says who signed in
+                let t = tokens(&mut s).replace('}', ",\"username\":\"alice\"}");
+                respond(&mut stream, "200 OK", t.as_bytes());
+            }
+            202 => respond(&mut stream, "202 Accepted", b"{\"state\":\"pending\"}"),
+            _ => respond(&mut stream, "403 Forbidden", b"{\"state\":\"denied\"}"),
+        },
         ("POST", "/gatehouse/api/v1/auth/refresh") => {
             // The refresh token rotates: only the latest is good.
             if body.contains(&format!("\"{}\"", s.refresh)) && !s.refresh.is_empty() {
@@ -701,4 +717,55 @@ fn the_session_is_written_whole_and_leaves_nothing_behind() {
         })
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+#[quench_test::test]
+fn a_phone_sign_in_runs_beside_the_worker_and_can_be_given_up() {
+    let (base, state) = start();
+    let dir = std::env::temp_dir().join(format!("hoist-phone-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = Store::at(dir.clone()).with_formats(vec!["deb"]);
+    let (requests, requests_rx) = channel();
+    let (answers, answers_rx) = channel();
+    let worker = {
+        let store = store.clone();
+        std::thread::spawn(move || work(&requests_rx, &answers, &store))
+    };
+    let next = || answers_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    let shown = || Msg::PhoneNumber {
+        number: "42".into(),
+        link: "forge-phone://signin?c=c1".into(),
+    };
+    let phone = || Request::PhoneSignIn {
+        server: base.clone(),
+    };
+    // the phone says no: the number was shown, then the reason
+    state.lock().unwrap().phone_status = 403;
+    requests.send(phone()).unwrap();
+    assert_eq!(next(), shown());
+    assert_eq!(
+        next(),
+        Msg::LoginFailed("the sign-in was refused on the phone".into())
+    );
+    assert!(store.read().is_none(), "nothing is kept");
+    // the person gives up while it waits (the worker takes the cancel: it is not held by the wait)
+    state.lock().unwrap().phone_status = 202;
+    requests.send(phone()).unwrap();
+    assert_eq!(next(), shown());
+    requests.send(Request::PhoneCancel).unwrap();
+    assert_eq!(next(), Msg::LoginFailed(String::new()));
+    assert!(store.read().is_none());
+    // the phone says yes: signed in with the app's own session, kept, and the worker uses it
+    state.lock().unwrap().phone_status = 0;
+    requests.send(phone()).unwrap();
+    assert_eq!(next(), shown());
+    assert_eq!(next(), Msg::LoggedIn);
+    assert_eq!(store.read().unwrap().1, "refresh-1");
+    assert!(matches!(
+        ask(&requests, &answers_rx, Request::Catalog),
+        Msg::Catalog(_)
+    ));
+    drop(requests);
+    worker.join().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }

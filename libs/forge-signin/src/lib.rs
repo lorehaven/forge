@@ -38,6 +38,97 @@ pub struct SignIn<'a> {
     pub ask_server: bool,
 }
 
+/// Signing in with the Signet app instead of a password: the form offers a second button, and while the person
+/// answers on the phone it shows the number to type there.
+#[derive(Clone)]
+pub struct Phone {
+    /// The words of the button and the card, in the person's language ([`PhoneText::for_language`]).
+    pub text: PhoneText,
+    /// The link the phone app opens on (`forge-phone://signin?...`); the app sets it with the number. Empty: none.
+    pub link: Signal<String>,
+    /// Opens a link in the app that handles it, when the phone app is on this device. `None` on a computer: the card
+    /// then has no *Open the phone app* button.
+    pub open: Option<Rc<dyn Fn(String)>>,
+    /// The two digits to type on the phone. The app sets it when Gatehouse has given one, and empties it when the
+    /// sign-in ends (whatever way).
+    pub number: Signal<String>,
+    /// Asked for with the server typed (empty where the app does not ask for one).
+    pub start: Rc<dyn Fn(String)>,
+    /// The person gave up waiting.
+    pub cancel: Rc<dyn Fn()>,
+}
+
+/// What the phone button and its card say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PhoneText {
+    pub button: &'static str,
+    /// Above the number.
+    pub waiting: &'static str,
+    pub cancel: &'static str,
+    pub open: &'static str,
+}
+
+impl PhoneText {
+    /// The words in a language (`pl`, `pl-PL`, `de_DE.UTF-8`: the first part decides); English for any other.
+    #[must_use]
+    pub fn for_language(tag: &str) -> Self {
+        let primary = tag
+            .split(['-', '_', '.'])
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match primary.as_str() {
+            "pl" => Self {
+                button: "Zaloguj się telefonem",
+                waiting: "Otwórz aplikację Signet na telefonie, wybierz oczekujące logowanie i wpisz ten numer:",
+                cancel: "Anuluj",
+                open: "Otwórz aplikację w telefonie",
+            },
+            "de" => Self {
+                button: "Mit dem Telefon anmelden",
+                waiting: "Öffne die Signet-App auf dem Telefon, wähle die wartende Anmeldung und gib diese Zahl ein:",
+                cancel: "Abbrechen",
+                open: "Telefon-App öffnen",
+            },
+            "fr" => Self {
+                button: "Se connecter avec le téléphone",
+                waiting: "Ouvrez l'application Signet du téléphone, choisissez la connexion en attente et saisissez ce numéro :",
+                cancel: "Annuler",
+                open: "Ouvrir l'application du téléphone",
+            },
+            "es" => Self {
+                button: "Iniciar sesión con el teléfono",
+                waiting: "Abre la aplicación Signet del teléfono, elige el inicio de sesión pendiente y escribe este número:",
+                cancel: "Cancelar",
+                open: "Abrir la aplicación del teléfono",
+            },
+            _ => Self {
+                button: "Sign in with your phone",
+                waiting: "Open the Signet app, choose the sign-in waiting there and type this number:",
+                cancel: "Cancel",
+                open: "Open the phone app",
+            },
+        }
+    }
+}
+
+/// The language the person has chosen for the phone or computer, as a tag (`pl-PL`): what a host that knows it put in
+/// `QUENCH_LANGUAGE` (the Android host does), else `LANG`. `None` when neither says.
+#[must_use]
+pub fn system_language() -> Option<String> {
+    ["QUENCH_LANGUAGE", "LANG"]
+        .iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .map(|tag| tag.trim().to_string())
+        .find(|tag| !tag.is_empty() && tag != "und" && tag != "C" && tag != "POSIX")
+}
+
+impl std::fmt::Debug for Phone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Phone").finish_non_exhaustive()
+    }
+}
+
 /// The form.
 ///
 /// `busy` is true while a try is being made (the form sets it when it hands the credentials over, and the app clears
@@ -49,6 +140,21 @@ pub fn form(
     error: Signal<String>,
     submit: Rc<dyn Fn(Credentials)>,
 ) -> View {
+    form_with_phone(options, busy, error, submit, None)
+}
+
+/// [`form`] with the phone as another way in (`None`: the password only).
+#[must_use]
+#[allow(clippy::too_many_lines)]
+pub fn form_with_phone(
+    options: SignIn<'_>,
+    busy: Signal<bool>,
+    error: Signal<String>,
+    submit: Rc<dyn Fn(Credentials)>,
+    phone: Option<Phone>,
+) -> View {
+    let phone_error = error.clone();
+    let phone_busy = busy.clone();
     let server = Field::new("server", options.server);
     // A page is always on its own server, so there is nothing to ask and nothing to check.
     let server = if options.ask_server {
@@ -74,6 +180,76 @@ pub fn form(
     let code_in = code.clone();
     let (working, shown_busy) = (busy.clone(), busy);
     let ask_server = options.ask_server;
+    let server_for_phone = server.clone();
+    let phone_part = phone.map(|phone| {
+        let (number, start, cancel) = (phone.number.clone(), phone.start, phone.cancel);
+        let waiting = phone.number;
+        let (text, link, open) = (phone.text, phone.link, phone.open);
+        let button_busy = phone_busy.clone();
+        let phone_button = button()
+            .attr("type", "button")
+            .attr("id", "sign-in-phone")
+            .class("fsi-phone")
+            .attr_fn("aria-busy", move || button_busy.get().to_string())
+            .text(text.button)
+            .on_click(move || {
+                if phone_busy.get_untracked() {
+                    return;
+                }
+                let typed = server_for_phone.value();
+                let typed = typed.trim().trim_end_matches('/');
+                if ask_server && !(typed.starts_with("https://") || typed.starts_with("http://")) {
+                    phone_error.set("The address starts with https://".to_string());
+                    return;
+                }
+                phone_error.set(String::new());
+                phone_busy.set(true);
+                start(if ask_server {
+                    typed.to_string()
+                } else {
+                    String::new()
+                });
+            });
+        let card = View::dynamic(move || {
+            let shown = waiting.get();
+            if shown.is_empty() {
+                return View::Empty;
+            }
+            let cancel = Rc::clone(&cancel);
+            // The phone app can be opened from here only where it is on this device and the app knows the link.
+            let opener = open.clone().filter(|_| !link.get().is_empty()).map(|open| {
+                let link = link.clone();
+                button()
+                    .attr("type", "button")
+                    .attr("id", "phone-open")
+                    .class("fsi-phone")
+                    .text(text.open)
+                    .on_click(move || open(link.get_untracked()))
+            });
+            div()
+                .attr("id", "phone-waiting")
+                .class("fsi-waiting")
+                .child(p().text(text.waiting))
+                .child(
+                    span()
+                        .attr("id", "phone-number")
+                        .class("fsi-number")
+                        .text(shown),
+                )
+                .child(opener)
+                .child(
+                    button()
+                        .attr("type", "button")
+                        .attr("id", "phone-cancel")
+                        .class("fsi-phone")
+                        .text(text.cancel)
+                        .on_click(move || cancel()),
+                )
+                .into_view()
+        });
+        let _ = number;
+        div().child(phone_button).child(card)
+    });
     div()
         .attr("id", "login")
         .class("fsi-login")
@@ -117,7 +293,8 @@ pub fn form(
                     .class("fsi-submit")
                     .attr_fn("aria-busy", move || shown_busy.get().to_string())
                     .text("Sign in"),
-            ),
+            )
+            .child(phone_part),
         )
         .into_view()
 }

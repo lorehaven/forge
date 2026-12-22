@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
-use gatehouse_client::{Error, Session, login};
+use gatehouse_client::{Error, PhoneError, Session, login};
 
 /// What a stand-in server saw of one request.
 #[derive(Clone, Debug, Default)]
@@ -115,6 +115,92 @@ fn get(session: &mut Session, base: &str, path: &str) -> u16 {
         .unwrap()
         .status()
         .as_u16()
+}
+
+fn phone_server(answers: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<Seen>>>) {
+    let step = Arc::new(Mutex::new(0usize));
+    serve(Box::new(move |seen| {
+        if seen.target.ends_with("/auth/phone/start") {
+            return (
+                201,
+                vec![],
+                r#"{"id":"c1","poll_secret":"s3cret","number":"42","expires_in":120,"link":"forge-phone://signin?c=c1","qr":""}"#.into(),
+            );
+        }
+        let index = {
+            let mut n = step.lock().unwrap();
+            *n += 1;
+            *n - 1
+        };
+        let (status, body) = answers[index.min(answers.len() - 1)].clone();
+        (status, vec![], body)
+    }))
+}
+
+#[quench_test::test]
+fn a_phone_sign_in_shows_the_number_waits_and_ends_with_the_apps_own_session() {
+    let (base, log) = phone_server(vec![
+        (202, r#"{"state":"pending"}"#.into()),
+        (200, tokens(1, 900).replace('}', r#","username":"alice"}"#)),
+    ]);
+    let shown = Mutex::new(None);
+    let session = gatehouse_client::phone_sign_in(
+        &base,
+        "sage-android",
+        |r| *shown.lock().unwrap() = Some(r.clone()),
+        || false,
+        std::time::Duration::from_millis(5),
+    )
+    .unwrap();
+    assert_eq!(session.base(), base);
+    assert_eq!(
+        session.username(),
+        Some("alice"),
+        "a phone sign-in says who signed in"
+    );
+    let shown = shown.lock().unwrap().clone().unwrap();
+    assert_eq!(shown.number, "42");
+    assert!(shown.link.starts_with("forge-phone://signin"));
+    assert!(
+        !format!("{shown:?}").contains("s3cret"),
+        "the secret is never printed"
+    );
+    let seen = log.lock().unwrap().clone();
+    let redeems: Vec<_> = seen
+        .iter()
+        .filter(|s| s.target.ends_with("/redeem"))
+        .collect();
+    assert_eq!(redeems.len(), 2);
+    let body = String::from_utf8_lossy(&redeems[0].body);
+    assert!(
+        body.contains("\"poll_secret\":\"s3cret\"") && body.contains("sage-android"),
+        "{body}"
+    );
+}
+
+#[quench_test::test]
+fn a_refused_or_expired_phone_sign_in_says_so_and_a_cancelled_one_stops() {
+    let (base, _) = phone_server(vec![(403, r#"{"state":"denied"}"#.into())]);
+    let every = std::time::Duration::from_millis(5);
+    let denied = gatehouse_client::phone_sign_in(&base, "a", |_| {}, || false, every);
+    assert_eq!(denied.unwrap_err(), PhoneError::Denied);
+
+    let (base, _) = phone_server(vec![(404, r#"{"state":"gone"}"#.into())]);
+    let gone = gatehouse_client::phone_sign_in(&base, "a", |_| {}, || false, every);
+    assert_eq!(gone.unwrap_err(), PhoneError::Expired);
+
+    let (base, log) = phone_server(vec![(202, r#"{"state":"pending"}"#.into())]);
+    let stopped = gatehouse_client::phone_sign_in(&base, "a", |_| {}, || true, every);
+    assert_eq!(stopped.unwrap_err(), PhoneError::Expired);
+    assert_eq!(
+        log.lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.target.ends_with("/redeem"))
+            .count(),
+        0,
+        "a cancelled sign-in asks nothing more"
+    );
 }
 
 #[quench_test::test]
@@ -299,6 +385,19 @@ fn without_a_key_text_is_kept_as_it_is_and_an_old_plain_file_is_still_read() {
     assert_eq!(
         gatehouse_client::vault::open_with(Some(KEY), "plain-token\n").as_deref(),
         Some("plain-token")
+    );
+}
+
+#[quench_test::test]
+fn a_rate_limit_is_explained_not_just_numbered() {
+    let said = gatehouse_client::Error::Status(429).to_string();
+    assert!(
+        said.contains("too many attempts") && !said.contains("429"),
+        "{said}"
+    );
+    assert_eq!(
+        gatehouse_client::Error::Status(500).to_string(),
+        "the server answered 500"
     );
 }
 

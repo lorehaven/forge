@@ -75,6 +75,13 @@ async fn main() -> std::io::Result<()> {
             .expect("verification token store unavailable"),
     );
 
+    // Sign-in challenges and enrolment codes of the phone sign-in: short-lived, in the same cache store as the sessions.
+    let phone_store = Arc::new(
+        gatehouse_service::PhoneStore::from_env()
+            .await
+            .expect("phone sign-in store unavailable"),
+    );
+
     let health_state = quench_starter::common::health::HealthState::live();
     health_state.mark_ready();
 
@@ -100,6 +107,7 @@ async fn main() -> std::io::Result<()> {
         .provide(PublicBase::from_env())
         .provide(limiter)
         .provide_arc(tokens)
+        .provide_arc(phone_store)
         .provide(external_scheme)
         .build()
         .await
@@ -116,6 +124,7 @@ async fn main() -> std::io::Result<()> {
     gatehouse_service::api::users::register_routes();
     gatehouse_service::api::app_tokens::register_routes();
     gatehouse_service::api::audit::register_routes();
+    gatehouse_service::api::phone::register_routes();
     gatehouse_service::api::pages::register_routes();
     gatehouse_service::ui::register_routes();
 

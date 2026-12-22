@@ -15,7 +15,7 @@ use quench_auth::domain::jwt::{Claims, JwtConfig};
 use quench_auth::domain::session::SessionDb;
 use quench_auth::http::routers::ui::get_user_from_req;
 use quench_core::async_trait;
-use quench_db::prelude::Db;
+use quench_db::prelude::{Crud, Db};
 use quench_http::http::StatusCode;
 use quench_http::prelude::{
     Form, FromRequest, HttpError, Inject, Path, Request, Response, get, post,
@@ -548,6 +548,39 @@ pub async fn disable_user_mfa(
     }
 }
 
+/// Lost phone: ends every phone of the person and every session those phones started. The person can add a new one
+/// with their password.
+#[post("/ui/admin/users/{username}/phones/revoke")]
+pub async fn revoke_user_phones(
+    actor: EditUserActor,
+    Path(username): Path<String>,
+    Inject(db): Inject<Db>,
+    Inject(store): Inject<crate::phone::PhoneStore>,
+    Inject(sessions): Inject<SessionDb>,
+) -> Response {
+    let actor = match actor.claims() {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    if realm::get(&db, &username).await.is_err() {
+        return back_to_edit(&username, &RealmError::NotFound);
+    }
+    let devices = db
+        .repository::<crate::phone::DeviceRow>()
+        .find_by("username", &username)
+        .await
+        .unwrap_or_default();
+    for mut device in devices {
+        if device.is_usable() {
+            crate::api::phone::revoke_device(&db, &store, &sessions, &actor.sub, &mut device).await;
+        }
+    }
+    redirect(&format!(
+        "/admin/users/{}?ok=saved",
+        quench_serde::urlencoded::percent_encode(&username)
+    ))
+}
+
 /// The hidden field the permission editor sends: it lists every scoped grant of the user, so the form is the whole truth.
 pub const SCOPED_MARKER: &str = "scoped_grants";
 
@@ -646,4 +679,5 @@ pub fn register_routes() {
     let _ = enable_user as fn(_, _, _) -> _;
     let _ = unlock_user as fn(_, _, _) -> _;
     let _ = disable_user_mfa as fn(_, _, _, _) -> _;
+    let _ = revoke_user_phones as fn(_, _, _, _, _) -> _;
 }

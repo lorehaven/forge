@@ -53,11 +53,14 @@ fn assert_served(path: &str, status: StatusCode, body: &str) {
     }
 }
 
-const PUBLIC: [&str; 12] = [
+const PUBLIC: [&str; 15] = [
     "/ui/login",
     "/ui/login/",
     "/ui/login?err=1&redirect=%2Fworkbench%2Fui%2Fhome",
     "/ui/login/mfa?pending=abc",
+    "/ui/login/phone",
+    "/ui/login/phone?redirect=%2Fsage",
+    "/ui/phone/open?l=forge-phone%3A%2F%2Fsignin%3Fc%3Dabc%26o%3Dhttps%253A%252F%252Fx.test%26p%3D",
     "/ui/register",
     "/ui/register/",
     "/ui/forgot-password",

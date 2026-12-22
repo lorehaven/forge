@@ -26,6 +26,9 @@ pub use store::{Settings, Store};
 pub const PREFIX: &str = "/sage";
 
 /// The name gatehouse keeps this app's session under: one session per user and app, renewed rarely.
+/// How often a waiting phone sign-in asks whether the phone has answered.
+const PHONE_POLL: Duration = Duration::from_secs(2);
+
 const CLIENT: &str = if cfg!(target_os = "android") {
     "sage-android"
 } else {
@@ -116,6 +119,8 @@ pub struct Host {
     deliver: Deliver,
     /// Set to end the turn's stream that is being read.
     reading: Mutex<Arc<AtomicBool>>,
+    /// Set to stop the phone sign-in that is waiting.
+    phone_stop: Mutex<Arc<AtomicBool>>,
 }
 
 impl std::fmt::Debug for Host {
@@ -142,6 +147,7 @@ impl Host {
             session: Arc::new(Mutex::new(session)),
             deliver: Arc::new(deliver),
             reading: Mutex::new(Arc::new(AtomicBool::new(true))),
+            phone_stop: Mutex::new(Arc::new(AtomicBool::new(true))),
         })
     }
 
@@ -192,6 +198,25 @@ impl Host {
                 let host = Arc::clone(self);
                 std::thread::spawn(move || host.sign_in(&server, &username, &password, &code));
             }
+            Request::PhoneSignIn { server } => {
+                // One at a time: a new try ends the one still waiting.
+                let stop = Arc::new(AtomicBool::new(false));
+                {
+                    let mut current = self
+                        .phone_stop
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    current.store(true, Ordering::SeqCst);
+                    *current = Arc::clone(&stop);
+                }
+                let host = Arc::clone(self);
+                std::thread::spawn(move || host.phone_sign_in(&server, &stop));
+            }
+            Request::PhoneCancel => self
+                .phone_stop
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .store(true, Ordering::SeqCst),
             other => {
                 let host = Arc::clone(self);
                 std::thread::spawn(move || host.run(other));
@@ -199,24 +224,53 @@ impl Host {
         }
     }
 
-    fn sign_in(&self, server: &str, username: &str, password: &str, code: &str) {
-        match gatehouse_client::login_with_code(server, username, password, Some(CLIENT), code) {
+    fn phone_sign_in(&self, server: &str, stop: &AtomicBool) {
+        let result = gatehouse_client::phone_sign_in(
+            server,
+            CLIENT,
+            |request| {
+                self.tell(Msg::PhoneNumber {
+                    number: request.number.clone(),
+                    link: request.link.clone(),
+                });
+            },
+            || stop.load(Ordering::SeqCst),
+            PHONE_POLL,
+        );
+        match result {
             Ok(session) => {
-                self.store.set_token(session.refresh_token());
-                let mut settings = self.store.settings();
-                settings.server = session.base().to_string();
-                settings.user = username.to_string();
-                self.store.set_settings(&settings);
-                let (keep, follow) = (self.store.clone(), self.store.clone());
-                *lock(&self.session) = Some(
-                    session
-                        .keeping_tokens(move |t| keep.set_token(t))
-                        .following(move || follow.token()),
-                );
-                self.tell(Msg::SignedIn);
+                let name = session.username().unwrap_or_default().to_string();
+                self.signed_in_with(session, &name);
             }
+            // Giving up is not a failure to explain.
+            Err(_) if stop.load(Ordering::SeqCst) => self.tell(Msg::SignInFailed(String::new())),
             Err(e) => self.tell(Msg::SignInFailed(e.to_string())),
         }
+    }
+
+    fn sign_in(&self, server: &str, username: &str, password: &str, code: &str) {
+        match gatehouse_client::login_with_code(server, username, password, Some(CLIENT), code) {
+            Ok(session) => self.signed_in_with(session, username),
+            Err(e) => self.tell(Msg::SignInFailed(e.to_string())),
+        }
+    }
+
+    /// Keeps the session of a sign-in that worked, however it was made (`username` empty only when nobody said who signed in).
+    fn signed_in_with(&self, session: gatehouse_client::Session, username: &str) {
+        self.store.set_token(session.refresh_token());
+        let mut settings = self.store.settings();
+        settings.server = session.base().to_string();
+        if !username.is_empty() {
+            settings.user = username.to_string();
+        }
+        self.store.set_settings(&settings);
+        let (keep, follow) = (self.store.clone(), self.store.clone());
+        *lock(&self.session) = Some(
+            session
+                .keeping_tokens(move |t| keep.set_token(t))
+                .following(move || follow.token()),
+        );
+        self.tell(Msg::SignedIn);
     }
 
     /// One request of the app, and the turn it starts, if it starts one.

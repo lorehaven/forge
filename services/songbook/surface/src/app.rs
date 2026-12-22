@@ -8,6 +8,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use quench_android_surface::Bridge;
 use quench_serde::{Value, json};
@@ -29,11 +31,16 @@ pub const DEFAULT_SERVER: &str = "https://ennor.ddns.net";
 /// The service's path prefix.
 pub const BASE: &str = "/songbook";
 
+/// How often a waiting phone sign-in asks whether the phone has answered.
+const PHONE_POLL: Duration = Duration::from_secs(2);
+
 /// What the pool brings back.
 enum Answer {
     Msg(Msg),
     Picture(String, Option<Vec<u8>>),
     SignedIn(Result<(), String>),
+    /// The two digits to type on the phone and the link the phone app opens on, for the phone sign-in that is waiting.
+    PhoneNumber(String, String),
 }
 
 type Slot<T> = Rc<RefCell<Option<Rc<dyn Fn(T)>>>>;
@@ -45,6 +52,13 @@ fn say<T: 'static>(slot: &Slot<T>, value: T) {
     if let Some(f) = f {
         f(value);
     }
+}
+
+/// The words of the phone sign-in: in the phone's language (`system`, as [`forge_signin::system_language`] reads it); English when
+/// it is not known or not one of the five.
+#[must_use]
+pub fn phone_words(system: Option<&str>) -> forge_signin::PhoneText {
+    forge_signin::PhoneText::for_language(system.unwrap_or_default())
 }
 
 /// The whole app as a view.
@@ -94,11 +108,13 @@ pub fn build(
     let pictures_dir = store.dir().join("art");
     pictures::trim(&pictures_dir, pictures::MOST_BYTES);
 
-    let ((signed, error, busy), scope) = create_root(|| {
+    let ((signed, error, busy, phone_number, phone_link), scope) = create_root(|| {
         (
             create_signal(auth.signed_in()),
             create_signal(String::new()),
             create_signal(false),
+            create_signal(String::new()),
+            create_signal(String::new()),
         )
     });
     let deliver: Slot<Msg> = Rc::default();
@@ -106,12 +122,13 @@ pub fn build(
     let wanted = Rc::new(RefCell::new(Wanted::default()));
 
     let answers = {
-        let (to_renderer, deliver, signed, error, busy, wanted, dir) = (
+        let (to_renderer, deliver, signed, error, busy, (phone_number, phone_link), wanted, dir) = (
             Rc::clone(renderer),
             Rc::clone(&deliver),
             signed.clone(),
             error.clone(),
             busy.clone(),
+            (phone_number.clone(), phone_link.clone()),
             Rc::clone(&wanted),
             pictures_dir.clone(),
         );
@@ -129,8 +146,14 @@ pub fn build(
                     let _ = to_renderer.add_image(&src, &bytes);
                 }
             }
+            Answer::PhoneNumber(number, link) => {
+                phone_number.set(number);
+                phone_link.set(link);
+            }
             Answer::SignedIn(result) => {
                 busy.set(false);
+                phone_number.set(String::new());
+                phone_link.set(String::new());
                 match result {
                     Ok(()) => {
                         error.set(String::new());
@@ -216,7 +239,12 @@ pub fn build(
     let history = Rc::new(MemoryHistory::new(&format!("{BASE}/ui/home")));
     let back: BackSlot = Rc::default();
     let sign_in = {
-        let (auth, pool, tx, busy) = (Arc::clone(&auth), pool, answers, busy.clone());
+        let (auth, pool, tx, busy) = (
+            Arc::clone(&auth),
+            pool.clone(),
+            answers.clone(),
+            busy.clone(),
+        );
         Rc::new(
             move |server: String, user: String, password: String, code: String| {
                 busy.set(true);
@@ -229,6 +257,56 @@ pub fn build(
                 });
             },
         )
+    };
+
+    // The phone: the same session as the password, made when the person has answered on the phone. One try waits at a time.
+    let phone_stop = Rc::new(RefCell::new(Arc::new(AtomicBool::new(true))));
+    let phone = {
+        let (auth, pool, tx) = (Arc::clone(&auth), pool, answers);
+        let (stop_slot, cancel_slot) = (Rc::clone(&phone_stop), Rc::clone(&phone_stop));
+        let (cancel_busy, cancel_number, cancel_link) =
+            (busy.clone(), phone_number.clone(), phone_link.clone());
+        let opener = bridge.clone();
+        forge_signin::Phone {
+            text: phone_words(forge_signin::system_language().as_deref()),
+            link: phone_link,
+            // The phone app is on this device: the host's `share` plugin opens its link.
+            open: Some(Rc::new(move |url: String| {
+                opener.call("share", "link", json!({ "url": url }), |_| {});
+            })),
+            number: phone_number,
+            start: Rc::new(move |server: String| {
+                let stop = Arc::new(AtomicBool::new(false));
+                stop_slot.borrow().store(true, Ordering::SeqCst);
+                *stop_slot.borrow_mut() = Arc::clone(&stop);
+                let (auth, tx) = (Arc::clone(&auth), tx.clone());
+                pool.run(move || {
+                    let result = auth.phone_sign_in(
+                        &server,
+                        |number, link| {
+                            if !stop.load(Ordering::SeqCst) {
+                                let _ = tx.send(Answer::PhoneNumber(
+                                    number.to_string(),
+                                    link.to_string(),
+                                ));
+                            }
+                        },
+                        || stop.load(Ordering::SeqCst),
+                        PHONE_POLL,
+                    );
+                    // Giving up was already answered by the screen: nothing more to say.
+                    if !stop.load(Ordering::SeqCst) {
+                        let _ = tx.send(Answer::SignedIn(result.map_err(|e| e.message())));
+                    }
+                });
+            }),
+            cancel: Rc::new(move || {
+                cancel_slot.borrow().store(true, Ordering::SeqCst);
+                cancel_number.set(String::new());
+                cancel_link.set(String::new());
+                cancel_busy.set(false);
+            }),
+        }
     };
 
     // Signing out forgets the session and shows the sign-in again.
@@ -256,11 +334,12 @@ pub fn build(
                     server
                 };
                 let go = Rc::clone(&sign_in);
-                return signin::form(
+                return signin::form_with_phone(
                     &server,
                     error.clone(),
                     &busy,
                     Rc::new(move |s, u, p, c| go(s, u, p, c)),
+                    Some(phone.clone()),
                 );
             }
             let h: Rc<dyn History> = history.clone();

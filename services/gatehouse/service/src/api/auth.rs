@@ -26,7 +26,7 @@ pub struct LoginRequest {
 }
 
 /// How long an app's session lives after its last use (`CLIENT_REFRESH_TTL_SECS`, default 90 days).
-fn client_ttl_secs() -> i64 {
+pub(crate) fn client_ttl_secs() -> i64 {
     quench_core::env::get_or("CLIENT_REFRESH_TTL_SECS", "7776000")
         .parse()
         .unwrap_or(7_776_000)
@@ -40,7 +40,7 @@ fn client_rotate_secs() -> u64 {
 }
 
 /// A client name is a short label, not free text.
-fn valid_client(name: &str) -> bool {
+pub(crate) fn valid_client(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 40
         && name

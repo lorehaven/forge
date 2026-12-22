@@ -100,6 +100,15 @@ pub enum Request {
         /// The authenticator's code; empty for an account without one.
         code: String,
     },
+    /// A program that signs in by itself: asks Gatehouse for a sign-in the person answers on the phone app. The host
+    /// tells the number to show ([`Msg::PhoneNumber`]), then that it signed in or why not.
+    PhoneSignIn {
+        server: String,
+    },
+    /// The person gave up waiting for the phone.
+    PhoneCancel,
+    /// A program with no page: asks the phone to open a link in the app that handles it (the Signet app).
+    OpenLink(String),
     /// A program that signs in by itself: ends the session.
     SignOut,
     /// A program with no page: offers the text to other apps (its share sheet has *Copy*).
@@ -169,6 +178,11 @@ pub enum Msg {
     SignedIn,
     /// A program that signs in by itself: the sign-in did not work; the text is for the person.
     SignInFailed(String),
+    /// A program that signs in by itself: the number to type on the phone, and the link the phone app opens on.
+    PhoneNumber {
+        number: String,
+        link: String,
+    },
     /// A file the person picked is uploaded and waits in the composer.
     Attached(FileInfo),
 }
@@ -386,6 +400,10 @@ pub(crate) struct State {
     pub signed_in: Signal<bool>,
     pub sign_in_error: Signal<String>,
     pub signing: Signal<bool>,
+    /// The number the phone is to be given while a phone sign-in waits; empty otherwise.
+    pub phone_number: Signal<String>,
+    /// The link the phone app opens on while a phone sign-in waits; empty otherwise.
+    pub phone_link: Signal<String>,
     pub show_list: Signal<bool>,
 }
 
@@ -425,6 +443,8 @@ impl State {
             signed_in: create_signal(true),
             sign_in_error: create_signal(String::new()),
             signing: create_signal(false),
+            phone_number: create_signal(String::new()),
+            phone_link: create_signal(String::new()),
             show_list: create_signal(false),
         }
     }
@@ -789,8 +809,14 @@ fn receive(cx: &Ctx, m: Msg) {
             state.signed_in.set(false);
         }
         Msg::SignedOut => state.problem.set(Some(Problem::SignedOut)),
+        Msg::PhoneNumber { number, link } => {
+            state.phone_number.set(number);
+            state.phone_link.set(link);
+        }
         Msg::SignedIn => {
             state.signing.set(false);
+            state.phone_number.set(String::new());
+            state.phone_link.set(String::new());
             state.sign_in_error.set(String::new());
             state.problem.set(None);
             state.signed_in.set(true);
@@ -808,6 +834,8 @@ fn receive(cx: &Ctx, m: Msg) {
         Msg::Attached(file) => state.staged.update(|l| l.push(file)),
         Msg::SignInFailed(why) => {
             state.signing.set(false);
+            state.phone_number.set(String::new());
+            state.phone_link.set(String::new());
             state.sign_in_error.set(why);
         }
     }
@@ -984,6 +1012,9 @@ fn shell(requests: &Rc<dyn Fn(Request)>, setup: &Setup, inbox: &Inbox, back: &Ba
             let own = matches!(
                 request,
                 Request::SignIn { .. }
+                    | Request::PhoneSignIn { .. }
+                    | Request::PhoneCancel
+                    | Request::OpenLink(_)
                     | Request::SignOut
                     | Request::Language(_)
                     | Request::StopStream

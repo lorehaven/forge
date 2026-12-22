@@ -1,0 +1,11 @@
+# Android only: the version is the surface crate's (there is no desktop app to take it from).
+[artifacts.programs.signet]
+program = "dev.lorehaven.signet"
+dir = "services/signet"
+version_file = "surface/Cargo.toml"
+
+[[artifacts.programs.signet.targets]]
+platform = "android"
+format = "apk"
+build = ["quench", "build", "apk", "--release"]
+file = "dist/signet-${version_name}-${version_code}.apk"

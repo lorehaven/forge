@@ -488,6 +488,13 @@ fn status_panel(env: &Env, user: &AdminUser) -> Element {
             yes_no(env, user.mfa_enabled),
             (can && user.mfa_enabled)
                 .then(|| action_form(env, user, "mfa/disable", "ui_admin_action_mfa_disable")),
+        ))
+        .child(status_row(
+            env,
+            "ui_admin_status_phones",
+            span().text(user.phones.to_string()),
+            (can && user.phones > 0)
+                .then(|| action_form(env, user, "phones/revoke", "ui_admin_action_phones_revoke")),
         ));
     // Only where there is an address to confirm; an unconfirmed one can be sent another invitation.
     if user.email.is_some() {

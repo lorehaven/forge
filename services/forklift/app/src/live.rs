@@ -40,6 +40,15 @@ pub enum Request {
     StartRestore,
     /// The person stopped a restore.
     CancelRestore,
+    /// Sign in by asking Gatehouse for a request the person answers on the phone app. The host tells the number to show
+    /// ([`Msg::PhoneNumber`]), then that it signed in ([`Msg::LoggedIn`]) or why not ([`Msg::LoginFailed`]).
+    PhoneSignIn {
+        server: String,
+    },
+    /// Open a link in the app that handles it (the phone app, on this device). Only asked where [`Setup::open_links`].
+    OpenLink(String),
+    /// The person gave up waiting for the phone.
+    PhoneCancel,
     Logout,
 }
 
@@ -48,6 +57,11 @@ pub enum Request {
 pub enum Msg {
     LoggedIn,
     LoginFailed(String),
+    /// The number to type on the phone while a phone sign-in waits, and the link the phone app opens on.
+    PhoneNumber {
+        number: String,
+        link: String,
+    },
     Snapshot(Box<Snapshot>),
     /// The settings changed on the host's side (a folder was added).
     Settings(Box<Settings>),
@@ -92,6 +106,10 @@ pub struct Setup {
     pub initial: Snapshot,
     /// How long the loader stays once it has come up (see `toast::lingering`).
     pub loader_min_ms: u32,
+    /// The language tag of the device (`pl-PL`; empty when unknown): the sign-in card speaks it.
+    pub language: String,
+    /// Whether the host can open a link in another app on this device (the phone app: only the Android program).
+    pub open_links: bool,
 }
 
 type Inbox = Rc<std::cell::RefCell<Option<Rc<dyn Fn(Msg)>>>>;
@@ -116,6 +134,8 @@ pub fn forklift(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Forklift {
         let message = create_signal(String::new());
         let offline = create_signal(false);
         let busy = create_signal(false);
+        let phone_number = create_signal(String::new());
+        let phone_link = create_signal(String::new());
         let screen = create_signal(0_usize);
         let confirm_out = create_signal(false);
         let restore = create_signal(forklift_core::RestoreView::Idle);
@@ -144,7 +164,19 @@ pub fn forklift(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Forklift {
         // What the host says comes to the signals.
         let offline_in = offline.clone();
         {
-            let (signed_in, shot, message, busy, controls, kept, restore, chooser, ask) = (
+            let (
+                signed_in,
+                shot,
+                message,
+                busy,
+                controls,
+                kept,
+                restore,
+                chooser,
+                ask,
+                number,
+                link,
+            ) = (
                 signed_in.clone(),
                 shot.clone(),
                 message.clone(),
@@ -154,10 +186,14 @@ pub fn forklift(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Forklift {
                 restore.clone(),
                 chooser.clone(),
                 Rc::clone(&requests),
+                phone_number.clone(),
+                phone_link.clone(),
             );
             *inbox.borrow_mut() = Some(Rc::new(move |m: Msg| match m {
                 Msg::LoggedIn => {
                     busy.set(false);
+                    number.set(String::new());
+                    link.set(String::new());
                     signed_in.set(true);
                     // Nothing is sent before the person has said where it goes.
                     if !kept.borrow().storage_confirmed {
@@ -175,7 +211,13 @@ pub fn forklift(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Forklift {
                 }
                 Msg::LoginFailed(why) => {
                     busy.set(false);
+                    number.set(String::new());
+                    link.set(String::new());
                     message.set(why);
+                }
+                Msg::PhoneNumber { number: n, link: l } => {
+                    number.set(n);
+                    link.set(l);
                 }
                 Msg::Snapshot(s) => shot.set(*s),
                 Msg::Restore(v) => restore.set(*v),
@@ -252,13 +294,26 @@ pub fn forklift(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Forklift {
                 Rc::clone(&kept),
                 chooser.clone(),
             );
-            let (offset, busy_login, phone) = (setup.offset_minutes, busy.clone(), setup.phone);
+            let (offset, busy_login, phone, number, link) = (
+                setup.offset_minutes,
+                busy.clone(),
+                setup.phone,
+                phone_number,
+                phone_link,
+            );
+            let (language, open_links) = (setup.language.clone(), setup.open_links);
             View::dynamic(move || {
                 if !signed.get() {
                     return login_form(
                         &kept.borrow().server,
                         Rc::clone(&requests),
                         busy_login.clone(),
+                        PhoneCard {
+                            number: number.clone(),
+                            link: link.clone(),
+                            language: &language,
+                            open_links,
+                        },
                     );
                 }
                 if chooser.get() != Chooser::Hidden {
@@ -418,9 +473,43 @@ pub fn forklift(requests: Rc<dyn Fn(Request)>, setup: Setup) -> Forklift {
     Forklift { view, deliver }
 }
 
+/// What the phone sign-in card is told: the number and link the host gave, the device's language, and whether a link
+/// can be opened on this device.
+struct PhoneCard<'a> {
+    number: Signal<String>,
+    link: Signal<String>,
+    language: &'a str,
+    open_links: bool,
+}
+
 /// The sign-in form: the one every forge app shows. The password goes to the host once and is not kept.
-fn login_form(server: &str, requests: Rc<dyn Fn(Request)>, busy: Signal<bool>) -> View {
-    forge_signin::form(
+fn login_form(
+    server: &str,
+    requests: Rc<dyn Fn(Request)>,
+    busy: Signal<bool>,
+    card: PhoneCard<'_>,
+) -> View {
+    let phone = {
+        let (start_ask, cancel_ask, ended) =
+            (Rc::clone(&requests), Rc::clone(&requests), busy.clone());
+        let open_ask = Rc::clone(&requests);
+        forge_signin::Phone {
+            text: forge_signin::PhoneText::for_language(card.language),
+            link: card.link,
+            open: card.open_links.then(|| {
+                Rc::new(move |url: String| open_ask(Request::OpenLink(url))) as Rc<dyn Fn(String)>
+            }),
+            number: card.number,
+            start: Rc::new(move |server: String| {
+                start_ask(Request::PhoneSignIn { server });
+            }),
+            cancel: Rc::new(move || {
+                cancel_ask(Request::PhoneCancel);
+                ended.set(false);
+            }),
+        }
+    };
+    forge_signin::form_with_phone(
         forge_signin::SignIn {
             app: "Forklift",
             server,
@@ -436,6 +525,7 @@ fn login_form(server: &str, requests: Rc<dyn Fn(Request)>, busy: Signal<bool>) -
                 code: c.code,
             });
         }),
+        Some(phone),
     )
 }
 

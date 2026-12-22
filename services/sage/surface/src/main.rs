@@ -62,6 +62,25 @@ fn share(bridge: &Bridge, text: String) {
     );
 }
 
+/// The person's choice in the app, else the phone's own language (the host puts it in `QUENCH_LANGUAGE`).
+fn app_language(chosen: &str) -> String {
+    if chosen.is_empty() {
+        forge_signin::system_language().unwrap_or_else(|| "en-US".to_string())
+    } else {
+        chosen.to_string()
+    }
+}
+
+/// Asks the phone to open a link in the app that handles it (the Signet app, for its sign-in).
+fn open_link(bridge: &Bridge, url: String) {
+    bridge.call(
+        "share",
+        "link",
+        attach::args(&[("url", quench_android_surface::Value::String(url))]),
+        |_| {},
+    );
+}
+
 fn main() -> std::io::Result<()> {
     let renderer = Rc::new(NativeRenderer::new());
     add_styles(&renderer);
@@ -123,6 +142,7 @@ fn main() -> std::io::Result<()> {
                 project_id,
             } => attach::capture(&bridge, &host, &tell(&inbox), conversation_id, project_id),
             sage_app::Request::ShareText(text) => share(&bridge, text),
+            sage_app::Request::OpenLink(url) => open_link(&bridge, url),
             sage_app::Request::ShareLink(path) => {
                 if let Some(url) = host.public_url(&path) {
                     share(&bridge, url);
@@ -131,11 +151,7 @@ fn main() -> std::io::Result<()> {
             other => host.request(other),
         })
     };
-    let language = if settings.language.is_empty() {
-        "en-US".to_string()
-    } else {
-        settings.language.clone()
-    };
+    let language = app_language(&settings.language);
     let Sage {
         view,
         deliver,
@@ -155,6 +171,7 @@ fn main() -> std::io::Result<()> {
                     settings.server
                 },
                 signed_in: host.signed_in(),
+                opens_links: true,
             }),
         },
     );

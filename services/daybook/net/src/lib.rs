@@ -14,7 +14,7 @@ use std::fmt;
 #[cfg(feature = "client")]
 mod client;
 #[cfg(feature = "client")]
-pub use client::{Session, login, login_with_code, set_timeouts};
+pub use client::{Session, login, login_with_code, phone_sign_in, set_timeouts};
 
 /// What went wrong, in the terms a screen shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +37,10 @@ pub enum NetError {
     EmailUnverified,
     /// The account may not use daybook (it needs a grant in gatehouse).
     Forbidden,
+    /// The person said on the phone that it was not them.
+    PhoneDenied,
+    /// The phone sign-in ran out of time (or was given up).
+    PhoneExpired,
     /// The task, list or label is gone.
     NotFound,
     /// The service refused what was sent (an empty name, a repeat with no due date).
@@ -52,6 +56,9 @@ impl fmt::Display for NetError {
             Self::Unauthorized => f.write_str("the user name or password is wrong, or the session ended"),
             Self::MfaRequired => f.write_str("enter the code from your authenticator app"),
             Self::InvalidCode => f.write_str("that authenticator code is wrong or has run out"),
+            Self::Status(429) => {
+                f.write_str("too many attempts in a short time: wait a few minutes and try again")
+            }
             Self::Status(code) => write!(f, "the server answered {code}"),
             Self::AccountLocked => f.write_str(
                 "this account is locked after too many wrong passwords: try again in about 15 minutes, or have it unlocked in gatehouse",
@@ -59,6 +66,8 @@ impl fmt::Display for NetError {
             Self::AccountDisabled => f.write_str("this account is disabled"),
             Self::EmailUnverified => f.write_str("confirm the email address of this account first (gatehouse sent a link)"),
             Self::Forbidden => f.write_str("this account is not allowed to use daybook: ask for access in gatehouse"),
+            Self::PhoneDenied => f.write_str("the sign-in was refused on the phone"),
+            Self::PhoneExpired => f.write_str("the phone sign-in ran out of time: start it again"),
             Self::NotFound => f.write_str("it is gone: refresh to see what is left"),
             Self::Invalid => f.write_str("the server did not accept that"),
             Self::NameTaken => f.write_str("that name is already in use"),

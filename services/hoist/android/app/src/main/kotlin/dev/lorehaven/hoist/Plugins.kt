@@ -11,5 +11,6 @@ import android.app.Activity
 fun plugins(activity: Activity): List<Plugin> = listOf(
     EchoPlugin(),
     PackagesPlugin(activity),
+    SharePlugin(activity),
     // quench:plugins
 )

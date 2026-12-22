@@ -18,6 +18,7 @@ path = "src/main.rs"
 
 [dependencies]
 forge-shell = { workspace = true }
+forge-signin = { workspace = true }
 quench-android-surface = { workspace = true }
 quench-core = { workspace = true }
 quench-style = { workspace = true }
