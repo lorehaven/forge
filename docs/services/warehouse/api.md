@@ -4066,6 +4066,7 @@ Behind the realm session cookie (`401 {"error":"sign in"}` without one). Viewing
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `storage` | query | string | yes | Storage name. |
+| `path` | query | string | no | The directory or file looked at; the answer lists the top and every directory down to it. |
 
 **Responses**
 
@@ -5320,6 +5321,8 @@ Only the given fields change.
 |---|---|---|---|
 | `storage` | string | yes |  |
 | `access` | string (`readable`, `denied`, `missing`) | yes |  |
-| `files` | array of object | yes |  |
-| `truncated` | boolean | yes | More files than the listing cap (50 000 for a static storage; a dynamic one is read in pages of 2000). |
+| `files` | array of object | yes | The files directly in the `listed` directories. |
+| `dirs` | array of string | no | The directories directly in the listed ones. |
+| `listed` | array of string | no | The directories whose entries are all in this answer; the empty string is the top. |
+| `truncated` | boolean | yes | The deepest listed directory has more than 50 000 entries. |
 | `can_share` | boolean | no | The caller may write here, and so may make a share link of something in it. Absent from older answers (false). |

@@ -172,14 +172,26 @@ async fn storages_are_managed_browsed_and_emptied_through_the_api() {
     assert_eq!(status, StatusCode::OK);
     let listing = browse(&body);
     assert_eq!(listing.access, Browse::READABLE);
-    assert_eq!(listing.files.len(), 1);
+    assert_eq!(listing.files, [] as [warehouse_core::BrowseFile; 0]);
+    assert_eq!(listing.dirs, ["docs"]);
+    let (_, body) = get(
+        &app,
+        &format!("/ui/api/files/browse?storage={name}&path=docs%2Fa.txt"),
+    )
+    .await;
+    let listing = browse(&body);
+    assert_eq!(listing.listed, ["", "docs"]);
     assert_eq!(
         (listing.files[0].path.as_str(), listing.files[0].size),
         ("docs/a.txt", Some(5))
     );
 
-    // Browsing a configured storage walks its directory.
+    // Browsing a configured storage lists one directory at a time, with those above it.
     let (_, body) = get(&app, "/ui/api/files/browse?storage=shared").await;
+    assert_eq!(browse(&body).dirs, ["sub"]);
+    let (_, body) = get(&app, "/ui/api/files/browse?storage=shared&path=..%2F..").await;
+    assert_eq!(browse(&body).listed, [""]);
+    let (_, body) = get(&app, "/ui/api/files/browse?storage=shared&path=sub").await;
     let mut paths: Vec<String> = browse(&body).files.into_iter().map(|f| f.path).collect();
     paths.sort();
     assert_eq!(paths, ["sub/note.txt", "top.txt"]);

@@ -81,7 +81,7 @@ fn routes(request: &HttpRequest) -> (u16, String) {
         ("POST", "/ui/api/files/storages/photos/delete" | "/ui/api/files/delete-file") => {
             String::new()
         }
-        ("GET", "/ui/api/files/browse?storage=photos") => {
+        ("GET", "/ui/api/files/browse?storage=photos&path=" | "/ui/api/files/browse?storage=photos&path=a") => {
             r#"{"storage":"photos","access":"readable","files":[{"path":"a/b.txt","size":3}],"truncated":false}"#.to_string()
         }
         ("GET", "/ui/api/files/shares?storage=photos") => format!("[{SHARE}]"),
@@ -303,10 +303,17 @@ fn storages_are_created_edited_and_removed() {
     );
 }
 
+fn browse_top() -> Request {
+    Request::Browse {
+        storage: "photos".into(),
+        path: String::new(),
+    }
+}
+
 #[quench_test::test]
 fn files_are_browsed_and_deleting_one_reads_the_directory_again() {
     let (client, seen, bodies) = client(routes);
-    let out = block_on(client.execute(Request::Browse("photos".into())));
+    let out = block_on(client.execute(browse_top()));
     assert!(matches!(&out[..], [Msg::Browse(b)] if b.files.len() == 1 && b.access == "readable"));
     let out = block_on(client.execute(Request::DeleteFile {
         storage: "photos".into(),
@@ -319,9 +326,9 @@ fn files_are_browsed_and_deleting_one_reads_the_directory_again() {
     assert_eq!(
         paths(&seen),
         [
-            "GET /ui/api/files/browse?storage=photos",
+            "GET /ui/api/files/browse?storage=photos&path=",
             "POST /ui/api/files/delete-file",
-            "GET /ui/api/files/browse?storage=photos"
+            "GET /ui/api/files/browse?storage=photos&path=a"
         ]
     );
     assert_eq!(
@@ -343,7 +350,7 @@ fn the_language_is_the_browsers_own_business() {
 #[quench_test::test]
 fn an_older_browse_answer_without_the_share_flag_still_reads_as_not_shareable() {
     let (client, _, _) = client(routes);
-    let out = block_on(client.execute(Request::Browse("photos".into())));
+    let out = block_on(client.execute(browse_top()));
     assert!(
         matches!(&out[..], [Msg::Browse(b)] if !b.can_share),
         "{out:?}"

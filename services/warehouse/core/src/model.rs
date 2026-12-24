@@ -285,14 +285,21 @@ pub struct BrowseFile {
     pub size: Option<i64>,
 }
 
-/// A storage's files, as far as the caller may see them.
+/// One directory of a storage and the directories above it, as far as the caller may see them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Browse {
     pub storage: String,
     /// `readable`, `denied` (the caller may not read this storage) or `missing`.
     pub access: String,
+    /// The files directly in the `listed` directories.
     pub files: Vec<BrowseFile>,
-    /// There are more files than the browser lists.
+    /// The directories directly in the `listed` directories.
+    #[serde(default)]
+    pub dirs: Vec<String>,
+    /// The directories whose entries are all here: the top (`""`) and those down to the asked path.
+    #[serde(default)]
+    pub listed: Vec<String>,
+    /// The deepest listed directory has more entries than the browser lists.
     pub truncated: bool,
     /// The caller may write here, and so may make a share link of something in it.
     #[serde(default)]

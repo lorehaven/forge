@@ -56,8 +56,11 @@ pub enum Request {
         changes: StorageChanges,
     },
     DeleteStorage(String),
-    /// A storage's files.
-    Browse(String),
+    /// The directories of a storage from its top down to `path`, with their entries.
+    Browse {
+        storage: String,
+        path: String,
+    },
     DeleteFile {
         storage: String,
         path: String,

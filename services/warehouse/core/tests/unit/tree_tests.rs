@@ -54,6 +54,20 @@ fn files_become_a_tree_that_resolves_a_path() {
 }
 
 #[quench_test::test]
+fn a_tree_says_what_it_has_yet_to_load() {
+    let mut tree = file_tree(&[file("top.md", 5)]);
+    tree.add_dir("a");
+    let top = [String::new()];
+    assert!(tree.knows("", &top));
+    assert!(tree.knows("top.md", &top));
+    assert!(tree.knows("nope/x", &top));
+    assert!(!tree.knows("a", &top));
+    assert!(!tree.knows("a/b.txt", &top));
+    assert!(!tree.knows("", &[]));
+    assert_eq!(tree.resolve("a"), Selection::Dir("a".into()));
+}
+
+#[quench_test::test]
 fn paths_are_tidied() {
     assert_eq!(normalize_path("/a/./b/../c//"), "a/b/c");
     assert_eq!(parent_dir("a/b/c.txt"), "a/b");

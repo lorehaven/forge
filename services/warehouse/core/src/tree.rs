@@ -134,6 +134,34 @@ impl FileNode {
         }
     }
 
+    /// Whether a tree holding the entries of the `listed` directories can say what `path` is (a directory with its
+    /// entries, a file, or nothing), or its listing has yet to be loaded.
+    #[must_use]
+    pub fn knows(&self, path: &str, listed: &[String]) -> bool {
+        let mut at = String::new();
+        for segment in path.split('/').filter(|s| !s.is_empty()) {
+            if !listed.contains(&at) {
+                return false;
+            }
+            if !at.is_empty() {
+                at.push('/');
+            }
+            at.push_str(segment);
+            if self.node_at(&at).is_none_or(Self::is_leaf) {
+                return true;
+            }
+        }
+        listed.contains(&at)
+    }
+
+    /// Adds a directory, which may have nothing loaded below it.
+    pub fn add_dir(&mut self, path: &str) {
+        let mut node = self;
+        for segment in path.split('/').filter(|s| !s.is_empty()) {
+            node = node.children.entry(segment.to_string()).or_default();
+        }
+    }
+
     /// A file with nothing below it.
     #[must_use]
     pub fn is_leaf(&self) -> bool {

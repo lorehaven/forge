@@ -446,7 +446,7 @@ fn create_form(env: &Env, _state: &State) -> Element {
 // ── The file browser ─────────────────────────────────────────────────────────
 
 /// The tree of the loaded storage, built once per load.
-type Tree = Option<(String, String, FileNode, bool)>;
+type Tree = Option<(String, String, FileNode, bool, Vec<String>)>;
 
 /// One panel: a bar with the path and the actions, and the directory's entries below it. A file opens in its own window.
 #[must_use]
@@ -463,7 +463,10 @@ pub fn browse(env: &Env, state: &State) -> View {
             if !storage.is_empty() {
                 untrack(|| {
                     env.ask(Request::Shares(storage.clone()));
-                    env.ask(Request::Browse(storage));
+                    env.ask(Request::Browse {
+                        storage,
+                        path: normalize_path(&env.query("path")),
+                    });
                 });
             }
         });
@@ -473,11 +476,16 @@ pub fn browse(env: &Env, state: &State) -> View {
         create_memo(move || -> Tree {
             state.browse.with(|b| {
                 b.as_ref().map(|b| {
+                    let mut root = file_tree(&b.files);
+                    for dir in &b.dirs {
+                        root.add_dir(dir);
+                    }
                     (
                         b.storage.clone(),
                         b.access.clone(),
-                        file_tree(&b.files),
+                        root,
                         b.truncated,
+                        b.listed.clone(),
                     )
                 })
             })
@@ -491,19 +499,24 @@ pub fn browse(env: &Env, state: &State) -> View {
         let previewing = env.query("mode") == "preview";
         tree.with(|tree| {
             if previewing
-                && let Some((_, _, root, _)) = tree
+                && let Some((_, _, root, _, listed)) = tree
                     .as_ref()
                     .filter(|t| t.0 == storage && t.1 == Browse::READABLE)
+                && root.knows(&path, listed)
                 && let Selection::File { path, .. } = root.resolve(&path)
             {
-                return preview_mode(&env, &storage, root, &path);
+                return preview_mode(&env, &storage, root, listed, &path);
             }
             let body = match tree.as_ref().filter(|t| t.0 == storage) {
                 None => return div().class("wh-fm").child(waiting(&env)).into_view(),
-                Some((_, access, _, _)) if access != Browse::READABLE => {
+                Some((_, access, ..)) if access != Browse::READABLE => {
                     empty(access_text(&env, access)).into_view()
                 }
-                Some((_, _, root, truncated)) => {
+                // Not loaded yet: the answer on hand is for another directory.
+                Some((_, _, root, _, listed)) if !root.knows(&path, listed) => {
+                    div().child(waiting(&env)).into_view()
+                }
+                Some((_, _, root, truncated, _)) => {
                     // A file's address shows the directory that holds it.
                     let dir = match root.resolve(&path) {
                         Selection::Missing(_) => None,
@@ -536,7 +549,7 @@ pub fn browse(env: &Env, state: &State) -> View {
 }
 
 /// The directory the listing shows for `path` (a file's is its parent), as far as it can be told before the tree is loaded.
-fn root_dir(tree: Option<&(String, String, FileNode, bool)>, path: &str) -> String {
+fn root_dir(tree: Option<&(String, String, FileNode, bool, Vec<String>)>, path: &str) -> String {
     match tree.map(|t| t.2.resolve(path)) {
         Some(Selection::File { path, .. }) => parent_dir(&path),
         _ => path.to_string(),
@@ -1077,12 +1090,12 @@ fn preview_bar(env: &Env, storage: &str, root: &FileNode, path: &str) -> Element
         )
 }
 
-fn preview_mode(env: &Env, storage: &str, root: &FileNode, path: &str) -> View {
+fn preview_mode(env: &Env, storage: &str, root: &FileNode, listed: &[String], path: &str) -> View {
     let name = last_segment(path);
     let bar = preview_bar(env, storage, root, path);
     let mut tree = ul().class("wh-tree");
     for (child, node) in root.sorted_children() {
-        tree = tree.child(tree_node(env, storage, child, node, "", path));
+        tree = tree.child(tree_node(env, storage, child, node, "", listed, path));
     }
     let mut stage = div().class("wh-fm-stage").child(preview(
         env,
@@ -1105,13 +1118,15 @@ fn preview_mode(env: &Env, storage: &str, root: &FileNode, path: &str) -> View {
         .into_view()
 }
 
-/// A node of the file tree: a directory (open along the way to the shown file) or a file that opens in the preview.
+/// A node of the file tree: a file that opens in the preview, a directory on the way to the shown file with its
+/// entries, or any other directory as the way to its own listing (its entries are not loaded).
 fn tree_node(
     env: &Env,
     storage: &str,
     name: &str,
     node: &FileNode,
     parent: &str,
+    listed: &[String],
     selected: &str,
 ) -> Element {
     let full = if parent.is_empty() {
@@ -1131,45 +1146,28 @@ fn tree_node(
                 .text(name.to_string()),
         );
     }
+    if !listed.contains(&full) {
+        return li().child(
+            nav(env, &browse_at(env, storage, &full))
+                .class("wh-link wh-folder")
+                .attr("data-tree-dir", full.clone())
+                .text(name.to_string()),
+        );
+    }
     let mut details = element("details").attr("data-path", full.clone());
-    let on_path = selected.starts_with(&format!("{full}/"));
-    if on_path {
+    if selected.starts_with(&format!("{full}/")) {
         details = details.attr("open", "open");
     }
-    // A folder's entries are built when it is open (on the way to the shown file) or when it is first opened: a storage
-    // of tens of thousands of files must not become tens of thousands of nodes just to show one photo.
-    let built = create_signal(on_path);
-    let opened = built.clone();
-    let children = {
-        let (env, storage, node, full, selected) = (
-            env.clone(),
-            storage.to_string(),
-            node.clone(),
-            full,
-            selected.to_string(),
-        );
-        View::dynamic(move || {
-            if !built.get() {
-                return View::Empty;
-            }
-            let mut list = ul().class("wh-tree");
-            for (child, child_node) in node.sorted_children() {
-                list = list.child(tree_node(
-                    &env, &storage, child, child_node, &full, &selected,
-                ));
-            }
-            list.into_view()
-        })
-    };
+    let mut list = ul().class("wh-tree");
+    for (child, child_node) in node.sorted_children() {
+        list = list.child(tree_node(
+            env, storage, child, child_node, &full, listed, selected,
+        ));
+    }
     li().child(
         details
-            .child(
-                element("summary")
-                    .class("wh-folder")
-                    .on_click(move || opened.set(true))
-                    .text(name.to_string()),
-            )
-            .child(children),
+            .child(element("summary").class("wh-folder").text(name.to_string()))
+            .child(list),
     )
 }
 

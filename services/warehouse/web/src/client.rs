@@ -221,9 +221,13 @@ impl<T: Transport> Client<T> {
             .map(Msg::Storages)
     }
 
-    async fn browse(&self, storage: &str) -> Msg {
+    async fn browse(&self, storage: &str, path: &str) -> Msg {
         match self
-            .get::<Browse>(format!("/ui/api/files/browse?storage={}", segment(storage)))
+            .get::<Browse>(format!(
+                "/ui/api/files/browse?storage={}&path={}",
+                segment(storage),
+                segment(path)
+            ))
             .await
         {
             Ok(browse) => Msg::Browse(Box::new(browse)),
@@ -362,7 +366,7 @@ impl<T: Transport> Client<T> {
                     Err(failure) => vec![failure.write()],
                 }
             }
-            Request::Browse(storage) => vec![self.browse(&storage).await],
+            Request::Browse { storage, path } => vec![self.browse(&storage, &path).await],
             Request::Shares(storage) => vec![self.shares(&storage).await],
             Request::CreateShare { storage, path } => {
                 let body = NewShare {
@@ -400,7 +404,7 @@ impl<T: Transport> Client<T> {
                 };
                 match self.post("/ui/api/files/delete-file".into(), &body).await {
                     Ok(()) => vec![
-                        self.browse(&storage).await,
+                        self.browse(&storage, &parent).await,
                         Msg::FileDeleted { storage, parent },
                     ],
                     Err(failure) => vec![failure.write()],

@@ -877,6 +877,8 @@ fn browse_of(access: &str) -> Browse {
             file("docs/data.bin", 3),
             file("top.txt", 5),
         ],
+        dirs: vec!["docs".into(), "docs/img".into()],
+        listed: vec![String::new(), "docs".into(), "docs/img".into()],
         truncated: false,
         can_share: false,
     }
@@ -908,7 +910,10 @@ fn the_browser_needs_a_storage_and_asks_for_its_files() {
     assert_eq!(l.url(), "/warehouse/ui/files/storages");
 
     let l = started("/warehouse/ui/files/browse?storage=backups", true);
-    assert!(l.asked().contains(&Request::Browse("backups".into())));
+    assert!(l.asked().contains(&Request::Browse {
+        storage: "backups".into(),
+        path: String::new()
+    }));
     assert!(present(&l.r, "waiting"));
 }
 
@@ -974,26 +979,16 @@ fn preview_mode_is_a_tree_and_a_file_with_neighbours() {
         "/warehouse/ui/files/browse?storage=backups&path=docs%2Fdata.bin&mode=preview",
         false,
     );
-    l.send(Msg::Browse(Box::new(browse_of("readable"))));
+    let mut answer = browse_of("readable");
+    answer.files.retain(|f| f.path != "docs/img/logo.png");
+    answer.listed = vec![String::new(), "docs".into()];
+    l.send(Msg::Browse(Box::new(answer)));
     assert!(present(&l.r, "no-preview"));
     // the tree holds the files on the way to this one and the top level; the listing's columns are gone
     let _ = find(&l.r, "a", ("data-tree-file", "top.txt"));
     let _ = find(&l.r, "a", ("data-tree-file", "docs/readme.md"));
-    // a folder off that way is built when it is opened: a big storage is not tens of thousands of nodes
-    let logo = |l: &Live| {
-        l.r.document_order()
-            .into_iter()
-            .any(|n| l.r.attr(n, "data-tree-file").as_deref() == Some("docs/img/logo.png"))
-    };
-    assert!(!logo(&l), "a closed folder has no entries yet");
-    let img =
-        l.r.document_order()
-            .into_iter()
-            .find(|n| l.r.attr(*n, "data-path").as_deref() == Some("docs/img"))
-            .expect("the folder is in the tree");
-    let summary = l.r.children(img)[0];
-    l.r.fire(summary, &Event::Click);
-    assert!(logo(&l), "opening the folder builds its entries");
+    // a folder off that way is not loaded: it leads to its own listing
+    let _ = find(&l.r, "a", ("data-tree-dir", "docs/img"));
     // data.bin is first of the two files in docs (directories do not count)
     assert!(l.text().contains("1 / 2"), "{}", l.text());
     assert!(present(&l.r, "next"));
@@ -1138,7 +1133,10 @@ fn deleting_a_file_is_confirmed_and_returns_to_its_directory() {
 fn the_browser_asks_for_the_storages_links_with_its_files() {
     let l = started("/warehouse/ui/files/browse?storage=backups", false);
     assert!(l.asked().contains(&Request::Shares("backups".into())));
-    assert!(l.asked().contains(&Request::Browse("backups".into())));
+    assert!(l.asked().contains(&Request::Browse {
+        storage: "backups".into(),
+        path: String::new()
+    }));
 }
 
 #[quench_test::test]
@@ -1362,10 +1360,32 @@ fn a_path_that_is_not_there_a_storage_that_is_not_there_and_one_that_is_denied()
 }
 
 #[quench_test::test]
+fn a_directory_is_asked_for_and_waited_for() {
+    let l = started(
+        "/warehouse/ui/files/browse?storage=backups&path=docs",
+        false,
+    );
+    assert!(l.asked().contains(&Request::Browse {
+        storage: "backups".into(),
+        path: "docs".into()
+    }));
+    let mut top = browse_of("readable");
+    top.files.retain(|f| f.path == "top.txt");
+    top.dirs = vec!["docs".into()];
+    top.listed = vec![String::new()];
+    l.send(Msg::Browse(Box::new(top)));
+    assert!(!present(&l.r, "empty-dir"), "not loaded is not empty");
+    assert!(!present(&l.r, "file-missing"));
+    l.send(Msg::Browse(Box::new(browse_of("readable"))));
+    assert!(l.text().contains("readme.md"), "{}", l.text());
+}
+
+#[quench_test::test]
 fn an_empty_storage_and_a_cut_listing_say_so() {
     let l = started("/warehouse/ui/files/browse?storage=backups", false);
     let mut empty = browse_of("readable");
     empty.files.clear();
+    empty.dirs.clear();
     l.send(Msg::Browse(Box::new(empty)));
     assert!(l.text().contains("Directory is empty."), "{}", l.text());
     let mut cut = browse_of("readable");

@@ -4,20 +4,18 @@ use super::{Session, error, internal, no_content, ok};
 use crate::domain::storage::{self, DynamicStorage, NewStorage as DbNewStorage, StorageUpdate};
 use crate::domain::storage_file;
 use crate::routers::files::authz::{can_on_static_claims, can_on_storage_claims};
-use crate::routers::files::dynamic;
+use crate::routers::files::{confined, dynamic, relative};
 use quench_db::prelude::Db;
 use quench_http::prelude::{Inject, Json, Path, Query, Response, get, http::StatusCode, post};
 use quench_serde::Deserialize;
 use std::path::Path as FsPath;
+use warehouse_core::tree::normalize_path;
 use warehouse_core::{
     Browse, BrowseFile, FileRef, NewStorage, StaticStorage, StorageChanges, Storages,
 };
 
-/// Safety bound on how many files one listing holds, not a page size.
-const TREE_FILE_CAP: usize = 50_000;
-
-/// How many rows each [`storage_file::list_files_page`] call pulls while [`dynamic_files`] walks toward [`TREE_FILE_CAP`].
-const DYNAMIC_PAGE_SIZE: i64 = 2000;
+/// Safety bound on how many entries of one directory a listing holds, not a page size.
+const DIRECTORY_CAP: usize = 50_000;
 
 fn wire(storage: DynamicStorage) -> warehouse_core::DynamicStorage {
     warehouse_core::DynamicStorage {
@@ -199,9 +197,61 @@ pub async fn delete(
 #[derive(Debug, Deserialize)]
 pub struct BrowseQuery {
     pub storage: String,
+    /// The directory or file being looked at; empty is the top.
+    #[serde(default)]
+    pub path: String,
 }
 
-/// Every file of a storage (up to a cap) with its size, and whether the caller may read it.
+/// The entries directly in one directory; paths are from the storage's top.
+#[derive(Default)]
+struct Directory {
+    files: Vec<BrowseFile>,
+    dirs: Vec<String>,
+    truncated: bool,
+}
+
+/// The top of a storage and every directory down to a path, gathered into one answer.
+#[derive(Default)]
+struct Tree {
+    files: Vec<BrowseFile>,
+    dirs: Vec<String>,
+    listed: Vec<String>,
+    truncated: bool,
+}
+
+impl Tree {
+    fn add(&mut self, dir: String, found: Directory) {
+        self.files.extend(found.files);
+        self.dirs.extend(found.dirs);
+        self.truncated = found.truncated;
+        self.listed.push(dir);
+    }
+}
+
+/// The top (`""`), then each directory on the way to `path`, `path` included.
+fn way_to(path: &str) -> Vec<String> {
+    let path = normalize_path(path);
+    let mut way = vec![String::new()];
+    way.extend(
+        path.match_indices('/')
+            .map(|(at, _)| path[..at].to_string()),
+    );
+    if !path.is_empty() {
+        way.push(path);
+    }
+    way
+}
+
+fn join(dir: &str, name: &str) -> String {
+    if dir.is_empty() {
+        name.to_string()
+    } else {
+        format!("{dir}/{name}")
+    }
+}
+
+/// The files and directories of a storage at its top and down to `path`, with each file's size, and whether the caller
+/// may read it.
 ///
 /// A fixed storage is open to the blanket `warehouse:read` (or `write`) or a `warehouse:storage:<name>:read` grant; a
 /// database storage to its owner, a wildcard role or a `warehouse:storage:<name>:read` grant.
@@ -216,117 +266,127 @@ pub async fn browse(
         Err(response) => return response,
     };
     let name = query.storage;
+    let way = way_to(&query.path);
 
     let dynamic_storages = if crate::routers::files_enabled() {
         storage::list(&db).await.unwrap_or_default()
     } else {
         Vec::new()
     };
-    let answer = |access: &str, files: Vec<BrowseFile>, truncated: bool, can_share: bool| Browse {
+    let answer = |access: &str, tree: Tree, can_share: bool| Browse {
         storage: name.clone(),
         access: access.to_string(),
-        files,
-        truncated,
+        files: tree.files,
+        dirs: tree.dirs,
+        listed: tree.listed,
+        truncated: tree.truncated,
         can_share,
     };
 
     if let Some(found) = dynamic_storages.iter().find(|s| s.name == name) {
         if !can_on_storage_claims(&claims, found, "read") {
-            return ok(&answer(Browse::DENIED, Vec::new(), false, false));
+            return ok(&answer(Browse::DENIED, Tree::default(), false));
         }
-        let (files, truncated) = dynamic_files(&db, &name).await;
+        let tree = dynamic_tree(&db, &name, way).await;
         let can_share = can_on_storage_claims(&claims, found, "write");
-        return ok(&answer(Browse::READABLE, files, truncated, can_share));
+        return ok(&answer(Browse::READABLE, tree, can_share));
     }
     if let Some(found) = crate::routers::files::storage(&name) {
         if !can_on_static_claims(&claims, &found.name, "read") {
-            return ok(&answer(Browse::DENIED, Vec::new(), false, false));
+            return ok(&answer(Browse::DENIED, Tree::default(), false));
         }
-        let (files, truncated) = static_files(&found.root).await;
+        let tree = static_tree(&found.root, way).await;
         let can_share = can_on_static_claims(&claims, &found.name, "write");
-        return ok(&answer(Browse::READABLE, files, truncated, can_share));
+        return ok(&answer(Browse::READABLE, tree, can_share));
     }
-    ok(&answer(Browse::MISSING, Vec::new(), false, false))
+    ok(&answer(Browse::MISSING, Tree::default(), false))
 }
 
-/// Walks the storage a page at a time up to [`TREE_FILE_CAP`]; one row past the cap signals `truncated`.
-async fn dynamic_files(db: &Db, name: &str) -> (Vec<BrowseFile>, bool) {
-    let mut files: Vec<BrowseFile> = Vec::new();
-    let mut after: Option<String> = None;
-    let mut truncated = false;
-
-    loop {
-        let remaining = TREE_FILE_CAP + 1 - files.len();
-        let page_rows = remaining.min(usize::try_from(DYNAMIC_PAGE_SIZE).unwrap_or(usize::MAX));
-        let limit = i64::try_from(page_rows).unwrap_or(i64::MAX);
-        let rows = storage_file::list_files_page(db, name, "", after.as_deref(), limit, false)
+/// Stops at the first step of `way` that is not a directory: one with no files below it.
+async fn dynamic_tree(db: &Db, name: &str, way: Vec<String>) -> Tree {
+    let mut tree = Tree::default();
+    for dir in way {
+        let limit = i64::try_from(DIRECTORY_CAP + 1).unwrap_or(i64::MAX);
+        let mut children = storage_file::children(db, name, &dir, limit)
             .await
             .unwrap_or_default();
-        let page_len = rows.len();
-        after = rows.last().map(|file| file.path.clone());
-        files.extend(rows.into_iter().map(|file| BrowseFile {
-            path: file.path,
-            size: Some(file.size),
-        }));
-
-        if files.len() > TREE_FILE_CAP {
-            files.truncate(TREE_FILE_CAP);
-            truncated = true;
+        if children.is_empty() && !dir.is_empty() {
             break;
         }
-        if page_len < page_rows {
-            break;
-        }
-    }
-    (files, truncated)
-}
-
-/// A bounded, depth-first walk of a static storage's root; `.part` staging files are skipped.
-async fn static_files(root: &FsPath) -> (Vec<BrowseFile>, bool) {
-    let mut out: Vec<BrowseFile> = Vec::new();
-    let mut truncated = false;
-    let mut stack: Vec<(std::path::PathBuf, String)> = vec![(root.to_path_buf(), String::new())];
-
-    while let Some((dir, rel)) = stack.pop() {
-        let Ok(mut reader) = tokio::fs::read_dir(&dir).await else {
-            continue;
+        let mut found = Directory {
+            truncated: children.len() > DIRECTORY_CAP,
+            ..Directory::default()
         };
-        while let Ok(Some(entry)) = reader.next_entry().await {
-            if out.len() >= TREE_FILE_CAP {
-                truncated = true;
-                break;
-            }
-            let file_name = entry.file_name().to_string_lossy().to_string();
-            if file_name.starts_with('.')
-                && FsPath::new(&file_name)
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("part"))
-            {
-                continue;
-            }
-            let child_rel = if rel.is_empty() {
-                file_name.clone()
+        children.truncate(DIRECTORY_CAP);
+        for child in children {
+            let path = join(&dir, &child.name);
+            if child.is_dir {
+                found.dirs.push(path);
             } else {
-                format!("{rel}/{file_name}")
-            };
-            let Ok(metadata) = entry.metadata().await else {
-                continue;
-            };
-            if metadata.is_dir() {
-                stack.push((entry.path(), child_rel));
-            } else if metadata.is_file() {
-                out.push(BrowseFile {
-                    path: child_rel,
-                    size: Some(metadata.len().cast_signed()),
+                found.files.push(BrowseFile {
+                    path,
+                    size: Some(child.size),
                 });
             }
         }
-        if out.len() >= TREE_FILE_CAP {
-            truncated = true;
+        tree.add(dir, found);
+    }
+    tree
+}
+
+/// Stops at the first step of `way` that is not a directory inside the storage.
+async fn static_tree(root: &FsPath, way: Vec<String>) -> Tree {
+    let mut tree = Tree::default();
+    for dir in way {
+        let Some(found) = static_directory(root, &dir).await else {
             break;
+        };
+        tree.add(dir, found);
+    }
+    tree
+}
+
+/// One directory of a static storage; links and `.part` staging files are skipped. Directories are kept first when
+/// there is more than the cap.
+async fn static_directory(root: &FsPath, dir: &str) -> Option<Directory> {
+    let target = if dir.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(relative(dir).ok()?)
+    };
+    if !confined(root, &target).await {
+        return None;
+    }
+    let mut reader = tokio::fs::read_dir(&target).await.ok()?;
+    let mut found = Directory::default();
+    while let Ok(Some(entry)) = reader.next_entry().await {
+        let file_name = entry.file_name().to_string_lossy().to_string();
+        if file_name.starts_with('.')
+            && FsPath::new(&file_name)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("part"))
+        {
+            continue;
+        }
+        let Ok(metadata) = entry.metadata().await else {
+            continue;
+        };
+        let path = join(dir, &file_name);
+        if metadata.is_dir() {
+            found.dirs.push(path);
+        } else if metadata.is_file() {
+            found.files.push(BrowseFile {
+                path,
+                size: Some(metadata.len().cast_signed()),
+            });
         }
     }
-    (out, truncated)
+    found.dirs.sort();
+    found.files.sort_by(|a, b| a.path.cmp(&b.path));
+    found.truncated = found.dirs.len() + found.files.len() > DIRECTORY_CAP;
+    found.dirs.truncate(DIRECTORY_CAP);
+    found.files.truncate(DIRECTORY_CAP - found.dirs.len());
+    Some(found)
 }
 
 /// Removes one file of a storage (a database storage keeps its blob counts and quota right; a static one is unlinked).
