@@ -1,6 +1,6 @@
 [package]
 name = "warehouse"
-version = "0.8.44"
+version = "0.8.45"
 edition = { workspace = true }
 authors = { workspace = true }
 description = "Warehouse - storage service"
